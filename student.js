@@ -28,6 +28,33 @@
   var scheduleWakeTimer = null;
   var sessionAnswerKeys = {}; // مفاتيح امتحانات رفعها الطالب في الجلسة دي، للمراجعة بعد التسليم بس
   var LETTERS = window.ExamParser.LETTERS;
+  function storedQuestion(q) {
+    var out = { text: q.text, choices: q.choices };
+    if (q.number) out.number = q.number;
+    if (q.choiceLabels) out.choiceLabels = q.choiceLabels;
+    if (q.section) out.section = q.section;
+    return out;
+  }
+  function questionDir(q) { return window.ExamParser.textDirection(q && q.text); }
+  function questionNumber(q, i) { return q && q.number ? q.number : i + 1; }
+  function sectionHtml(q, prev) {
+    return q && q.section && q.section !== (prev && prev.section)
+      ? '<div class="question-section" dir="' + window.ExamParser.textDirection(q.section) +
+        '">' + window.ExamParser.formatMathHtml(q.section) + "</div>" : "";
+  }
+  function reviewQuestionHtml(q, i, prev, choicesHtml) {
+    var dir = questionDir(q);
+    return sectionHtml(q, prev) + '<div class="review-q question-' + dir + '" dir="' + dir +
+      '"><strong>' + questionNumber(q, i) + (dir === "ltr" ? ". " : "- ") +
+      window.ExamParser.formatMathHtml(q.text) + "</strong>" + choicesHtml + "</div>";
+  }
+  function choiceHtml(q, c, ci, cls, suffix) {
+    var dir = window.ExamParser.textDirection((q && q.text || "") + " " + c);
+    return '<div class="choice choice-' + dir + (cls || "") + '" dir="' + dir +
+      '" style="cursor:default"><span class="choice-label">' +
+      esc(window.ExamParser.choiceLabel(ci, q, c)) + "</span> " +
+      window.ExamParser.formatMathHtml(c) + (suffix || "") + "</div>";
+  }
 
   function sessionKey(uid) { return "examSessionVersion:" + uid; }
   function localSession(uid) {
@@ -1005,10 +1032,8 @@
     }
     $("viewTitle").textContent = ex.title;
     $("viewList").innerHTML = ex.questions.map(function (q, i) {
-      return '<div class="review-q"><strong>' + (i + 1) + "- " + esc(q.text) + "</strong>" +
-        q.choices.map(function (c, ci) {
-          return '<div class="choice" style="cursor:default">' + LETTERS[ci] + ") " + esc(c) + "</div>";
-        }).join("") + "</div>";
+      return reviewQuestionHtml(q, i, ex.questions[i - 1],
+        q.choices.map(function (c, ci) { return choiceHtml(q, c, ci, "", ""); }).join(""));
     }).join("");
     $("viewCard").classList.remove("hidden");
     $("viewCard").scrollIntoView({ behavior: "smooth" });
@@ -1194,13 +1219,21 @@
     $("questionCounter").textContent = "سؤال " + (qIndex + 1) + " من " + currentExam.questions.length +
       " · جاوبت " + L.answeredCount(answers) + " من " + currentExam.questions.length;
     $("examProgress").style.width = ((qIndex + 1) / currentExam.questions.length * 100) + "%";
-    $("questionText").textContent = q.text;
+    var qDir = questionDir(q);
+    $("questionSection").innerHTML = sectionHtml(q, currentExam.questions[qIndex - 1]);
+    $("questionText").dir = qDir;
+    $("questionText").className = "question-" + qDir;
+    $("questionText").innerHTML = questionNumber(q, qIndex) +
+      (qDir === "ltr" ? ". " : "- ") + window.ExamParser.formatMathHtml(q.text);
     $("choicesBox").innerHTML = q.choices.map(function (c, i) {
       var picked = answers[qIndex] === i;
-      return '<button type="button" class="choice' + (picked ? " selected" : "") +
-        '" data-choice="' + i + '" aria-pressed="' + picked + '"' +
+      var dir = window.ExamParser.textDirection(q.text + " " + c);
+      return '<button type="button" class="choice choice-' + dir + (picked ? " selected" : "") +
+        '" dir="' + dir + '" data-choice="' + i + '" aria-pressed="' + picked + '"' +
         (examLocked ? " disabled" : "") + '>' +
-        (picked ? "تم اختيارها · " : "") + LETTERS[i] + ") " + esc(c) + "</button>";
+        (picked ? '<span class="picked-label">تم اختيارها · </span>' : "") +
+        '<span class="choice-label">' + esc(window.ExamParser.choiceLabel(i, q, c)) + "</span> " +
+        window.ExamParser.formatMathHtml(c) + "</button>";
     }).join("");
     $("choicesBox").querySelectorAll("[data-choice]").forEach(function (btn) {
       btn.onclick = function () {
@@ -1351,7 +1384,7 @@
       var batch = db.batch();
       batch.set(examRef, {
         title: title,
-        questions: questions.map(function (q) { return { text: q.text, choices: q.choices }; }),
+        questions: questions.map(storedQuestion),
         questionCount: questions.length,
         createdBy: me.uid,
         createdByName: createdByName,
@@ -1385,7 +1418,7 @@
     if (lastError) throw lastError;
     return {
       id: examRef.id, title: title,
-      questions: questions.map(function (q) { return { text: q.text, choices: q.choices }; }),
+      questions: questions.map(storedQuestion),
       questionCount: questions.length,
       createdBy: me.uid, createdByName: createdByName, createdByLevel: Number(me.level),
       correct: questions.map(function (q) { return q.correctIndex; })
@@ -1489,12 +1522,12 @@
         ? "دي الإجابات الصح بعد ما خلّصت الاختبار. الدرجة الرسمية لسه قيد مراجعة الإدارة."
         : "الدرجة الرسمية والمراجعة يظهروا بعد موافقة الإدارة.") + "</p>" +
       (key ? exam.questions.map(function (q, i) {
-        return '<div class="review-q"><strong>' + (i + 1) + "- " + esc(q.text) + "</strong>" +
+        return reviewQuestionHtml(q, i, exam.questions[i - 1],
           q.choices.map(function (c, ci) {
             var cls = ci === key[i] ? " correct" : (ci === chosen[i] ? " wrong" : "");
-            return '<div class="choice' + cls + '" style="cursor:default">' + LETTERS[ci] + ") " + esc(c) +
-              (ci === key[i] ? " ✓ الصح" : (ci === chosen[i] ? " ✗ إجابتك" : "")) + "</div>";
-          }).join("") + "</div>";
+            return choiceHtml(q, c, ci, cls,
+              ci === key[i] ? " ✓ الصح" : (ci === chosen[i] ? " ✗ إجابتك" : ""));
+          }).join(""));
       }).join("") : "") + "</div>";
     $("resultDetail").innerHTML = html;
     $("resultDetail").scrollIntoView({ behavior: "smooth" });
@@ -1551,14 +1584,15 @@
     try {
       var examDoc = await db.collection("examAppExams").doc(result.examId).get();
       if (examDoc.exists && Array.isArray(result.details)) {
-        html += examDoc.data().questions.map(function (q, i) {
+        var examQuestions = examDoc.data().questions;
+        html += examQuestions.map(function (q, i) {
           var d = result.details[i] || {};
-          return '<div class="review-q"><strong>' + (i + 1) + "- " + esc(q.text) + "</strong>" +
+          return reviewQuestionHtml(q, i, examQuestions[i - 1],
             q.choices.map(function (c, ci) {
               var cls = ci === d.correct ? " correct" : (ci === d.chosen ? " wrong" : "");
-              return '<div class="choice' + cls + '" style="cursor:default">' + LETTERS[ci] + ") " + esc(c) +
-                (ci === d.correct ? " ✓ الصح" : (ci === d.chosen ? " ✗ إجابتك" : "")) + "</div>";
-            }).join("") + "</div>";
+              return choiceHtml(q, c, ci, cls,
+                ci === d.correct ? " ✓ الصح" : (ci === d.chosen ? " ✗ إجابتك" : ""));
+            }).join(""));
         }).join("");
       }
     } catch (e) { /* الدرجة ظاهرة حتى لو الامتحان اتحذف */ }

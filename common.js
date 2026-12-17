@@ -105,25 +105,79 @@
     var xml = await entryText(entries["word/document.xml"]);
     if (!xml) throw new Error("docx-empty");
     var doc = xmlDoc(xml), lines = [];
-    descendants(doc, "p").forEach(function (p) {
-      var line = "";
-      descendants(p, "r").forEach(function (r) {
-        var bold = descendants(r, "b").length > 0;
-        /* إجابة متظللة في Word: w:highlight أو تظليل خلفية w:shd ملوّن */
-        var highlighted = descendants(r, "highlight").some(function (h) {
-          var v = h.getAttribute("w:val") || h.getAttribute("val") || "";
-          return v && v !== "none";
-        }) || descendants(r, "shd").some(function (sh) {
-          var fill = (sh.getAttribute("w:fill") || sh.getAttribute("fill") || "").toUpperCase();
-          return fill && fill !== "AUTO" && fill !== "FFFFFF" && fill !== "000000";
-        });
-        var text = descendants(r, "t").map(function (t) { return t.textContent; }).join("");
-        if (descendants(r, "tab").length) text += " ";
-        if (text) {
-          line += (highlighted ? window.ExamParser.HIGHLIGHT_MARK : "") +
-            (bold ? "**" + text + "**" : text);
-        }
+    function child(el, name) {
+      return Array.prototype.find.call(el.childNodes || [], function (x) {
+        return x.nodeType === 1 && localName(x) === name;
+      }) || null;
+    }
+    function children(el, name) {
+      return Array.prototype.filter.call(el.childNodes || [], function (x) {
+        return x.nodeType === 1 && localName(x) === name;
       });
+    }
+    function runText(r) {
+      var bold = descendants(r, "b").length > 0;
+      var highlighted = descendants(r, "highlight").some(function (h) {
+        var v = h.getAttribute("w:val") || h.getAttribute("val") || "";
+        return v && v !== "none";
+      }) || descendants(r, "shd").some(function (sh) {
+        var fill = (sh.getAttribute("w:fill") || sh.getAttribute("fill") || "").toUpperCase();
+        return fill && fill !== "AUTO" && fill !== "FFFFFF" && fill !== "000000";
+      });
+      var vert = descendants(r, "vertAlign").map(function (v) {
+        return v.getAttribute("w:val") || v.getAttribute("val") || "";
+      })[0] || "";
+      var text = descendants(r, "t").map(function (t) { return t.textContent; }).join("");
+      if (descendants(r, "tab").length) text += " ";
+      if (!text) return "";
+      if (vert === "superscript") text = "^{" + text + "}";
+      if (vert === "subscript") text = "_{" + text + "}";
+      return (highlighted ? window.ExamParser.HIGHLIGHT_MARK : "") +
+        (bold ? "**" + text + "**" : text);
+    }
+    function nodeText(el) {
+      if (!el || el.nodeType !== 1) return "";
+      var name = localName(el);
+      if (name === "r") return runText(el);
+      if (name === "f") { // كسر Word OMML
+        return "\\(\\frac{" + nodeText(child(el, "num")) + "}{" +
+          nodeText(child(el, "den")) + "}\\)";
+      }
+      if (name === "sSup") return nodeText(child(el, "e")) + "^{" + nodeText(child(el, "sup")) + "}";
+      if (name === "sSub") return nodeText(child(el, "e")) + "_{" + nodeText(child(el, "sub")) + "}";
+      if (name === "sSubSup") {
+        return nodeText(child(el, "e")) + "_{" + nodeText(child(el, "sub")) +
+          "}^{" + nodeText(child(el, "sup")) + "}";
+      }
+      if (name === "rad") { // جذر
+        var deg = nodeText(child(el, "deg"));
+        return "\\sqrt" + (deg ? "[" + deg + "]" : "") + "{" + nodeText(child(el, "e")) + "}";
+      }
+      if (name === "nary") { // تكامل/مجموع بحدود
+        var chr = descendants(el, "chr").map(function (c) {
+          return c.getAttribute("m:val") || c.getAttribute("val") || "";
+        })[0] || "∫";
+        var sub = nodeText(child(el, "sub")), sup = nodeText(child(el, "sup"));
+        return chr + (sub ? "_{" + sub + "}" : "") + (sup ? "^{" + sup + "}" : "") +
+          nodeText(child(el, "e"));
+      }
+      if (name === "limLow" || name === "limUpp") {
+        return nodeText(child(el, "e")) + (name === "limLow" ? "_{" : "^{") +
+          nodeText(child(el, "lim")) + "}";
+      }
+      if (name === "d") { // أقواس
+        var beg = descendants(el, "begChr").map(function (c) {
+          return c.getAttribute("m:val") || c.getAttribute("val") || "(";
+        })[0] || "(";
+        var endChr = descendants(el, "endChr").map(function (c) {
+          return c.getAttribute("m:val") || c.getAttribute("val") || ")";
+        })[0] || ")";
+        return beg + children(el, "e").map(nodeText).join("") + endChr;
+      }
+      return Array.prototype.map.call(el.childNodes || [], nodeText).join("");
+    }
+    descendants(doc, "p").forEach(function (p) {
+      var line = Array.prototype.map.call(p.childNodes || [], nodeText).join("");
       if (line.trim()) lines.push(line.trim());
     });
     return window.ExamParser.parseTextToQuestions(lines.join("\n"));
@@ -218,23 +272,8 @@
             markRects = markRects.concat(window.ExamParser.pdfAnnotationRects(anns));
           } catch (markError) { markRects = []; }
           heartbeat();
-          var lines = {};
-          content.items.forEach(function (item) {
-            var y = Math.round(item.transform[5]);
-            var key = Object.keys(lines).find(function (k) { return Math.abs(+k - y) <= 3; }) || y;
-            lines[key] = lines[key] || [];
-            var bold = /bold/i.test(item.fontName || "");
-            var marked = window.ExamParser.isPdfItemHighlighted(item, markRects);
-            lines[key].push({ x: item.transform[4],
-              text: (marked ? window.ExamParser.HIGHLIGHT_MARK : "") +
-                (bold ? "**" + item.str + "**" : item.str) });
-          });
-          var pageLines = Object.keys(lines).sort(function (a, b) { return b - a; }).map(function (k) {
-            var parts = lines[k];
-            var arabic = parts.some(function (x) { return /[\u0600-\u06FF]/.test(x.text); });
-            parts.sort(function (a, b) { return arabic ? b.x - a.x : a.x - b.x; });
-            return parts.map(function (x) { return x.text; }).join(" ");
-          });
+          /* إعادة بناء الأسطر من الإحداثيات: كسور وأسس ومسافات زي الملف */
+          var pageLines = window.ExamParser.pdfItemsToLines(content.items, markRects);
           pagesText.push(pageLines.join("\n"));
         } finally {
           if (page.cleanup) page.cleanup();

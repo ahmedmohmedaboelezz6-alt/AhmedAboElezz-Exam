@@ -278,3 +278,23 @@ body.message-open{overflow:hidden}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
+
+/* ===== رياضيات زي الملف: اتجاه وكسور وأسس وجذور ===== */
+.question-section{margin:14px 0 8px;padding:10px 14px;border-inline-start:5px solid #b45309;
+  background:rgba(248,250,252,.08);border-radius:10px;font-weight:900;line-height:1.55}
+.question-ltr,.choice-ltr{direction:ltr;text-align:left;unicode-bidi:isolate;
+  font-family:Georgia,"Times New Roman",Times,serif}
+.question-rtl,.choice-rtl{direction:rtl;text-align:right;unicode-bidi:isolate}
+#questionText.question-ltr{line-height:1.75}
+.choice-label{font-weight:900}
+.picked-label{font-family:"Segoe UI",Tahoma,Arial,sans-serif}
+.math-frac{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;
+  vertical-align:middle;margin:0 .14em;line-height:1.12;font-size:.86em;text-align:center}
+.math-num{display:block;padding:0 .28em .08em;border-bottom:1.5px solid currentColor}
+.math-den{display:block;padding:.08em .28em 0}
+.math-root{display:inline-flex;align-items:flex-start;vertical-align:middle}
+.math-radicand{display:inline-block;border-top:1.5px solid currentColor;padding:.02em .12em 0}
+.question-ltr sup,.choice-ltr sup,.question-rtl sup,.choice-rtl sup{font-size:.68em;line-height:0;vertical-align:super}
+.question-ltr sub,.choice-ltr sub,.question-rtl sub,.choice-rtl sub{font-size:.68em;line-height:0;vertical-align:sub}
+.review-q.question-ltr{text-align:left}
+.review-q.question-rtl{text-align:right}

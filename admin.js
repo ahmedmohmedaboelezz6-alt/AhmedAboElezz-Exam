@@ -735,7 +735,13 @@
       oldSnap.docs.forEach(function (d) { batch.update(d.ref, { mandatory: false }); });
       batch.set(examRef, {
         title: title,
-        questions: ready.map(function (q) { return { text: q.text, choices: q.choices }; }),
+        questions: ready.map(function (q) {
+          var out = { text: q.text, choices: q.choices };
+          if (q.number) out.number = q.number;
+          if (q.choiceLabels) out.choiceLabels = q.choiceLabels;
+          if (q.section) out.section = q.section;
+          return out;
+        }),
         questionCount: ready.length,
         createdBy: admin.uid,
         createdByName: L.clampText(admin.displayName || "المهندس أحمد", 80, "المهندس أحمد"),

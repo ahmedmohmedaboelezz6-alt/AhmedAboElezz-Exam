@@ -202,7 +202,13 @@
       });
       if (!text || choices.length < 2) return;
       if (correctIndex < 0 || correctIndex >= choices.length) { missingAnswer++; return; }
-      ready.push({ text: text, choices: choices, correctIndex: correctIndex });
+      var cleanQ = { text: text, choices: choices, correctIndex: correctIndex };
+      if (Number(q.number) > 0) cleanQ.number = Number(q.number);
+      if (Array.isArray(q.choiceLabels) && q.choiceLabels.some(Boolean)) {
+        cleanQ.choiceLabels = choices.map(function (_, i) { return String(q.choiceLabels[i] || ""); });
+      }
+      if (q.section) cleanQ.section = String(q.section).slice(0, 220);
+      ready.push(cleanQ);
     });
     return { ready: ready, missingAnswer: missingAnswer };
   }
@@ -223,7 +229,13 @@
   function estimateExamBytes(title, questions, createdByName) {
     var exam = {
       title: title || "",
-      questions: (questions || []).map(function (q) { return { text: q.text, choices: q.choices }; }),
+      questions: (questions || []).map(function (q) {
+        var out = { text: q.text, choices: q.choices };
+        if (q.number) out.number = q.number;
+        if (q.choiceLabels) out.choiceLabels = q.choiceLabels;
+        if (q.section) out.section = q.section;
+        return out;
+      }),
       questionCount: (questions || []).length,
       createdBy: "x".repeat(28),
       createdByName: createdByName || "",

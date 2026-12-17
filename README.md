@@ -121,7 +121,7 @@
 - `admin.html` / `admin.js` — لوحة التحكم المنفصلة
 - `logic.js` — منطق الإعدادات والفرق والجلسات والرسائل (قابل للاختبار)
 - `parser.js` — استخراج الأسئلة والإجابات الصح وحساب الدرجات
-- `common.js` — قراءة PDF/DOCX/XLSX/TXT/CSV/JSON (PDF بقارئ مضمّن محلي: worker أولًا ورجوع تلقائي للقراءة في الصفحة لو فشل أو علّق، بلا تحميل خارجي؛ الملف الممسوح صورًا بلا نص يُرفض برسالة واضحة)
+- `common.js` — قراءة PDF/DOCX/XLSX/TXT/CSV/JSON (PDF بقارئ مضمّن محلي: worker أولًا ورجوع تلقائي للقراءة في الصفحة لو فشل أو علّق، بلا تحميل خارجي؛ الملف الممسوح صورًا بلا نص يُرفض برسالة واضحة). الرياضيات تُستخرج من إحداثيات PDF ومعادلات Word OMML وتُعرض ككسور حقيقية وأسس علوية/سفلية وجذور، مع حفظ رقم السؤال الأصلي وحروف الاختيارات وعنوان الجزء واتجاه LTR للمعادلات الإنجليزية
 - `firebase-config.js` — إعدادات Firebase العامة وإيميلات الأدمن
 - `firestore-rules-exam.txt` — قواعد الحماية v2
 - `tests/` — الاختبارات: `node tests/parser.test.mjs` و`node tests/logic.test.mjs` و`node tests/mobile.test.mjs` و`node tests/no-answers.test.mjs` و`node tests/large-exam.test.mjs`

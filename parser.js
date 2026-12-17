@@ -28,7 +28,7 @@
   }
 
   /* علامة صح أو تظليل قبل حرف الاختيار: «✓ ب) القاهرة» */
-  var CHOICE_RE = /^\s*(?:[\uE001✓✔☑✅]|\*\*)?\s*[\(\[]?\s*([أإابجدهوزحa-hA-H])\s*[\)\]\.\-:：]\s*(.+)$/;
+  var CHOICE_RE = /^\s*(?:[\uE001✓✔☑✅]|\*\*)?\s*[\(\[]?\s*([أإابجدهوزحa-hA-H])\s*([\)\]\.\-:：])\s*(.+)$/;
   var QUESTION_RE = /^\s*(?:سؤال|question|q)?\s*[\(\[]?\s*(\d{1,4})\s*[\)\]\.\-:：]\s*(.+)$/i;
   var ANSWER_RE = /^\s*(?:الإجابة\s*الصحيحة|الاجابة\s*الصحيحة|الإجابة\s*النهائية|الإجابة|الاجابة|الجواب|correct\s*answer|final\s*answer|answer|ans)\s*[:：\-]?\s*(.+)$/i;
   var KEY_HEADER_RE = /(مفتاح\s*الإجابات|مفتاح\s*الاجابات|(?:final\s+)?answer\s*key|الإجابات\s*الصحيحة\s*[:：]?$|^Q#\s+Choice\b.*Final\s+Answer)/i;
@@ -39,10 +39,10 @@
 
   function splitInlineChoices(line) {
     // "أ) القاهرة ب) الجيزة ج) الأقصر" في سطر واحد
-    var re = /(?:^|\s)([\uE001✓✔☑✅])?\s*[\(\[]?\s*([أبجدهوزحa-hA-H])\s*[\)\]\.\-:：]\s*/g;
+    var re = /(?:^|\s)([\uE001✓✔☑✅])?\s*[\(\[]?\s*([أبجدهوزحa-hA-H])\s*([\)\]\.\-:：])\s*/g;
     var hits = [], m;
     while ((m = re.exec(line)) !== null) {
-      hits.push({ letter: m[2], marked: !!m[1], start: m.index, end: re.lastIndex });
+      hits.push({ letter: m[2], label: m[2] + m[3], marked: !!m[1], start: m.index, end: re.lastIndex });
     }
     if (hits.length < 2) return null;
     // لازم الحروف تكون متسلسلة من الأول
@@ -52,7 +52,7 @@
     var out = [];
     for (var j = 0; j < hits.length; j++) {
       var text = line.slice(hits[j].end, j + 1 < hits.length ? hits[j + 1].start : line.length);
-      out.push({ index: j, text: clean(text), marked: hits[j].marked || isMarked(text) });
+      out.push({ index: j, text: clean(text), label: hits[j].label, marked: hits[j].marked || isMarked(text) });
     }
     return out;
   }
@@ -131,20 +131,25 @@
   function parseTextToQuestions(rawText) {
     var text = normalizeDigits(String(rawText || "")).replace(/\r\n?/g, "\n");
     var lines = text.split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
-    var questions = [], current = null, keyLines = [], inKey = false, skippedEssay = 0;
+    var questions = [], current = null, keyLines = [], inKey = false, skippedEssay = 0, currentSection = "", justSection = false;
 
     function pushCurrent() {
       if (!current) return;
       current.text = stripMarks(current.text);
-      var choices = [], correctIndex = -1;
+      var choices = [], choiceLabels = [], correctIndex = -1;
       for (var index = 0; index < current.choices.length; index++) {
         /* حافظ على موضع الحرف: لو ضاع اختيار b وبقي c/d، لا نزيح c إلى موضع b
            وإلا ربط مفتاح الإجابات الحرف باختيار غلط. */
         var cleanChoice = stripMarks(current.choices[index]) || "—";
         if (current.correctIndex === index) correctIndex = choices.length;
         choices.push(cleanChoice);
+        choiceLabels.push((current.choiceLabels && current.choiceLabels[index]) || "");
       }
       current.choices = choices;
+      if (choiceLabels.some(Boolean)) current.choiceLabels = choiceLabels;
+      else delete current.choiceLabels;
+      if (current.sourceNumber) current.number = current.sourceNumber;
+      if (!current.section) delete current.section;
       current.correctIndex = correctIndex;
       var wasExplicit = current.explicit; delete current.explicit;
       if (current.text && current.choices.length >= 2) {
@@ -157,8 +162,8 @@
     }
     function newQuestion(qtext, sourceNumber) {
       pushCurrent();
-      current = { text: clean(qtext), choices: [], correctIndex: -1, explicit: true,
-                  sourceNumber: sourceNumber || 0 };
+      current = { text: clean(qtext), choices: [], choiceLabels: [], correctIndex: -1,
+                  explicit: true, sourceNumber: sourceNumber || 0, section: currentSection };
       var inline = splitInlineChoices(qtext);
       if (inline && inline.length >= 2) {
         // السؤال نفسه قبل أول اختيار
@@ -167,6 +172,7 @@
           current.text = clean(qtext.slice(0, firstAt));
           inline.forEach(function (c) {
             current.choices[c.index] = c.text;
+            current.choiceLabels[c.index] = c.label || "";
             if (c.marked) current.correctIndex = c.index;
           });
         }
@@ -211,7 +217,14 @@
       var line = lines[li];
       if (KEY_HEADER_RE.test(line) && line.length < 100) { inKey = true; continue; }
       if (inKey) { keyLines.push(line); continue; }
-      if (FOOTER_RE.test(line) || SECTION_RE.test(line)) continue;
+      if (FOOTER_RE.test(line)) continue;
+      if (SECTION_RE.test(line)) { currentSection = stripMarks(line); justSection = true; continue; }
+      if (justSection && !QUESTION_RE.test(line) && !QUESTION_WORD_RE.test(line) &&
+          !CHOICE_RE.test(line)) {
+        currentSection = clean(currentSection + " " + stripMarks(line));
+        continue;
+      }
+      justSection = false;
 
       var ans = line.match(ANSWER_RE);
       if (ans && current) { applyAnswerText(current, ans[1]); continue; }
@@ -222,6 +235,7 @@
           !QUESTION_RE.test(line)) {
         inline.forEach(function (c) {
           current.choices[c.index] = c.text;
+          current.choiceLabels[c.index] = c.label || "";
           if (c.marked) current.correctIndex = c.index;
         });
         continue;
@@ -230,7 +244,8 @@
           LETTER_TO_INDEX[String(choice[1]).toLowerCase()] <= current.choices.length + 1 &&
           current.choices.length < 8) {
         var idx = LETTER_TO_INDEX[String(choice[1]).toLowerCase()];
-        current.choices[idx] = clean(choice[2]);
+        current.choices[idx] = clean(choice[3]);
+        current.choiceLabels[idx] = choice[1] + choice[2];
         if (isMarked(line)) current.correctIndex = idx;
         continue;
       }
@@ -250,6 +265,7 @@
         if (inl2 && inl2.length >= 2) {
           inl2.forEach(function (c) {
             current.choices[c.index] = c.text;
+            current.choiceLabels[c.index] = c.label || "";
             if (c.marked) current.correctIndex = c.index;
           });
         } else {
@@ -315,7 +331,7 @@
       }
       q.choices = cells.slice(1).map(function (c, i) {
         if (isMarked(c)) q.correctIndex = i;
-        return stripMarks(c.replace(CHOICE_RE, "$2"));
+        return stripMarks(c.replace(CHOICE_RE, "$3"));
       }).filter(Boolean);
       if (answerCell) {
         var m = answerCell.match(ANSWER_RE);
@@ -337,6 +353,9 @@
         choices: choices.map(function (c) { return stripMarks(typeof c === "string" ? c : (c.text || c.label || "")); }).filter(Boolean),
         correctIndex: -1
       };
+      if (Number(item.number || item.sourceNumber) > 0) q.number = Number(item.number || item.sourceNumber);
+      if (Array.isArray(item.choiceLabels)) q.choiceLabels = item.choiceLabels.map(String);
+      if (item.section) q.section = stripMarks(item.section);
       if (typeof item.correctIndex === "number") q.correctIndex = item.correctIndex;
       else if (typeof item.correct === "number") q.correctIndex = item.correct;
       else if (item.correctAnswer != null) applyAnswerText(q, String(item.correctAnswer));
@@ -471,6 +490,10 @@
             if (FILL_OPS.indexOf(f) >= 0 && isHighlightRgb(fill, alpha) &&
                 w >= 8 && h >= 4 && h <= 70) {
               out.push({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, kind: "highlight" });
+            } else if (FILL_OPS.indexOf(f) >= 0 && w >= 7 && h > 0 && h <= 2.2 &&
+                       !isHighlightRgb(fill, alpha) && !isMarkRgb(fill)) {
+              /* خط الكسر نفسه: مستطيل رفيع غامق بين البسط والمقام */
+              out.push({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, kind: "fraction" });
             } else if (FILL_OPS.indexOf(f) >= 0 && isMarkRgb(fill) &&
                        w >= 15 && h > 0 && h <= 3.5) {
               out.push({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, kind: "underline" });
@@ -525,6 +548,344 @@
     });
   }
 
+  /* ---------- إعادة بناء أسطر PDF بالرياضيات زي الملف ----------
+     PDF بيخزن الكسر بسطًا فوق مقام، والأس نصًا صغيرًا مرفوعًا. لو جمعنا
+     النص بترتيب y بس، الكسر والأس يتفردوا ويتبهدلوا. هنا نرجّع البنية:
+     \(\frac{dy}{dx}\) و x^{3} و e^{y} و y_{p}، مع مسافات الأصل. */
+  function pdfItemsToLines(items, markRects) {
+    var raw = (items || []).filter(function (item) {
+      return item && String(item.str || "").trim();
+    }).map(function (item) {
+      return {
+        text: String(item.str), x: item.transform[4], y: item.transform[5],
+        w: Math.max(item.width || 0, 0), h: item.height || Math.abs(item.transform[3]) || 10,
+        bold: /bold/i.test(item.fontName || ""),
+        marked: isPdfItemHighlighted(item, markRects || [])
+      };
+    });
+    if (!raw.length) return [];
+
+    function segmentText(seg) {
+      var arabic = /[\u0600-\u06FF]/.test(seg.items.map(function (i) { return i.text; }).join(""));
+      var tokens = seg.items.map(function (i) {
+        return { text: i.text, x: i.x, x2: i.x + i.w };
+      }).concat((seg.scripts || []).map(function (sc) {
+        return { text: (sc.kind === "sub" ? "_{" : "^{") + segmentText(sc.seg) + "}",
+                 x: sc.seg.x1, x2: sc.seg.x2, script: true };
+      }));
+      tokens.sort(function (a, b) { return arabic ? b.x - a.x : a.x - b.x; });
+      var out = "", prev = null;
+      tokens.forEach(function (tok) {
+        if (prev && !tok.script) {
+          var gap = arabic ? prev.x - tok.x2 : tok.x - prev.x2;
+          if ((gap > 1.4 || (prev.script && /^[+\-−=]/.test(tok.text))) &&
+              !/\s$/.test(out) && !/^\s/.test(tok.text)) out += " ";
+        }
+        out += tok.text;
+        prev = tok;
+      });
+      out = out.replace(/[ \t]+/g, " ").trim();
+      return seg.bold && out ? "**" + out + "**" : out;
+    }
+
+    /* شرائط أفقية حسب خط الأساس، ثم مقاطع منفصلة بفجوة أفقية كبيرة */
+    raw.sort(function (a, b) { return b.y - a.y || a.x - b.x; });
+    var bands = [];
+    raw.forEach(function (item) {
+      var band = bands.find(function (b) { return Math.abs(b.y - item.y) <= 2; });
+      if (!band) { band = { y: item.y, items: [] }; bands.push(band); }
+      band.items.push(item);
+    });
+    var segments = [];
+    bands.forEach(function (band) {
+      var sorted = band.items.slice().sort(function (a, b) { return a.x - b.x; });
+      var group = [], prevEnd = null;
+      function flush() {
+        if (!group.length) return;
+        segments.push({
+          items: group, scripts: [],
+          x1: Math.min.apply(null, group.map(function (i) { return i.x; })),
+          x2: Math.max.apply(null, group.map(function (i) { return i.x + i.w; })),
+          y: group.reduce(function (sum, i) { return sum + i.y; }, 0) / group.length,
+          h: Math.max.apply(null, group.map(function (i) { return i.h; })),
+          bold: group.some(function (i) { return i.bold && i.text.trim().length > 1; }),
+          marked: group.some(function (i) { return i.marked; })
+        });
+        group = [];
+      }
+      sorted.forEach(function (item) {
+        var gap = prevEnd == null ? 0 : item.x - prevEnd;
+        var intervening = gap > 3 && raw.some(function (other) {
+          var center = other.x + other.w / 2;
+          return Math.abs(other.y - band.y) > 2 && Math.abs(other.y - band.y) <= 13 &&
+            center > prevEnd && center < item.x;
+        });
+        var bandHeight = Math.max.apply(null, band.items.map(function (i) { return i.h; }));
+        if (prevEnd != null && (gap > 10 || (bandHeight <= 9.6 && gap > 5) || intervening)) flush();
+        group.push(item);
+        prevEnd = Math.max(prevEnd == null ? -Infinity : prevEnd, item.x + item.w);
+      });
+      flush();
+    });
+    segments.forEach(function (seg) { seg.width = seg.x2 - seg.x1; seg.center = (seg.x1 + seg.x2) / 2; });
+
+    /* الأس العلوي/السفلي: نص أصغر مرفوع/منخفض قليلًا وملاصق لما قبله */
+    var consumed = {};
+    segments.forEach(function (seg, si) {
+      if (seg.h > 9.35 || seg.width > 46) return;
+      var best = null;
+      segments.forEach(function (base, bi) {
+        if (bi === si || consumed[bi]) return;
+        var dy = seg.y - base.y;
+        var kind = dy >= 2.4 && dy <= 5.6 ? "sup" : dy <= -2.4 && dy >= -5.6 ? "sub" : "";
+        if (!kind || base.h < seg.h + 0.35) return;
+        if (seg.x1 < base.x1 - 3 || seg.x1 > base.x2 + 9) return;
+        var score = Math.abs(seg.x1 - base.x2) + Math.abs(Math.abs(dy) - 4.2);
+        if (!best || score < best.score) best = { base: base, kind: kind, score: score };
+      });
+      if (best) {
+        best.base.scripts.push({ seg: seg, kind: best.kind });
+        best.base.x2 = Math.max(best.base.x2, seg.x2);
+        best.base.width = best.base.x2 - best.base.x1;
+        best.base.center = (best.base.x1 + best.base.x2) / 2;
+        best.base.marked = best.base.marked || seg.marked;
+        consumed[si] = true;
+      }
+    });
+    segments = segments.filter(function (_, i) { return !consumed[i]; });
+
+    /* الكسر: مقطع/مقاطع فوق مقطع/مقاطع، مركزهما متقارب، وخط الأساس
+       في المنتصف. المقام مثل s^{2} + 16 قد يكون مقطعين متجاورين. */
+    function segmentGroups() {
+      var groups = [];
+      segments.forEach(function (seg, i) {
+        if (seg.h > 10.25 || seg.width > 230) return;
+        var group = [seg], indexes = [i];
+        groups.push({ segs: group.slice(), indexes: indexes.slice() });
+        var next = segments.filter(function (other, oi) {
+          return oi !== i && other.h <= 10.25 && Math.abs(other.y - seg.y) <= 2 &&
+            other.x1 >= seg.x2 - 2 && other.x1 - seg.x2 <= 64;
+        }).sort(function (a, b) { return a.x1 - b.x1; });
+        var last = seg;
+        for (var n = 0; n < next.length && group.length < 4; n++) {
+          if (next[n].x1 - last.x2 > 18) break;
+          group.push(next[n]); indexes.push(segments.indexOf(next[n])); last = next[n];
+          if (last.x2 - seg.x1 > 230) break;
+          groups.push({ segs: group.slice(), indexes: indexes.slice() });
+        }
+      });
+      return groups.map(function (g) {
+        g.x1 = Math.min.apply(null, g.segs.map(function (x) { return x.x1; }));
+        g.x2 = Math.max.apply(null, g.segs.map(function (x) { return x.x2; }));
+        g.y = g.segs[0].y;
+        g.width = g.x2 - g.x1;
+        g.center = (g.x1 + g.x2) / 2;
+        g.text = g.segs.map(function (x, idx) {
+          var text = segmentText(x).replace(/\*\*/g, "");
+          return idx && (x.x1 - g.segs[idx - 1].x2 > 7 || /^[+\-−=]/.test(text))
+            ? " " + text : text;
+        }).join("");
+        g.bold = g.segs.some(function (x) { return x.bold; });
+        g.marked = g.segs.some(function (x) { return x.marked; });
+        return g;
+      });
+    }
+    var groups = segmentGroups(), pairs = [];
+    groups.forEach(function (upper) {
+      groups.forEach(function (lower) {
+        var dy = upper.y - lower.y;
+        if (dy < 10.5 || dy > 16.5) return;
+        if (upper.indexes.some(function (i) { return lower.indexes.indexOf(i) >= 0; })) return;
+        var centerDiff = Math.abs(upper.center - lower.center);
+        if (centerDiff > Math.max(15, 0.7 * Math.max(upper.width, lower.width))) return;
+        var overlap = Math.min(upper.x2, lower.x2) - Math.max(upper.x1, lower.x1);
+        if (overlap < -8) return;
+        var mid = (upper.y + lower.y) / 2;
+        var hasBaseline = segments.some(function (seg, i) {
+          return upper.indexes.indexOf(i) < 0 && lower.indexes.indexOf(i) < 0 &&
+            Math.abs(seg.y - mid) <= 3.6;
+        });
+        /* خط كسر مرسوم فعلًا بين البسط والمقام هو الدليل الأقوى،
+           وبيمنع ربط مقام اختيار ببسط الاختيار اللي بعده */
+        var bar = (markRects || []).filter(function (r) {
+          return r.kind === "fraction" && upper.y > r.y2 && lower.y < r.y1 &&
+            upper.y - r.y2 <= 13 && r.y1 - lower.y <= 13 &&
+            Math.min(upper.x2, r.x2) - Math.max(upper.x1, r.x1) > 2 &&
+            Math.min(lower.x2, r.x2) - Math.max(lower.x1, r.x1) > 2;
+        })[0];
+        if (!bar && !hasBaseline) return;
+        pairs.push({ upper: upper, lower: lower,
+          score: (bar ? -100 : 0) + centerDiff * 2 + Math.abs(dy - 13) +
+            (upper.segs.length + lower.segs.length) * 0.35 });
+      });
+    });
+    pairs.sort(function (a, b) { return a.score - b.score; });
+    var usedSeg = {}, fractions = [];
+    pairs.forEach(function (pair) {
+      var indexes = pair.upper.indexes.concat(pair.lower.indexes);
+      if (indexes.some(function (i) { return usedSeg[i]; })) return;
+      indexes.forEach(function (i) { usedSeg[i] = true; });
+      fractions.push({
+        items: [], scripts: [],
+        text: "\\(\\frac{" + pair.upper.text + "}{" + pair.lower.text + "}\\)",
+        x1: Math.min(pair.upper.x1, pair.lower.x1),
+        x2: Math.max(pair.upper.x2, pair.lower.x2),
+        y: (pair.upper.y + pair.lower.y) / 2, h: 10.5,
+        bold: pair.upper.bold || pair.lower.bold,
+        marked: pair.upper.marked || pair.lower.marked
+      });
+    });
+    segments = segments.filter(function (_, i) { return !usedSeg[i]; }).concat(fractions);
+    segments.forEach(function (seg) {
+      seg.width = seg.x2 - seg.x1;
+      seg.rendered = seg.text || segmentText(seg);
+      if (seg.bold && seg.text && seg.rendered.indexOf("**") !== 0) {
+        seg.rendered = "**" + seg.rendered + "**";
+      }
+    });
+
+    /* تجميع المقاطع في أسطر بترتيب القراءة، LTR للإنجليزي وRTL للعربي */
+    segments.sort(function (a, b) { return b.y - a.y || a.x1 - b.x1; });
+    var lines = [];
+    segments.forEach(function (seg) {
+      var line = lines.find(function (l) { return Math.abs(l.y - seg.y) <= 3.2; });
+      if (!line) { line = { y: seg.y, segs: [] }; lines.push(line); }
+      line.segs.push(seg);
+    });
+    return lines.sort(function (a, b) { return b.y - a.y; }).map(function (line) {
+      var joined = line.segs.map(function (s) { return s.rendered; }).join(" ");
+      var arabicCount = (joined.match(/[\u0600-\u06FF]/g) || []).length;
+      var latinCount = (joined.match(/[A-Za-z]/g) || []).length;
+      var arabic = arabicCount > latinCount;
+      line.segs.sort(function (a, b) { return arabic ? b.x1 - a.x1 : a.x1 - b.x1; });
+      var out = "", prev = null;
+      line.segs.forEach(function (seg) {
+        if (prev) {
+          var gap = arabic ? prev.x1 - seg.x2 : seg.x1 - prev.x2;
+          if ((gap > 1.4 || /^[+\-−=]/.test(seg.rendered)) && !/\s$/.test(out)) out += " ";
+        }
+        out += seg.rendered;
+        prev = seg;
+      });
+      out = out.replace(/[ \t]+/g, " ").trim();
+      return line.segs.some(function (s) { return s.marked; }) ? HIGHLIGHT_MARK + out : out;
+    }).filter(Boolean);
+  }
+
+  /* ---------- عرض الرياضيات زي الملف: كسور وأسس ورموز واتجاه ---------- */
+  function escapeHtml(s) {
+    return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function textDirection(s) {
+    var text = String(s || "");
+    var arabic = (text.match(/[\u0600-\u06FF]/g) || []).length;
+    var latin = (text.match(/[A-Za-z]/g) || []).length;
+    return latin > 0 && latin >= arabic ? "ltr" : "rtl";
+  }
+  function choiceLabel(index, question, choice) {
+    var labels = question && Array.isArray(question.choiceLabels) ? question.choiceLabels : [];
+    if (labels[index]) return labels[index];
+    var dir = textDirection((question && question.text || "") + " " + (choice || ""));
+    return dir === "ltr" ? "abcdefgh"[index] + "." : LETTERS[index] + ")";
+  }
+  function normalizeMathText(input) {
+    var s = String(input == null ? "" : input);
+    var supMap = { "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4", "⁵": "5",
+      "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9", "⁺": "+", "⁻": "-", "ⁿ": "n" };
+    var subMap = { "₀": "0", "₁": "1", "₂": "2", "₃": "3", "₄": "4", "₅": "5",
+      "₆": "6", "₇": "7", "₈": "8", "₉": "9", "₊": "+", "₋": "-", "ₙ": "n" };
+    s = s.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿ]+/g, function (m) {
+      return "^{" + m.split("").map(function (c) { return supMap[c]; }).join("") + "}";
+    }).replace(/[₀₁₂₃₄₅₆₇₈₉₊₋ₙ]+/g, function (m) {
+      return "_{" + m.split("").map(function (c) { return subMap[c]; }).join("") + "}";
+    });
+    var mathLike = /[=+\-−×÷∂∫√^_/]|\\frac|\\sqrt/.test(s);
+    if (mathLike) {
+      /* إصلاح امتحانات قديمة اتحفظت مفردة: (D 3 + 5D 2...) و x 3 e y و e -y */
+      s = s.replace(/\be\s+(-|−)?([A-Za-z](?:\d+)?|\d+[A-Za-z])\b/g, "e^{$1$2}");
+      s = s.replace(/\b([A-Za-z])\s+(\d{1,2})(?=\s*(?:[+\-−=),]|$))/g, "$1^{$2}");
+      s = s.replace(/\bsqrt\s*\(([^()]*)\)/gi, "\\sqrt{$1}");
+      s = s.replace(/√\s*\(([^()]*)\)/g, "\\sqrt{$1}");
+      s = s.replace(/√\s*([A-Za-z0-9πΦμ]+(?:\^\{[^}]+\})?)/g, "\\sqrt{$1}");
+      s = s.replace(/\(([^()]{1,90})\)\s*\/\s*\(([^()]{1,90})\)/g, "\\frac{$1}{$2}");
+      var token = "(?:[A-Za-z∂πΦμ][A-Za-z0-9∂πΦμ]*(?:\\^\\{[^}]+\\})?|\\d+(?:\\.\\d+)?(?:\\^\\{[^}]+\\})?)";
+      s = s.replace(new RegExp("(" + token + ")\\s*\\/\\s*(" + token + ")", "g"),
+        function (whole, num, den, offset, full) {
+          if (/^\d+$/.test(num) && /^\d+$/.test(den) &&
+              (full[offset + whole.length] === "/" || full[offset - 1] === "/")) return whole;
+          var d = den.replace(/^([A-Za-z])(\d+)$/, "$1^{$2}");
+          return "\\frac{" + num + "}{" + d + "}";
+        });
+    }
+    return s;
+  }
+  function renderTex(s) {
+    var i = 0;
+    var commands = { partial: "∂", int: "∫", sum: "∑", prod: "∏", infty: "∞",
+      pi: "π", phi: "Φ", Phi: "Φ", mu: "μ", theta: "θ", alpha: "α", beta: "β",
+      gamma: "γ", lambda: "λ", omega: "ω", le: "≤", leq: "≤", ge: "≥", geq: "≥",
+      ne: "≠", neq: "≠", approx: "≈", pm: "±", mp: "∓", times: "×", div: "÷",
+      cdot: "·", to: "→", rightarrow: "→", leftarrow: "←", Rightarrow: "⇒",
+      sin: "sin", cos: "cos", tan: "tan", ln: "ln", log: "log", exp: "exp",
+      lim: "lim", min: "min", max: "max" };
+    function group() {
+      if (s[i] !== "{") return "";
+      i++;
+      var out = sequence(true);
+      if (s[i] === "}") i++;
+      return out;
+    }
+    function atom() {
+      if (s[i] === "{") return group();
+      if (s[i] === "\\") return command();
+      var ch = s[i++] || "";
+      return escapeHtml(ch);
+    }
+    function command() {
+      i++; // backslash
+      if (s[i] === "(" || s[i] === ")" || s[i] === "[" || s[i] === "]") { i++; return ""; }
+      var m = s.slice(i).match(/^[A-Za-z]+/);
+      if (!m) return escapeHtml(s[i++] || "");
+      var name = m[0]; i += name.length;
+      if (name === "frac" || name === "dfrac" || name === "tfrac") {
+        var num = group(), den = group();
+        return '<span class="math-frac"><span class="math-num">' + num +
+          '</span><span class="math-den">' + den + "</span></span>";
+      }
+      if (name === "sqrt") {
+        return '<span class="math-root">√<span class="math-radicand">' + group() + "</span></span>";
+      }
+      if (name === "text" || name === "mathrm" || name === "mathbf") return group();
+      if (name === "left" || name === "right") return atom();
+      return escapeHtml(commands[name] || name);
+    }
+    function sequence(inGroup) {
+      var out = "";
+      while (i < s.length) {
+        var ch = s[i];
+        if (inGroup && ch === "}") break;
+        if (ch === "^" || ch === "_") {
+          i++;
+          out += ch === "^" ? "<sup>" + atom() + "</sup>" : "<sub>" + atom() + "</sub>";
+        } else if (ch === "\\") {
+          out += command();
+        } else if (ch === "{" || ch === "}") {
+          i++;
+        } else {
+          out += escapeHtml(ch);
+          i++;
+        }
+      }
+      return out;
+    }
+    return sequence(false);
+  }
+  function formatMathHtml(text) {
+    return renderTex(normalizeMathText(text));
+  }
+
+
   function gradeAnswers(questions, answers, key) {
     var total = questions.length, correct = 0, details = [];
     for (var i = 0; i < total; i++) {
@@ -547,7 +908,9 @@
     parseTextToQuestions: parseTextToQuestions, parseDelimited: parseDelimited,
     rowsToQuestions: rowsToQuestions, jsonToQuestions: jsonToQuestions,
     pdfHighlightRects: pdfHighlightRects, pdfAnnotationRects: pdfAnnotationRects,
-    isPdfItemHighlighted: isPdfItemHighlighted,
+    isPdfItemHighlighted: isPdfItemHighlighted, pdfItemsToLines: pdfItemsToLines,
+    escapeHtml: escapeHtml, textDirection: textDirection, choiceLabel: choiceLabel,
+    normalizeMathText: normalizeMathText, formatMathHtml: formatMathHtml,
     gradeAnswers: gradeAnswers
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
