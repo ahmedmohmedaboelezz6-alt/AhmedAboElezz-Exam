@@ -551,6 +551,7 @@
     introLoadSeq++;
     introVideo.pause();
     introPlaying = false;
+    introVideo.removeAttribute("poster");
     introVideo.removeAttribute("src");
     introVideo.load();
     if (introObjectUrl) { URL.revokeObjectURL(introObjectUrl); introObjectUrl = ""; }
@@ -591,6 +592,9 @@
     if (introObjectUrl && src !== introObjectUrl) {
       URL.revokeObjectURL(introObjectUrl); introObjectUrl = "";
     }
+    /* poster خفيف للافتراضي بس، عشان ما يبانش فريم قديم مكان المخصص */
+    if (key === "default") introVideo.poster = "intro-poster.jpg";
+    else introVideo.removeAttribute("poster");
     introVideo.src = src;
     introVideo.load();
     hideIntroLoading();
@@ -648,10 +652,21 @@
       /* النسخة اتغيرت: شيل المعروض وحط تحميل لحد ما الجديد يجهز */
       clearIntroVideo(); introLoadSeq = seq;
       showIntroLoading("بنحمّل فيديو المقدمة الجديد…");
-      var snap = await db.collection("examAppIntroVideo").doc(videoId)
-        .collection("chunks").orderBy("index").get();
-      if (seq !== introLoadSeq) return;
-      var chunks = snap.docs.map(function (d) { return d.data(); })
+      /* المقاطع بالتوازي (8 في المرة) بدل انتظارها واحد ورا التاني */
+      var chunksRef = db.collection("examAppIntroVideo").doc(videoId)
+        .collection("chunks");
+      var totalChunks = Number(meta.chunkCount), chunkDocs = [];
+      for (var start = 0; start < totalChunks; start += 8) {
+        var batch = [];
+        for (var ci = start; ci < Math.min(start + 8, totalChunks); ci++) {
+          batch.push(chunksRef.doc(String(ci).padStart(3, "0")).get());
+        }
+        chunkDocs = chunkDocs.concat(await Promise.all(batch));
+        if (seq !== introLoadSeq) return;
+      }
+      var chunks = chunkDocs
+        .filter(function (d) { return d.exists; })
+        .map(function (d) { return d.data(); })
         .filter(function (c) { return c.version === meta.version; })
         .sort(function (a, b) { return a.index - b.index; });
       if (chunks.length !== Number(meta.chunkCount)) throw new Error("intro-incomplete");
