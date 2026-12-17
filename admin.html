@@ -5,33 +5,99 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>لوحة التحكم — المهندس احمد ابو العز</title>
 <meta name="robots" content="noindex, nofollow">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <header>
+  <span class="crown" aria-hidden="true">👑</span>
   <h1>لوحة التحكم</h1>
-  <p>المهندس احمد ابو العز</p>
+  <p>المهندس احمد ابو العز — تحكم كامل في كل حاجة</p>
 </header>
 <main>
   <section id="adminLogin" class="card" style="text-align:center">
     <h2>دخول الأدمن</h2>
-    <p class="muted">سجّل بحساب جوجل بتاعك عشان تشوف النتائج وتوافق على نشر الدرجات.</p>
+    <p class="muted">سجّل بحساب جوجل بتاعك عشان تتحكم في الطلبة والامتحانات والنتائج.</p>
     <button id="googleBtn">الدخول بجوجل</button>
   </section>
 
   <div id="adminApp" class="hidden">
     <div class="card row">
+      <div class="avatar" aria-hidden="true">أ</div>
       <div><strong id="adminName"></strong><div class="muted small" id="adminEmail"></div></div>
       <button id="adminLogout" class="ghost narrow">تسجيل خروج</button>
     </div>
 
+    <div class="stat-grid">
+      <div class="stat"><b id="statStudents">–</b>طالب</div>
+      <div class="stat"><b id="statExams">–</b>امتحان محفوظ</div>
+      <div class="stat"><b id="statPending">–</b>نتيجة مستنية موافقتك</div>
+      <div class="stat"><b id="statBlocked">–</b>محظور</div>
+    </div>
+
     <nav class="tabs">
-      <button data-tab="pending" class="active">نتائج مستنية موافقتك</button>
+      <button data-tab="control" class="active">التحكم</button>
+      <button data-tab="students">الطلبة</button>
+      <button data-tab="messages">الرسائل</button>
+      <button data-tab="pending">نتائج مستنية موافقتك</button>
       <button data-tab="all">كل النتائج</button>
       <button data-tab="exams">الامتحانات</button>
     </nav>
 
-    <section id="tab-pending" class="card">
+    <!-- التحكم العام -->
+    <section id="tab-control" class="card">
+      <h2>التحكم العام</h2>
+      <p class="muted small">أي تغيير هنا بيطبق على صفحة الطلبة فورًا.</p>
+      <div class="switch-row">
+        <div><strong>رفع ملفات الأسئلة</strong><div class="muted small">اقفله عشان الطلبة ما يرفعوش ملفات</div></div>
+        <label class="switch"><input type="checkbox" id="setUploads"><span class="track"></span></label>
+      </div>
+      <div class="switch-row">
+        <div><strong>الامتحانات شغالة</strong><div class="muted small">اقفلها عشان توقف الاختبارات خالص</div></div>
+        <label class="switch"><input type="checkbox" id="setExams"><span class="track"></span></label>
+      </div>
+      <div class="switch-row">
+        <div><strong>عرض أسئلة بس</strong><div class="muted small">الطلبة يشوفوا الأسئلة والاختيارات من غير اختبار</div></div>
+        <label class="switch"><input type="checkbox" id="setQuestionsOnly"><span class="track"></span></label>
+      </div>
+      <label for="setBroadcast">رسالة عامة ثابتة أعلى صفحة الطلبة</label>
+      <textarea id="setBroadcast" maxlength="500" placeholder="مثال: الامتحان هيفتح الساعة ٨ بالليل"></textarea>
+      <div style="height:12px"></div>
+      <button id="saveSettingsBtn" class="gold" style="width:100%">حفظ التحكم</button>
+    </section>
+
+    <!-- الطلبة -->
+    <section id="tab-students" class="card hidden">
+      <h2>الطلبة</h2>
+      <div class="row">
+        <input id="studentSearch" type="search" placeholder="ابحث بالاسم أو ID الجامعة">
+        <select id="studentLevelFilter" class="narrow" style="flex:0 0 170px">
+          <option value="">كل الفرق</option>
+          <option value="1">الفرقة الأولى</option>
+          <option value="2">الفرقة التانية</option>
+          <option value="3">الفرقة التالتة</option>
+          <option value="4">الفرقة الرابعة</option>
+        </select>
+      </div>
+      <div id="studentsList"><p class="muted">بنحمّل الطلبة…</p></div>
+      <div id="studentDetail"></div>
+    </section>
+
+    <!-- الرسائل -->
+    <section id="tab-messages" class="card hidden">
+      <h2>الرسائل</h2>
+      <label for="msgTarget">ابعت لمين؟</label>
+      <select id="msgTarget">
+        <option value="all">كل الطلبة (رسالة جماعية)</option>
+      </select>
+      <label for="msgText">نص الرسالة</label>
+      <textarea id="msgText" maxlength="1000" placeholder="اكتب رسالتك هنا"></textarea>
+      <div style="height:12px"></div>
+      <button id="sendMsgBtn" style="width:100%">ابعت الرسالة</button>
+      <h2 style="margin-top:24px">آخر الرسائل</h2>
+      <div id="adminMessagesList"><p class="muted">بنحمّل…</p></div>
+    </section>
+
+    <section id="tab-pending" class="card hidden">
       <h2>نتائج مستنية موافقتك</h2>
       <p class="muted small">الدرجة ظاهرة عندك انت بس. الطالب مش هيشوفها غير لما تدوس «موافقة ونشر الدرجة».</p>
       <div id="pendingList"><p class="muted">بنحمّل…</p></div>
@@ -52,9 +118,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="firebase-config.js"></script>
-<script src="parser.js"></script>
-<script src="common.js"></script>
-<script src="admin.js"></script>
+<script src="firebase-config.js?v=2"></script>
+<script src="logic.js?v=2"></script>
+<script src="parser.js?v=2"></script>
+<script src="common.js?v=2"></script>
+<script src="admin.js?v=2"></script>
 </body>
 </html>

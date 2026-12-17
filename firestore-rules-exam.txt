@@ -1,9 +1,9 @@
 // ============================================================
-// قواعد تطبيق الامتحانات — تُدمج داخل قواعد al-amair الحالية
+// قواعد تطبيق الامتحانات v2 — تُدمج داخل قواعد al-amair الحالية
 // الصق الكتلة دي جوه:  match /databases/{database}/documents { ... }
 // من غير ما تمس أي مجموعة موجودة (المتجر وغيره).
-// ملحوظة: لو عندك دالة isAdmin() جاهزة في القواعد، تقدر تستبدل
-// examAppIsAdmin() بيها في كل مكان تحت.
+// لو فيه قواعد v1 لتطبيق الامتحانات، استبدلها بالكتلة دي كلها.
+// ملحوظة: لو عندك دالة isAdmin() جاهزة، تقدر تستبدل examAppIsAdmin() بيها.
 // ============================================================
 
 function examAppIsAdmin() {
@@ -19,39 +19,115 @@ function examAppSignedIn() {
 function examAppStr(v, minLen, maxLen) {
   return v is string && v.size() >= minLen && v.size() <= maxLen;
 }
+function examAppLevel(v) {
+  return v is int && v >= 1 && v <= 4;
+}
+// إعدادات التحكم: لو المستند لسه مش موجود، كل حاجة مفتوحة افتراضيًا
+function examAppUploadsEnabled() {
+  return !exists(/databases/$(database)/documents/examAppSettings/global)
+    || get(/databases/$(database)/documents/examAppSettings/global).data.get('uploadsEnabled', true) == true;
+}
+function examAppExamsOpen() {
+  return !exists(/databases/$(database)/documents/examAppSettings/global)
+    || (get(/databases/$(database)/documents/examAppSettings/global).data.get('examsEnabled', true) == true
+        && get(/databases/$(database)/documents/examAppSettings/global).data.get('questionsOnly', false) == false);
+}
+// الطالب المسجل وغير المحظور بس هو اللي يرفع ويختبر
+function examAppNotBlocked() {
+  return examAppSignedIn()
+    && exists(/databases/$(database)/documents/examAppStudents/$(request.auth.uid))
+    && get(/databases/$(database)/documents/examAppStudents/$(request.auth.uid)).data.get('blocked', false) == false;
+}
 
-// ملف الطالب: الاسم وID الجامعة، مربوط بحسابه المجهول
-match /examAppStudents/{uid} {
-  allow get: if examAppIsAdmin() || (examAppSignedIn() && request.auth.uid == uid);
+// إعدادات التحكم العامة: الطالب يقرأ، والأدمن فقط يغيّر
+match /examAppSettings/{docId} {
+  allow get: if true;
   allow list: if examAppIsAdmin();
-  allow create, update: if examAppSignedIn() && request.auth.uid == uid
-    && request.resource.data.uid == uid
-    && examAppStr(request.resource.data.name, 2, 80)
-    && examAppStr(request.resource.data.universityId, 3, 30)
-    && request.resource.data.keys().hasOnly(['uid', 'name', 'universityId', 'updatedAt']);
+  allow create, update: if examAppIsAdmin()
+    && docId == 'global'
+    && request.resource.data.uploadsEnabled is bool
+    && request.resource.data.examsEnabled is bool
+    && request.resource.data.questionsOnly is bool
+    && examAppStr(request.resource.data.broadcastMessage, 0, 500)
+    && request.resource.data.keys().hasOnly(
+      ['uploadsEnabled', 'examsEnabled', 'questionsOnly', 'broadcastMessage', 'updatedAt', 'updatedBy']);
   allow delete: if examAppIsAdmin();
 }
 
+// ملف الطالب: الاسم وID الجامعة والفرقة، مربوط بحسابه المجهول
+// الطالب لا يفك حظره ولا يغيّر رقم جلسته؛ الأدمن فقط يحظر ويخرّج ويعدّل
+match /examAppStudents/{uid} {
+  allow get: if examAppIsAdmin() || (examAppSignedIn() && request.auth.uid == uid);
+  allow list: if examAppIsAdmin();
+  allow create: if examAppSignedIn() && request.auth.uid == uid
+    && request.resource.data.uid == uid
+    && examAppStr(request.resource.data.name, 2, 80)
+    && examAppStr(request.resource.data.universityId, 3, 30)
+    && examAppLevel(request.resource.data.level)
+    && request.resource.data.blocked == false
+    && request.resource.data.sessionVersion == 1
+    && request.resource.data.keys().hasOnly(
+      ['uid', 'name', 'universityId', 'level', 'blocked', 'sessionVersion', 'updatedAt']);
+  allow update: if examAppIsAdmin()
+      && request.resource.data.uid == uid
+      && examAppStr(request.resource.data.name, 2, 80)
+      && examAppStr(request.resource.data.universityId, 3, 30)
+      && (!('level' in request.resource.data) || examAppLevel(request.resource.data.level))
+      && (!('blocked' in request.resource.data) || request.resource.data.blocked is bool)
+      && (!('sessionVersion' in request.resource.data)
+          || (request.resource.data.sessionVersion is int && request.resource.data.sessionVersion >= 1))
+      && request.resource.data.keys().hasOnly(
+        ['uid', 'name', 'universityId', 'level', 'blocked', 'sessionVersion', 'updatedAt'])
+    || (examAppSignedIn() && request.auth.uid == uid
+      && request.resource.data.uid == uid
+      && examAppStr(request.resource.data.name, 2, 80)
+      && examAppStr(request.resource.data.universityId, 3, 30)
+      && examAppLevel(request.resource.data.level)
+      && request.resource.data.blocked == resource.data.get('blocked', false)
+      && request.resource.data.sessionVersion == resource.data.get('sessionVersion', 1)
+      && request.resource.data.keys().hasOnly(
+        ['uid', 'name', 'universityId', 'level', 'blocked', 'sessionVersion', 'updatedAt']));
+  allow delete: if examAppIsAdmin();
+}
+
+// رسائل الأدمن: خاصة لطالب أو جماعية للكل؛ الطالب يقرأ بتاعته بس ولا يبعت
+match /examAppMessages/{messageId} {
+  allow get, list: if examAppIsAdmin()
+    || (examAppSignedIn()
+        && (resource.data.targetType == 'all' || resource.data.targetUid == request.auth.uid));
+  allow create: if examAppIsAdmin()
+    && request.resource.data.targetType in ['all', 'student']
+    && (request.resource.data.targetUid == null || examAppStr(request.resource.data.targetUid, 1, 128))
+    && (request.resource.data.targetType == 'all' || request.resource.data.targetUid is string)
+    && examAppStr(request.resource.data.targetName, 1, 80)
+    && examAppStr(request.resource.data.text, 1, 1000)
+    && request.resource.data.keys().hasOnly(
+      ['targetType', 'targetUid', 'targetName', 'text', 'createdBy', 'createdAt']);
+  allow update, delete: if examAppIsAdmin();
+}
+
 // الامتحانات المحفوظة: أسئلة واختيارات فقط، بلا إجابات صح
+// الإنشاء مقفول لو الأدمن قفل الرفع أو الطالب محظور
 match /examAppExams/{examId} {
   allow get, list: if examAppSignedIn();
-  allow create: if examAppSignedIn()
+  allow create: if examAppNotBlocked() && examAppUploadsEnabled()
     && request.resource.data.createdBy == request.auth.uid
     && examAppStr(request.resource.data.title, 1, 160)
     && examAppStr(request.resource.data.createdByName, 1, 80)
+    && examAppLevel(request.resource.data.createdByLevel)
     && request.resource.data.questions is list
     && request.resource.data.questions.size() >= 1
     && request.resource.data.questions.size() <= 500
     && request.resource.data.questionCount == request.resource.data.questions.size()
     && request.resource.data.keys().hasOnly(
-      ['title', 'questions', 'questionCount', 'createdBy', 'createdByName', 'createdAt']);
+      ['title', 'questions', 'questionCount', 'createdBy', 'createdByName', 'createdByLevel', 'createdAt']);
   allow update, delete: if examAppIsAdmin();
 }
 
 // مفاتيح الإجابات: الطالب ينشئها مع امتحانه، والأدمن فقط يقرأها
 match /examAppAnswerKeys/{examId} {
   allow get, list: if examAppIsAdmin();
-  allow create: if examAppSignedIn()
+  allow create: if examAppNotBlocked() && examAppUploadsEnabled()
     && request.resource.data.createdBy == request.auth.uid
     && request.resource.data.examId == examId
     && request.resource.data.correct is list
@@ -62,15 +138,17 @@ match /examAppAnswerKeys/{examId} {
 }
 
 // النتائج: الطالب يسلّم بلا درجة وبلا نشر، والأدمن فقط يوافق وينشر
+// التسليم مقفول لو الامتحانات موقوفة أو وضع عرض الأسئلة بس أو الطالب محظور
 match /examAppResults/{resultId} {
   allow get: if examAppIsAdmin()
     || (examAppSignedIn() && resource.data.studentUid == request.auth.uid);
   allow list: if examAppIsAdmin()
     || (examAppSignedIn() && resource.data.studentUid == request.auth.uid);
-  allow create: if examAppSignedIn()
+  allow create: if examAppNotBlocked() && examAppExamsOpen()
     && request.resource.data.studentUid == request.auth.uid
     && examAppStr(request.resource.data.studentName, 2, 80)
     && examAppStr(request.resource.data.universityId, 3, 30)
+    && examAppLevel(request.resource.data.level)
     && examAppStr(request.resource.data.examTitle, 1, 160)
     && request.resource.data.answers is list
     && request.resource.data.answers.size() >= 1
@@ -84,13 +162,15 @@ match /examAppResults/{resultId} {
     && request.resource.data.percent == null
     && request.resource.data.published == false
     && request.resource.data.keys().hasOnly([
-      'examId', 'examTitle', 'studentUid', 'studentName', 'universityId',
+      'examId', 'examTitle', 'studentUid', 'studentName', 'universityId', 'level',
       'answers', 'totalQuestions', 'durationMinutes',
       'status', 'grade', 'percent', 'published', 'createdAt']);
   allow update: if examAppIsAdmin()
     && request.resource.data.status == 'published'
     && request.resource.data.published == true
     && request.resource.data.grade is number
-    && request.resource.data.percent is number;
+    && request.resource.data.percent is number
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+      ['status', 'published', 'grade', 'percent', 'details', 'publishedAt', 'publishedBy']);
   allow delete: if examAppIsAdmin();
 }

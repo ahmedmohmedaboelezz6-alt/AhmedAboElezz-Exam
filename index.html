@@ -4,14 +4,17 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>المهندس احمد ابو العز — الامتحانات</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <header>
+  <span class="crown" aria-hidden="true">👑</span>
   <h1>المهندس احمد ابو العز</h1>
   <p>منصة الامتحانات</p>
 </header>
 <main>
+  <div id="broadcastBanner" class="banner hidden" role="status"></div>
+
   <!-- الدخول -->
   <section id="loginCard" class="card">
     <h2>دخول الطالب</h2>
@@ -19,26 +22,48 @@
     <input id="studentName" type="text" placeholder="اكتب اسمك" autocomplete="name">
     <label for="universityId">ID الجامعة</label>
     <input id="universityId" type="text" placeholder="اكتب رقمك الجامعي" inputmode="numeric">
+    <label for="studentLevel">الفرقة</label>
+    <select id="studentLevel">
+      <option value="">اختار الفرقة بتاعتك</option>
+      <option value="1">الفرقة الأولى</option>
+      <option value="2">الفرقة التانية</option>
+      <option value="3">الفرقة التالتة</option>
+      <option value="4">الفرقة الرابعة</option>
+    </select>
     <div style="height:14px"></div>
     <button id="loginBtn" style="width:100%">دخول</button>
   </section>
 
   <div id="app" class="hidden">
     <div class="card row">
-      <div><strong id="whoName"></strong><div class="muted small" id="whoId"></div></div>
+      <div class="avatar" id="whoAvatar" aria-hidden="true">ط</div>
+      <div><strong id="whoName"></strong>
+        <div class="muted small" id="whoId"></div>
+        <span class="badge level" id="whoLevel"></span>
+      </div>
       <button id="logoutBtn" class="ghost narrow">تسجيل خروج</button>
     </div>
 
     <nav class="tabs">
       <button data-tab="exams" class="active">الامتحانات</button>
       <button data-tab="upload">رفع ملف أسئلة</button>
+      <button data-tab="messages">رسائلي <span class="badge live hidden" id="messagesBadge">جديد</span></button>
       <button data-tab="results">نتائجي</button>
     </nav>
 
     <!-- الامتحانات -->
     <section id="tab-exams" class="card">
       <h2>الامتحانات المحفوظة</h2>
+      <div id="examsNotice"></div>
       <div id="examsList"><p class="muted">بنحمّل الامتحانات…</p></div>
+    </section>
+
+    <!-- عرض الأسئلة بس -->
+    <section id="viewCard" class="card hidden">
+      <h2 id="viewTitle"></h2>
+      <p class="muted small">عرض الأسئلة بس، من غير اختبار ومن غير إجابات صح.</p>
+      <div id="viewList"></div>
+      <button id="closeViewBtn" class="ghost" style="width:100%">رجوع للامتحانات</button>
     </section>
 
     <!-- بدء اختبار -->
@@ -77,25 +102,34 @@
     <!-- رفع ملف -->
     <section id="tab-upload" class="card hidden">
       <h2>رفع ملف أسئلة</h2>
-      <label for="examTitle">عنوان الامتحان</label>
-      <input id="examTitle" type="text" placeholder="مثال: امتحان مادة …">
-      <label>ملف الأسئلة (PDF أو Word أو Excel أو نص)</label>
-      <div class="drop" id="dropZone">
-        اسحب الملف هنا أو
-        <button type="button" id="pickFileBtn" class="secondary">اختار ملف</button>
-        <input id="fileInput" type="file" accept=".pdf,.docx,.xlsx,.txt,.csv,.tsv,.json" class="hidden">
-        <div class="small" id="fileName"></div>
+      <div id="uploadNotice"></div>
+      <div id="uploadBody">
+        <label for="examTitle">عنوان الامتحان</label>
+        <input id="examTitle" type="text" placeholder="مثال: امتحان مادة …">
+        <label>ملف الأسئلة (PDF أو Word أو Excel أو نص)</label>
+        <div class="drop" id="dropZone">
+          اسحب الملف هنا أو
+          <button type="button" id="pickFileBtn" class="secondary">اختار ملف</button>
+          <input id="fileInput" type="file" accept=".pdf,.docx,.xlsx,.txt,.csv,.tsv,.json" class="hidden">
+          <div class="small" id="fileName"></div>
+        </div>
+        <label for="pasteText">أو الصق الأسئلة كنص</label>
+        <textarea id="pasteText" placeholder="١- ما عاصمة مصر؟&#10;أ) الإسكندرية&#10;ب) القاهرة&#10;الإجابة الصحيحة: ب"></textarea>
+        <div style="height:12px"></div>
+        <button id="extractBtn" style="width:100%">استخرج الأسئلة</button>
+        <div id="reviewBox" class="hidden">
+          <h2 style="margin-top:20px">مراجعة الأسئلة <span class="badge" id="reviewCount"></span></h2>
+          <p class="muted small">دوس على الاختيار الصح لو محتاج تصحيحه، وبعدين احفظ.</p>
+          <div id="reviewList"></div>
+          <button id="saveExamBtn" style="width:100%">حفظ كل الأسئلة</button>
+        </div>
       </div>
-      <label for="pasteText">أو الصق الأسئلة كنص</label>
-      <textarea id="pasteText" placeholder="١- ما عاصمة مصر؟&#10;أ) الإسكندرية&#10;ب) القاهرة&#10;الإجابة الصحيحة: ب"></textarea>
-      <div style="height:12px"></div>
-      <button id="extractBtn" style="width:100%">استخرج الأسئلة</button>
-      <div id="reviewBox" class="hidden">
-        <h2 style="margin-top:20px">مراجعة الأسئلة <span class="badge" id="reviewCount"></span></h2>
-        <p class="muted small">دوس على الاختيار الصح لو محتاج تصحيحه، وبعدين احفظ.</p>
-        <div id="reviewList"></div>
-        <button id="saveExamBtn" style="width:100%">حفظ كل الأسئلة</button>
-      </div>
+    </section>
+
+    <!-- الرسائل -->
+    <section id="tab-messages" class="card hidden">
+      <h2>رسائلي</h2>
+      <div id="messagesList"><p class="muted">بنحمّل رسائلك…</p></div>
     </section>
 
     <!-- النتائج -->
@@ -110,9 +144,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="firebase-config.js"></script>
-<script src="parser.js"></script>
-<script src="common.js"></script>
-<script src="student.js"></script>
+<script src="firebase-config.js?v=2"></script>
+<script src="logic.js?v=2"></script>
+<script src="parser.js?v=2"></script>
+<script src="common.js?v=2"></script>
+<script src="student.js?v=2"></script>
 </body>
 </html>
