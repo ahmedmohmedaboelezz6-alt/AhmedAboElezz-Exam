@@ -109,9 +109,20 @@
       var line = "";
       descendants(p, "r").forEach(function (r) {
         var bold = descendants(r, "b").length > 0;
+        /* إجابة متظللة في Word: w:highlight أو تظليل خلفية w:shd ملوّن */
+        var highlighted = descendants(r, "highlight").some(function (h) {
+          var v = h.getAttribute("w:val") || h.getAttribute("val") || "";
+          return v && v !== "none";
+        }) || descendants(r, "shd").some(function (sh) {
+          var fill = (sh.getAttribute("w:fill") || sh.getAttribute("fill") || "").toUpperCase();
+          return fill && fill !== "AUTO" && fill !== "FFFFFF" && fill !== "000000";
+        });
         var text = descendants(r, "t").map(function (t) { return t.textContent; }).join("");
         if (descendants(r, "tab").length) text += " ";
-        if (text) line += bold ? "**" + text + "**" : text;
+        if (text) {
+          line += (highlighted ? window.ExamParser.HIGHLIGHT_MARK : "") +
+            (bold ? "**" + text + "**" : text);
+        }
       });
       if (line.trim()) lines.push(line.trim());
     });
@@ -195,13 +206,28 @@
         var page = await pdf.getPage(p);
         try {
           var content = await page.getTextContent();
+          /* إجابة متظللة بالأصفر أو معلّمة بخط/دائرة أو تعليق تظليل:
+             نجيب مستطيلات العلامات ونعلّم النص اللي جواها. لو فشلت
+             الخطوة دي نكمّل بالنص بس بدل ما القراءة كلها تقع. */
+          var markRects = [];
+          try {
+            var ops = await page.getOperatorList();
+            markRects = window.ExamParser.pdfHighlightRects(
+              ops.fnArray, ops.argsArray, window.pdfjsLib.OPS);
+            var anns = await page.getAnnotations();
+            markRects = markRects.concat(window.ExamParser.pdfAnnotationRects(anns));
+          } catch (markError) { markRects = []; }
+          heartbeat();
           var lines = {};
           content.items.forEach(function (item) {
             var y = Math.round(item.transform[5]);
             var key = Object.keys(lines).find(function (k) { return Math.abs(+k - y) <= 3; }) || y;
             lines[key] = lines[key] || [];
             var bold = /bold/i.test(item.fontName || "");
-            lines[key].push({ x: item.transform[4], text: bold ? "**" + item.str + "**" : item.str });
+            var marked = window.ExamParser.isPdfItemHighlighted(item, markRects);
+            lines[key].push({ x: item.transform[4],
+              text: (marked ? window.ExamParser.HIGHLIGHT_MARK : "") +
+                (bold ? "**" + item.str + "**" : item.str) });
           });
           var pageLines = Object.keys(lines).sort(function (a, b) { return b - a; }).map(function (k) {
             var parts = lines[k];
