@@ -135,7 +135,8 @@ match /examAppMessages/{messageId} {
 // الامتحانات المحفوظة: أسئلة واختيارات فقط، بلا إجابات صح
 // الطالب ينشئ امتحانًا عاديًا بس (حقول الإجباري مش في قائمته فما يقدرش
 // يعمل إجباري). الأدمن بس ينشئ امتحانًا إجباريًا بمدة ثابتة واستهداف
-// (الكل/فرقة/طلبة محددين) وجدولة بدء startsAtMs.
+// (الكل/فرقة/طلبة محددين) وجدولة بدء startsAtMs ووقت فتح opensAtMs
+// ووقت قفل closesAtMs (0 = بلا حد، والقفل بعد الفتح).
 match /examAppExams/{examId} {
   allow get, list: if examAppSignedIn();
   allow create: if (examAppNotBlocked() && examAppUploadsEnabled()
@@ -178,10 +179,19 @@ match /examAppExams/{examId} {
     && request.resource.data.startsAtMs is int
     && request.resource.data.startsAtMs >= 0
     && request.resource.data.startsAtMs <= 4102444800000
+    && request.resource.data.opensAtMs is int
+    && request.resource.data.opensAtMs >= 0
+    && request.resource.data.opensAtMs <= 4102444800000
+    && request.resource.data.closesAtMs is int
+    && request.resource.data.closesAtMs >= 0
+    && request.resource.data.closesAtMs <= 4102444800000
+    && (request.resource.data.closesAtMs == 0
+        || request.resource.data.closesAtMs > request.resource.data.opensAtMs)
     && request.resource.data.keys().hasOnly(
       ['title', 'questions', 'questionCount', 'createdBy', 'createdByName',
        'createdByLevel', 'mandatory', 'durationMinutes', 'mandatoryTargetType',
-       'mandatoryTargetLevel', 'mandatoryTargetStudentIds', 'startsAtMs', 'createdAt']));
+       'mandatoryTargetLevel', 'mandatoryTargetStudentIds', 'startsAtMs',
+       'opensAtMs', 'closesAtMs', 'createdAt']));
   allow update, delete: if isAdmin();
 }
 

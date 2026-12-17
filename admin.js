@@ -685,6 +685,10 @@
     var title = L.clampText($("mandatoryTitle").value, 160, "");
     var duration = Number($("mandatoryDuration").value);
     var delay = Math.min(10080, Math.max(0, Number($("mandatoryDelay").value) || 0));
+    var opensAtMs = $("mandatoryOpensAt").value
+      ? new Date($("mandatoryOpensAt").value).getTime() || 0 : 0;
+    var closesAtMs = $("mandatoryClosesAt").value
+      ? new Date($("mandatoryClosesAt").value).getTime() || 0 : 0;
     var targetType = $("mandatoryTargetType").value;
     var targetLevel = targetType === "level" ? Number($("mandatoryTargetLevel").value) : null;
     var targetIds = targetType === "students"
@@ -697,7 +701,8 @@
     if (targetType === "students" && !targetIds.length) {
       return toast("اختار طالب واحد على الأقل للامتحان الإجباري", true);
     }
-    var err = L.validateMandatoryExam(title, duration, 1);
+    var err = L.validateMandatoryExam(title, duration, 1) ||
+      L.validateMandatoryWindow(opensAtMs, closesAtMs);
     if (err) return toast(err, true);
     this.disabled = true;
     $("mandatoryStatus").textContent = "بنقرأ ملف الأسئلة…";
@@ -738,6 +743,8 @@
         mandatoryTargetLevel: targetLevel,
         mandatoryTargetStudentIds: targetIds,
         startsAtMs: delay > 0 ? Date.now() + delay * 60000 : 0,
+        opensAtMs: opensAtMs,
+        closesAtMs: closesAtMs,
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
       });
       batch.set(db.collection("examAppAnswerKeys").doc(examRef.id), {
@@ -749,7 +756,9 @@
       await batch.commit();
       $("mandatoryStatus").textContent = "اتنشر الامتحان الإجباري: " + ready.length +
         " سؤال · " + duration + " دقيقة ثابتة" +
-        (delay > 0 ? " · هيظهر بعد " + delay + " دقيقة" : " · ظاهر دلوقتي") +
+        (opensAtMs > Date.now() ? " · هيفتح " + fmtDate(new Date(opensAtMs))
+          : delay > 0 ? " · هيظهر بعد " + delay + " دقيقة" : " · ظاهر دلوقتي") +
+        (closesAtMs ? " · هيقفل " + fmtDate(new Date(closesAtMs)) : "") +
         (sanitized.missingAnswer ? " · " + sanitized.missingAnswer + " سؤال بلا إجابة مكتشفة اتخطى" : "") +
         (skippedEssay ? " · " + skippedEssay + " مقالي اتخطى" : "");
       toast("اتنشر الامتحان الإجباري");
@@ -775,8 +784,12 @@
         return '<div class="exam-item"><div><strong>' + esc(ex.title) + "</strong> " +
           (ex.mandatory ? '<span class="badge blocked">إجباري · ' + ex.durationMinutes +
             " دقيقة · " + mandatoryTargetLabel(ex) +
-            (Number(ex.startsAtMs) > Date.now()
-              ? " · هيظهر " + fmtDate(new Date(Number(ex.startsAtMs))) : "") + "</span>" : "") +
+            (L.mandatoryWindowState(ex) === "closed" ? " · قفل " +
+                fmtDate(new Date(L.mandatoryClosesAt(ex)))
+              : L.mandatoryWindowState(ex) === "before" ? " · هيفتح " +
+                fmtDate(new Date(L.mandatoryOpensAt(ex)))
+              : L.mandatoryClosesAt(ex) ? " · هيقفل " +
+                fmtDate(new Date(L.mandatoryClosesAt(ex))) : "") + "</span>" : "") +
           '<div class="muted small">' + ex.questionCount + " سؤال · رفعه " + esc(ex.createdByName || "") +
           (ex.createdByLevel ? " · " + L.levelLabel(ex.createdByLevel) : "") +
           " · " + fmtDate(ex.createdAt) + '</div></div>' +

@@ -236,8 +236,9 @@
       if (at > now) next = Math.min(next, at);
     });
     exams.forEach(function (ex) {
-      var at = Number(ex.startsAtMs) || 0;
-      if (at > now) next = Math.min(next, at);
+      [L.mandatoryOpensAt(ex), L.mandatoryClosesAt(ex)].forEach(function (at) {
+        if (at > now) next = Math.min(next, at);
+      });
     });
     if (settings.broadcastStartsAtMs > now) next = Math.min(next, settings.broadcastStartsAtMs);
     if (next !== Infinity) {
@@ -803,10 +804,11 @@
     scheduleWake();
     var mode = L.examMode(settings);
     var pending = L.pendingMandatoryExam(exams, submittedExamIds, me);
-    /* الإجباري قبل وقته ما يظهرش خالص، ولغير المستهدفين ما يظهرش أصلًا */
+    /* الإجباري قبل وقت فتحه ما يظهرش خالص، ولغير المستهدفين ما يظهرش أصلًا،
+       وبعد وقت قفله يظهر إنه قفل وما يبدأش */
     var visible = exams.filter(function (ex) {
       return !L.isMandatoryExam(ex) ||
-        (L.mandatoryAppliesTo(ex, me) && L.examStarted(ex));
+        (L.mandatoryAppliesTo(ex, me) && L.mandatoryWindowState(ex) !== "before");
     }).slice().sort(function (a, b) {
       return (L.isMandatoryExam(b) ? 1 : 0) - (L.isMandatoryExam(a) ? 1 : 0);
     });
@@ -817,8 +819,11 @@
       : "";
     $("examsList").innerHTML = notice + (visible.length ? visible.map(function (ex) {
       var mandatory = L.isMandatoryExam(ex);
+      var closed = mandatory && L.mandatoryWindowState(ex) === "closed";
       var done = submittedExamIds.map(String).indexOf(String(ex.id)) >= 0;
-      var action = mode === "test"
+      var action = closed && !done
+        ? '<button disabled>الامتحان قفل</button>'
+        : mode === "test"
         ? '<button data-exam="' + ex.id + '">' +
           (mandatory && !done ? "ابدأ الإجباري" : "اختبار") + "</button>"
         : mode === "view-only"
@@ -828,6 +833,11 @@
         (mandatory ? '<span class="badge blocked">إجباري · ' + L.mandatoryDuration(ex) +
           " دقيقة ثابتة</span>" : "") +
         (mandatory && done ? ' <span class="badge published">اتسلّم</span>' : "") +
+        (closed ? ' <span class="badge blocked">قفل ' +
+          fmtDate(new Date(L.mandatoryClosesAt(ex))) + "</span>"
+          : mandatory && L.mandatoryClosesAt(ex)
+            ? ' <span class="badge">هيقفل ' +
+              fmtDate(new Date(L.mandatoryClosesAt(ex))) + "</span>" : "") +
         '<div class="muted small">' + ex.questionCount + " سؤال · رفعه " + esc(ex.createdByName || "") +
         (ex.createdByLevel ? " · " + L.levelLabel(ex.createdByLevel) : "") +
         " · " + fmtDate(ex.createdAt) + "</div></div>" + action + "</div>";
@@ -866,8 +876,10 @@
     currentExam = exams.find(function (e) { return e.id === examId; });
     if (!currentExam) return;
     if (L.isMandatoryExam(currentExam) &&
-        (!L.mandatoryAppliesTo(currentExam, me) || !L.examStarted(currentExam))) {
-      return toast("الامتحان ده مش متاح ليك دلوقتي", true);
+        (!L.mandatoryAppliesTo(currentExam, me) ||
+         L.mandatoryWindowState(currentExam) !== "open")) {
+      return toast(L.mandatoryWindowState(currentExam) === "closed"
+        ? "الامتحان الإجباري قفل خلاص" : "الامتحان ده مش متاح ليك دلوقتي", true);
     }
     var fixed = L.mandatoryDuration(currentExam);
     $("startTitle").textContent = currentExam.title;
@@ -892,6 +904,10 @@
   /* ---------- الاختبار ---------- */
   $("beginExamBtn").onclick = function () {
     if (!L.canTakeExam(settings, me)) return toast("الامتحانات مش متاحة دلوقتي", true);
+    if (L.isMandatoryExam(currentExam) &&
+        L.mandatoryWindowState(currentExam) !== "open") {
+      return toast("الامتحان الإجباري قفل خلاص", true);
+    }
     durationMinutes = L.mandatoryDuration(currentExam) ||
       Math.min(600, Math.max(1, parseInt($("durationMinutes").value, 10) || 30));
     answers = L.normalizeAnswers(currentExam.questions, loadAnswerDraft());

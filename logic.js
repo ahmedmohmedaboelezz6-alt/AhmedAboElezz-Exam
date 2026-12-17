@@ -495,6 +495,31 @@
     var at = Number(exam && exam.startsAtMs) || 0;
     return at <= (Number(nowMs) || Date.now());
   }
+  /* نافذة الامتحان الإجباري: وقت فتح ووقت قفل يحددهما الأدمن (0 = بلا حد).
+     الفتح الفعلي هو الأحدث بين جدولة «بعد كام دقيقة» ووقت الفتح. */
+  function mandatoryOpensAt(exam) {
+    return Math.max(Number(exam && exam.startsAtMs) || 0,
+      Number(exam && exam.opensAtMs) || 0);
+  }
+  function mandatoryClosesAt(exam) {
+    return Number(exam && exam.closesAtMs) || 0;
+  }
+  function mandatoryWindowState(exam, nowMs) {
+    var now = Number(nowMs) || Date.now();
+    var closes = mandatoryClosesAt(exam);
+    if (closes > 0 && now >= closes) return "closed";
+    if (now < mandatoryOpensAt(exam)) return "before";
+    return "open";
+  }
+  function validateMandatoryWindow(opensAtMs, closesAtMs, nowMs) {
+    var opens = Number(opensAtMs) || 0, closes = Number(closesAtMs) || 0;
+    var now = Number(nowMs) || Date.now();
+    if (closes > 0 && closes <= now) return "وقت قفل الامتحان لازم يكون في المستقبل";
+    if (opens > 0 && closes > 0 && closes <= opens) {
+      return "وقت قفل الامتحان لازم يكون بعد وقت فتحه";
+    }
+    return "";
+  }
   function messageDue(message, nowMs) {
     var at = Number(message && message.scheduledAtMs) || 0;
     return at <= (Number(nowMs) || Date.now());
@@ -505,7 +530,8 @@
       done[String(id)] = true;
     });
     return (Array.isArray(exams) ? exams : []).find(function (ex) {
-      return mandatoryAppliesTo(ex, student) && examStarted(ex, nowMs) && !done[String(ex.id)];
+      return mandatoryAppliesTo(ex, student) &&
+        mandatoryWindowState(ex, nowMs) === "open" && !done[String(ex.id)];
     }) || null;
   }
   /* إجابات الامتحان: نسخة جديدة لكل اختيار حتى لا تضيع إجابة سؤال عند التنقل */
@@ -586,6 +612,10 @@
     validateMandatoryExam: validateMandatoryExam,
     mandatoryAppliesTo: mandatoryAppliesTo,
     examStarted: examStarted,
+    mandatoryOpensAt: mandatoryOpensAt,
+    mandatoryClosesAt: mandatoryClosesAt,
+    mandatoryWindowState: mandatoryWindowState,
+    validateMandatoryWindow: validateMandatoryWindow,
     messageDue: messageDue,
     normalizeAnswers: normalizeAnswers,
     setAnswer: setAnswer,

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>لوحة التحكم — المهندس احمد ابو العز</title>
 <meta name="robots" content="noindex, nofollow">
-<link rel="stylesheet" href="style.css?v=19">
+<link rel="stylesheet" href="style.css?v=20">
 </head>
 <body class="admin-page">
 <header>
@@ -167,7 +167,7 @@
 
     <section id="tab-exams" class="card hidden">
       <h2>امتحان إجباري على الكل</h2>
-      <p class="muted small">ارفع ملف أسئلة وحدد المدة، وهيتنشر امتحانًا إجباريًا على اللي تحددهم بنفس المدة، والطالب المستهدف ما يقدرش يغيّر الوقت ولا يبدأ امتحان تاني قبله، وتقدر تجدوله يظهر بعد كام دقيقة.</p>
+      <p class="muted small">ارفع ملف أسئلة وحدد المدة، وهيتنشر امتحانًا إجباريًا على اللي تحددهم بنفس المدة، والطالب المستهدف ما يقدرش يغيّر الوقت ولا يبدأ امتحان تاني قبله، وتقدر تحدد يفتح امتى ويقفل امتى، أو تجدوله يظهر بعد كام دقيقة.</p>
       <label for="mandatoryTitle">عنوان الامتحان الإجباري</label>
       <input id="mandatoryTitle" type="text" maxlength="160" placeholder="مثال: امتحان إجباري — مادة …">
       <label for="mandatoryDuration">مدة الامتحان بالدقائق (ثابتة على المستهدفين)</label>
@@ -195,6 +195,10 @@
       </div>
       <label for="mandatoryDelay">الامتحان يبدأ/يظهر بعد كام دقيقة؟ (0 = دلوقتي)</label>
       <input id="mandatoryDelay" type="number" min="0" max="10080" value="0">
+      <label for="mandatoryOpensAt">الامتحان يفتح امتى؟ (تاريخ وساعة، سيبه فاضي = يفتح دلوقتي/حسب الجدولة)</label>
+      <input id="mandatoryOpensAt" type="datetime-local">
+      <label for="mandatoryClosesAt">الامتحان يقفل امتى؟ (تاريخ وساعة، سيبه فاضي = ما يقفلش)</label>
+      <input id="mandatoryClosesAt" type="datetime-local">
       <label for="mandatoryFile">ملف الأسئلة (PDF أو Word أو Excel أو نص، لحد 500 سؤال)</label>
       <input id="mandatoryFile" type="file" accept=".pdf,.docx,.xlsx,.txt,.csv,.tsv,.json">
       <label for="mandatoryPaste">أو الصق الأسئلة كنص</label>
@@ -212,9 +216,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
-<script src="logic.js?v=19"></script>
+<script src="logic.js?v=20"></script>
 <script src="parser.js?v=7"></script>
 <script src="common.js?v=7"></script>
-<script src="admin.js?v=19"></script>
+<script src="admin.js?v=20"></script>
 </body>
 </html>
