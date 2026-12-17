@@ -91,9 +91,12 @@ check("الحفظ يصلّح ملف الطالب القديم ويعيد الم�
   assert.match(student, /uploadErrorMessage\(stage, e\)/);
 });
 
-check("قارئ PDF يستخدم worker صحيحًا ويعرض تقدم الصفحات", () => {
-  assert.match(common, /GlobalWorkerOptions\.workerSrc = "vendor\/pdf\.worker\.min\.js"/);
-  assert.doesNotMatch(common, /loadScript\("vendor\/pdf\.worker\.min\.js"\)/);
+check("قارئ PDF: worker أولًا ورجوع للقراءة في الصفحة ويعرض التقدم", () => {
+  assert.match(common, /runPdfAttempts/);
+  assert.match(common, /name: "worker"/);
+  assert.match(common, /name: "page"/);
+  assert.match(common, /loadScript\(PDF_WORKER_SRC\)/);
+  assert.doesNotMatch(common, /tesseract|cdn\.jsdelivr/);
   assert.match(student, /بنقرأ الملف… صفحة/);
 });
 
