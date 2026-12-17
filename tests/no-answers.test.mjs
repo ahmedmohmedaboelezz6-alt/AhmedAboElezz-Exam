@@ -43,7 +43,8 @@ check("الإجابات الصح تظهر بعد التسليم فقط ومن غ
   const fn = student.slice(student.indexOf("function showAnswersAfterFinish"), student.indexOf("/* ---------- النتائج"));
   assert.match(fn, /بعد ما خلّصت الاختبار/);
   assert.match(fn, /الدرجة الرسمية لسه قيد مراجعة الإدارة/);
-  assert.doesNotMatch(fn, /grade|percent|الدرجة: /);
+  assert.match(fn, /الدرجة: —/);
+  assert.doesNotMatch(fn, /result\.grade|\.percent|الدرجة: [0-9]/);
   // لا تُستدعى إلا من نجاح التسليم
   assert.equal((student.match(/showAnswersAfterFinish\(/g) || []).length, 2); // التعريف + الاستدعاء
 });
