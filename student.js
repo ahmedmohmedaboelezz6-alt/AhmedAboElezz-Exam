@@ -20,6 +20,11 @@
   var introAudioItem = { id: "default-quran-intro", title: "قرآن" };
   var introGestureStarted = false, introManuallyStopped = false;
   var submittedExamIds = [];
+  var submittedCountsByExamId = {};
+  var mandatoryAttemptsByExamId = {};
+  var mandatoryAttemptsLoaded = false;
+  var currentAttempt = null;
+  var expiringAttemptIds = {};
   var scheduleWakeTimer = null;
   var sessionAnswerKeys = {}; // مفاتيح امتحانات رفعها الطالب في الجلسة دي، للمراجعة بعد التسليم بس
   var LETTERS = window.ExamParser.LETTERS;
@@ -117,6 +122,7 @@
     subscribeMessages();
     subscribeAudioLinks();
     queueBroadcastMessage();
+    subscribeMandatoryAttempts();
     loadExams();
     loadResults();
   }
@@ -791,6 +797,86 @@
     document.querySelector('.tabs button[data-tab="' + name + '"]').click();
   }
 
+  /* ---------- محاولات الامتحان الإجباري ----------
+     كل بدء يتسجل مستند محاولة برقم محدد قبل فتح الأسئلة، فالطالب
+     ما يقدرش يتجاوز عدد المحاولات اللي الأدمن كتبه. المحاولة الشغالة
+     يقدر يكمّلها لحد موعد قفلها، وبعد التسليم/انتهاء الوقت تتحسب
+     مستخدمة، وبره وقت فتح/قفل الامتحان ما فيش إعادة خالص. */
+  function subscribeMandatoryAttempts() {
+    mandatoryAttemptsLoaded = false;
+    unsubs.push(db.collection("examAppExamAttempts")
+      .where("studentUid", "==", me.uid)
+      .onSnapshot(function (snap) {
+        var byExam = {};
+        snap.docs.forEach(function (d) {
+          var a = Object.assign({ id: d.id }, d.data());
+          if (!byExam[String(a.examId)]) byExam[String(a.examId)] = [];
+          byExam[String(a.examId)].push(a);
+          if (a.status === "started" && Number(a.deadlineMs) <= Date.now() &&
+              !expiringAttemptIds[a.id]) {
+            expiringAttemptIds[a.id] = true;
+            d.ref.update({
+              status: "expired",
+              expiredAtMs: Date.now(),
+              updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            }).catch(function () { delete expiringAttemptIds[a.id]; });
+          }
+        });
+        mandatoryAttemptsByExamId = byExam;
+        mandatoryAttemptsLoaded = true;
+        renderExams();
+      }, function () {
+        mandatoryAttemptsLoaded = false;
+        renderExams();
+      }));
+  }
+  function attemptStateFor(ex) {
+    return L.mandatoryAttemptState(ex,
+      mandatoryAttemptsByExamId[String(ex && ex.id)] || [],
+      submittedCountsByExamId[String(ex && ex.id)] || 0);
+  }
+  function pendingMandatory() {
+    return L.pendingMandatoryExam(exams, submittedExamIds, me, Date.now(),
+      mandatoryAttemptsByExamId, submittedCountsByExamId);
+  }
+  async function recordMandatoryAttempt(ex, state) {
+    if (state.activeAttempt) return state.activeAttempt;
+    var now = Date.now();
+    var duration = L.mandatoryDuration(ex);
+    var deadlineMs = L.examDeadlineMs(now, duration, L.mandatoryClosesAt(ex));
+    var attemptNumber = state.nextAttemptNumber;
+    var attemptId = L.mandatoryAttemptId(ex.id, me.uid, attemptNumber);
+    var ref = db.collection("examAppExamAttempts").doc(attemptId);
+    var attempt = {
+      id: attemptId,
+      examId: ex.id,
+      studentUid: me.uid,
+      attemptNumber: attemptNumber,
+      status: "started",
+      startedAtMs: now,
+      deadlineMs: deadlineMs,
+      durationMinutes: duration
+    };
+    var existing = await db.runTransaction(async function (tx) {
+      var snap = await tx.get(ref);
+      if (snap.exists) return Object.assign({ id: snap.id }, snap.data());
+      var data = Object.assign({}, attempt, {
+        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      delete data.id;
+      tx.set(ref, data);
+      return null;
+    });
+    if (existing) return existing;
+    attempt.id = attemptId;
+    if (!mandatoryAttemptsByExamId[String(ex.id)]) {
+      mandatoryAttemptsByExamId[String(ex.id)] = [];
+    }
+    mandatoryAttemptsByExamId[String(ex.id)].push(attempt);
+    return attempt;
+  }
+
   /* ---------- الامتحانات المحفوظة ---------- */
   /* اشتراك لحظي: تعديل الأدمن لامتحان وهو شغال (عنوان/مدة/فتح/قفل/
      استهداف/إجباري) يوصل للطلبة فورًا من غير تحديث الصفحة */
@@ -810,7 +896,8 @@
   function examEditSignature(ex) {
     if (!ex) return "";
     return JSON.stringify([ex.title || "", ex.mandatory === true,
-      Number(ex.durationMinutes) || 0, ex.mandatoryTargetType || "all",
+      Number(ex.durationMinutes) || 0, L.mandatoryAttemptsLimit(ex),
+      ex.mandatoryTargetType || "all",
       ex.mandatoryTargetLevel || null,
       (Array.isArray(ex.mandatoryTargetStudentIds) ? ex.mandatoryTargetStudentIds : []).map(String),
       L.mandatoryOpensAt(ex), L.mandatoryClosesAt(ex)]);
@@ -854,7 +941,7 @@
     if (!me) return;
     scheduleWake();
     var mode = L.examMode(settings);
-    var pending = L.pendingMandatoryExam(exams, submittedExamIds, me);
+    var pending = pendingMandatory();
     /* الإجباري قبل وقت فتحه ما يظهرش خالص، ولغير المستهدفين ما يظهرش أصلًا،
        وبعد وقت قفله يظهر إنه قفل وما يبدأش */
     var visible = exams.filter(function (ex) {
@@ -872,17 +959,28 @@
       var mandatory = L.isMandatoryExam(ex);
       var closed = mandatory && L.mandatoryWindowState(ex) === "closed";
       var done = submittedExamIds.map(String).indexOf(String(ex.id)) >= 0;
-      var action = closed && !done
+      var attemptState = mandatory ? attemptStateFor(ex) : null;
+      var action = closed
         ? '<button disabled>الامتحان قفل</button>'
+        : mandatory && !mandatoryAttemptsLoaded
+        ? '<button disabled>بنجهّز المحاولات…</button>'
+        : mandatory && attemptState.exhausted
+        ? '<button disabled>خلصت محاولاتك</button>'
         : L.canTakeExam(settings, me, ex)
-        ? '<button data-exam="' + ex.id + '">اختبار</button>'
+        ? '<button data-exam="' + ex.id + '">' +
+          (attemptState && attemptState.activeAttempt ? "كمّل المحاولة" : "اختبار") + "</button>"
         : !mandatory && mode === "view-only"
           ? '<button class="gold" data-view="' + ex.id + '">عرض الأسئلة</button>'
           : '<button disabled>الامتحانات موقوفة</button>';
       return '<div class="exam-item"><div><strong>' + esc(ex.title) + "</strong> " +
         (mandatory ? '<span class="badge blocked">إجباري · ' + L.mandatoryDuration(ex) +
-          " دقيقة ثابتة</span>" : "") +
+          " دقيقة ثابتة · محاولاتك " + attemptState.used + " من " + attemptState.limit +
+          "</span>" : "") +
         (mandatory && done ? ' <span class="badge published">اتسلّم</span>' : "") +
+        (mandatory && attemptState.exhausted && !closed
+          ? ' <span class="badge blocked">خلصت محاولاتك، ما ينفعش تفتحه تاني</span>' : "") +
+        (closed && mandatory && !done
+          ? ' <span class="badge blocked">فاتك الامتحان، ما يتعادش بعد القفل</span>' : "") +
         (closed ? ' <span class="badge blocked">قفل ' +
           fmtDate(new Date(L.mandatoryClosesAt(ex))) + "</span>"
           : mandatory && L.mandatoryClosesAt(ex)
@@ -918,7 +1016,7 @@
   $("closeViewBtn").onclick = function () { $("viewCard").classList.add("hidden"); };
 
   function askDuration(examId, keepPlace) {
-    var pending = L.pendingMandatoryExam(exams, submittedExamIds, me);
+    var pending = pendingMandatory();
     if (pending && String(pending.id) !== String(examId)) {
       toast("لازم تخلّص الامتحان الإجباري الأول: " + pending.title, true);
       examId = pending.id;
@@ -927,16 +1025,31 @@
     if (!currentExam || !L.canTakeExam(settings, me, currentExam)) {
       return toast("الامتحانات مش متاحة دلوقتي", true);
     }
-    if (L.isMandatoryExam(currentExam) &&
-        (!L.mandatoryAppliesTo(currentExam, me) ||
-         L.mandatoryWindowState(currentExam) !== "open")) {
-      return toast(L.mandatoryWindowState(currentExam) === "closed"
-        ? "الامتحان الإجباري قفل خلاص" : "الامتحان ده مش متاح ليك دلوقتي", true);
+    if (L.isMandatoryExam(currentExam)) {
+      var attemptState = attemptStateFor(currentExam);
+      if (!mandatoryAttemptsLoaded) {
+        return toast("بنجهّز محاولاتك، استنى لحظة وجرّب تاني", true);
+      }
+      if (!L.mandatoryAppliesTo(currentExam, me) ||
+          L.mandatoryWindowState(currentExam) !== "open") {
+        return toast(L.mandatoryWindowState(currentExam) === "closed"
+          ? "الامتحان الإجباري قفل خلاص، واللي ما دخلش ما يتعادش له بعد القفل"
+          : "الامتحان ده مش متاح ليك دلوقتي", true);
+      }
+      if (attemptState.exhausted) {
+        return toast("خلصت محاولاتك في الامتحان ده (" + attemptState.limit +
+          " محاولة)، ما ينفعش تفتحه تاني", true);
+      }
     }
     var fixed = L.mandatoryDuration(currentExam);
     $("startTitle").textContent = currentExam.title;
+    var startAttemptState = fixed ? attemptStateFor(currentExam) : null;
     $("startMeta").textContent = currentExam.questionCount + " سؤال" +
-      (fixed ? " · امتحان إجباري مدته ثابتة " + fixed + " دقيقة" : "");
+      (fixed ? " · امتحان إجباري مدته ثابتة " + fixed + " دقيقة · محاولاتك " +
+        startAttemptState.used + " من " + startAttemptState.limit +
+        (startAttemptState.activeAttempt
+          ? " · هتكمّل نفس المحاولة لحد موعد قفلها"
+          : " · البدء هيتسجل محاولة") : "");
     $("durationLabel").textContent = fixed
       ? "مدة الامتحان الإجباري ثابتة بالدقائق (ما تقدرش تغيّرها)"
       : "اختار وقت الاختبار بالدقائق";
@@ -954,23 +1067,56 @@
   $("cancelStartBtn").onclick = function () { $("startCard").classList.add("hidden"); };
 
   /* ---------- الاختبار ---------- */
-  $("beginExamBtn").onclick = function () {
+  $("beginExamBtn").onclick = async function () {
     if (!L.canTakeExam(settings, me, currentExam)) {
       return toast("الامتحانات مش متاحة دلوقتي", true);
     }
     if (L.isMandatoryExam(currentExam) &&
         L.mandatoryWindowState(currentExam) !== "open") {
-      return toast("الامتحان الإجباري قفل خلاص", true);
+      return toast("الامتحان الإجباري قفل خلاص، وما يتعادش بعد القفل", true);
     }
     durationMinutes = L.mandatoryDuration(currentExam) ||
       Math.min(600, Math.max(1, parseInt($("durationMinutes").value, 10) || 30));
+    currentAttempt = null;
+    if (L.isMandatoryExam(currentExam)) {
+      if (!mandatoryAttemptsLoaded) {
+        return toast("بنجهّز محاولاتك، استنى لحظة وجرّب تاني", true);
+      }
+      var attemptState = attemptStateFor(currentExam);
+      if (attemptState.exhausted) {
+        renderExams();
+        return toast("خلصت محاولاتك في الامتحان ده (" + attemptState.limit +
+          " محاولة)، ما ينفعش تفتحه تاني", true);
+      }
+      this.disabled = true;
+      try {
+        currentAttempt = await recordMandatoryAttempt(currentExam, attemptState);
+      } catch (e) {
+        this.disabled = false;
+        renderExams();
+        return toast("معرفناش نسجّل بدء المحاولة، فالامتحان ما فتحش. " +
+          "اتأكد إن محاولاتك ما خلصتش وجرّب تاني", true);
+      }
+      this.disabled = false;
+      if (!currentAttempt || currentAttempt.status !== "started" ||
+          Number(currentAttempt.deadlineMs) <= Date.now() ||
+          L.mandatoryWindowState(currentExam) !== "open") {
+        currentAttempt = null;
+        renderExams();
+        return toast("المحاولة دي خلصت أو الامتحان قفل، ما ينفعش تفتحه تاني", true);
+      }
+    }
     answers = L.normalizeAnswers(currentExam.questions, loadAnswerDraft());
     qIndex = 0;
     inExam = true;
     examLocked = false; examSubmitting = false; examSubmitted = false;
-    examStartedAtMs = Date.now();
+    examStartedAtMs = currentAttempt
+      ? Number(currentAttempt.startedAtMs) || Date.now() : Date.now();
     examDeadlineAtMs = L.examDeadlineMs(examStartedAtMs, durationMinutes,
       L.mandatoryClosesAt(currentExam));
+    if (currentAttempt && Number(currentAttempt.deadlineMs) > 0) {
+      examDeadlineAtMs = Math.min(examDeadlineAtMs, Number(currentAttempt.deadlineMs));
+    }
     $("examCard").classList.remove("locked");
     $("submitBtn").disabled = false;
     $("submitBtn").textContent = "تسليم الإجابات";
@@ -1090,7 +1236,7 @@
     lockExam();
     $("submitBtn").textContent = auto ? "الوقت خلص، بنسلّم الإجابات…" : "بنسلّم الإجابات…";
     try {
-      await db.collection("examAppResults").add({
+      var resultData = {
         examId: currentExam.id,
         examTitle: currentExam.title,
         studentUid: me.uid,
@@ -1105,10 +1251,33 @@
         percent: null,
         published: false,
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
-      });
+      };
+      if (L.isMandatoryExam(currentExam)) {
+        if (!currentAttempt) throw new Error("mandatory-attempt-missing");
+        resultData.attemptId = currentAttempt.id;
+        resultData.attemptNumber = Number(currentAttempt.attemptNumber);
+        var batch = db.batch();
+        /* نتيجة الإجباري بمعرّف المحاولة نفسه، فما تتسلّمش مرتين لنفس المحاولة */
+        batch.set(db.collection("examAppResults").doc(currentAttempt.id), resultData);
+        batch.update(db.collection("examAppExamAttempts").doc(currentAttempt.id), {
+          status: "submitted",
+          submittedAtMs: Date.now(),
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        await batch.commit();
+        currentAttempt.status = "submitted";
+        var localAttempts = mandatoryAttemptsByExamId[String(currentExam.id)] || [];
+        localAttempts.forEach(function (a) {
+          if (String(a.id) === String(currentAttempt.id)) a.status = "submitted";
+        });
+      } else {
+        await db.collection("examAppResults").add(resultData);
+      }
       if (submittedExamIds.map(String).indexOf(String(currentExam.id)) < 0) {
         submittedExamIds.push(currentExam.id);
       }
+      submittedCountsByExamId[String(currentExam.id)] =
+        (submittedCountsByExamId[String(currentExam.id)] || 0) + 1;
       examSubmitted = true;
       clearAnswerDraft();
       renderExams();
@@ -1338,6 +1507,13 @@
       var snap = await db.collection("examAppResults").where("studentUid", "==", me.uid).get();
       var results = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
       submittedExamIds = results.map(function (r) { return r.examId; }).filter(Boolean);
+      submittedCountsByExamId = {};
+      results.forEach(function (r) {
+        if (r.examId) {
+          submittedCountsByExamId[String(r.examId)] =
+            (submittedCountsByExamId[String(r.examId)] || 0) + 1;
+        }
+      });
       renderExams();
       results.sort(function (a, b) {
         return ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0);

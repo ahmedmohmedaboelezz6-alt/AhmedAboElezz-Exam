@@ -548,14 +548,80 @@
     var at = Number(message && message.scheduledAtMs) || 0;
     return at <= (Number(nowMs) || Date.now());
   }
-  function pendingMandatoryExam(exams, submittedExamIds, student, nowMs) {
+  /* عدد محاولات الامتحان الإجباري يكتبه الأدمن (افتراضي 1، حد أقصى 20).
+     كل بدء يتسجل مستند محاولة برقم محدد، فالطالب ما يقدرش يتجاوز العدد،
+     والمحاولة اللي وقتها/قفل الامتحان خلص وهي شغالة تتحسب مستخدمة. */
+  var MAX_MANDATORY_ATTEMPTS = 20;
+  function mandatoryAttemptsLimit(exam) {
+    var n = Number(exam && exam.mandatoryAttempts);
+    return Number.isInteger(n) && n >= 1
+      ? Math.min(MAX_MANDATORY_ATTEMPTS, n) : 1;
+  }
+  function validateMandatoryAttempts(value) {
+    var n = Number(value);
+    return Number.isInteger(n) && n >= 1 && n <= MAX_MANDATORY_ATTEMPTS
+      ? "" : "اكتب عدد محاولات الامتحان من 1 لـ" + MAX_MANDATORY_ATTEMPTS;
+  }
+  function mandatoryAttemptId(examId, studentUid, attemptNumber) {
+    return String(examId) + "_" + String(studentUid) + "_" + Number(attemptNumber);
+  }
+  function mandatoryAttemptState(exam, attempts, submittedCount, nowMs) {
+    var now = Number(nowMs) || Date.now();
+    var limit = mandatoryAttemptsLimit(exam);
+    var list = (Array.isArray(attempts) ? attempts : []).filter(function (a) {
+      return a && String(a.examId) === String(exam && exam.id);
+    });
+    var numbers = {}, usedNumbers = [];
+    list.forEach(function (a) {
+      var n = Number(a.attemptNumber);
+      if (Number.isInteger(n) && n >= 1 && !numbers[n]) {
+        numbers[n] = true; usedNumbers.push(n);
+      }
+    });
+    var submitted = Math.max(0, Math.floor(Number(submittedCount) || 0));
+    /* نتائج قديمة قبل تسجيل المحاولات تتحسب محاولات مستخدمة برضه */
+    var used = Math.max(usedNumbers.length, submitted);
+    var active = list.filter(function (a) {
+      return a.status === "started" && Number(a.deadlineMs) > now;
+    }).sort(function (a, b) {
+      return Number(b.attemptNumber) - Number(a.attemptNumber);
+    })[0] || null;
+    var nextAttemptNumber = 1;
+    while (numbers[nextAttemptNumber]) nextAttemptNumber++;
+    var windowState = mandatoryWindowState(exam, now);
+    var exhausted = !active && used >= limit;
+    return {
+      limit: limit,
+      used: Math.min(used, limit),
+      submittedCount: submitted,
+      remaining: Math.max(0, limit - used),
+      activeAttempt: active,
+      nextAttemptNumber: nextAttemptNumber,
+      windowState: windowState,
+      exhausted: exhausted,
+      canResume: !!active && windowState === "open",
+      canStart: !active && !exhausted && windowState === "open" &&
+        nextAttemptNumber <= limit
+    };
+  }
+  function pendingMandatoryExam(exams, submittedExamIds, student, nowMs,
+      attemptsByExamId, submittedCountsByExamId) {
     var done = {};
     (Array.isArray(submittedExamIds) ? submittedExamIds : []).forEach(function (id) {
       done[String(id)] = true;
     });
     return (Array.isArray(exams) ? exams : []).find(function (ex) {
-      return mandatoryAppliesTo(ex, student) &&
-        mandatoryWindowState(ex, nowMs) === "open" && !done[String(ex.id)];
+      if (!mandatoryAppliesTo(ex, student) ||
+          mandatoryWindowState(ex, nowMs) !== "open") return false;
+      var attempts = attemptsByExamId && attemptsByExamId[String(ex.id)];
+      var submittedCount = submittedCountsByExamId
+        ? Number(submittedCountsByExamId[String(ex.id)]) || 0
+        : (done[String(ex.id)] ? 1 : 0);
+      var state = mandatoryAttemptState(ex, attempts || [], submittedCount, nowMs);
+      /* اللي سلّم مرة مش مجبر يعيد باقي المحاولات؛ الإعادة اختيارية
+         لحد عدد المحاولات. واللي محاولاته خلصت ما يعطّلش باقي الامتحانات. */
+      return !!state.activeAttempt ||
+        (!done[String(ex.id)] && !state.exhausted);
     }) || null;
   }
   /* إجابات الامتحان: نسخة جديدة لكل اختيار حتى لا تضيع إجابة سؤال عند التنقل */
@@ -594,6 +660,9 @@
     if (!Number.isInteger(duration) || duration < 1 || duration > 600) {
       return { error: "حدد مدة الامتحان بالدقائق من 1 لـ600" };
     }
+    var attempts = edit.mandatoryAttempts === undefined ? 1 : Number(edit.mandatoryAttempts);
+    var attemptsError = validateMandatoryAttempts(attempts);
+    if (attemptsError) return { error: attemptsError };
     var targetType = ["all", "level", "students"].indexOf(edit.mandatoryTargetType) >= 0
       ? edit.mandatoryTargetType : "all";
     var targetLevel = targetType === "level" ? Number(edit.mandatoryTargetLevel) : null;
@@ -621,6 +690,7 @@
       title: title,
       mandatory: mandatory,
       durationMinutes: duration,
+      mandatoryAttempts: attempts,
       mandatoryTargetType: targetType,
       mandatoryTargetLevel: targetLevel,
       mandatoryTargetStudentIds: targetType === "students" ? targetIds : [],
@@ -630,10 +700,14 @@
     } };
   }
 
-  function validateMandatoryExam(title, durationMinutes, questionCount) {
+  function validateMandatoryExam(title, durationMinutes, questionCount, attempts) {
     if (!String(title || "").trim()) return "اكتب عنوان الامتحان الإجباري";
     var d = Number(durationMinutes);
     if (!Number.isInteger(d) || d < 1 || d > 600) return "حدد مدة الامتحان بالدقائق من 1 لـ600";
+    if (attempts !== undefined) {
+      var attemptsError = validateMandatoryAttempts(attempts);
+      if (attemptsError) return attemptsError;
+    }
     if (!Number(questionCount)) return "مفيش أسئلة اختيارات جاهزة في الملف ده";
     if (Number(questionCount) > MAX_QUESTIONS_PER_EXAM) {
       return "الامتحان الإجباري حدّه 500 سؤال، قسّم الملف أو قلّل الأسئلة";
@@ -682,6 +756,11 @@
     validateIntroVideo: validateIntroVideo,
     isMandatoryExam: isMandatoryExam,
     mandatoryDuration: mandatoryDuration,
+    MAX_MANDATORY_ATTEMPTS: MAX_MANDATORY_ATTEMPTS,
+    mandatoryAttemptsLimit: mandatoryAttemptsLimit,
+    validateMandatoryAttempts: validateMandatoryAttempts,
+    mandatoryAttemptId: mandatoryAttemptId,
+    mandatoryAttemptState: mandatoryAttemptState,
     pendingMandatoryExam: pendingMandatoryExam,
     validateMandatoryExam: validateMandatoryExam,
     examEditFields: examEditFields,

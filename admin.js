@@ -686,6 +686,7 @@
   $("publishMandatoryBtn").onclick = async function () {
     var title = L.clampText($("mandatoryTitle").value, 160, "");
     var duration = Number($("mandatoryDuration").value);
+    var attempts = Number($("mandatoryAttempts").value);
     var delay = Math.min(10080, Math.max(0, Number($("mandatoryDelay").value) || 0));
     var opensAtMs = $("mandatoryOpensAt").value
       ? new Date($("mandatoryOpensAt").value).getTime() || 0 : 0;
@@ -703,7 +704,7 @@
     if (targetType === "students" && !targetIds.length) {
       return toast("اختار طالب واحد على الأقل للامتحان الإجباري", true);
     }
-    var err = L.validateMandatoryExam(title, duration, 1) ||
+    var err = L.validateMandatoryExam(title, duration, 1, attempts) ||
       L.validateMandatoryWindow(opensAtMs, closesAtMs);
     if (err) return toast(err, true);
     this.disabled = true;
@@ -718,7 +719,7 @@
       var skippedEssay = (extracted && extracted.skippedEssay) || 0;
       var sanitized = L.sanitizeReadyQuestions(Array.from(extracted || []));
       var ready = sanitized.ready;
-      err = L.validateMandatoryExam(title, duration, ready.length);
+      err = L.validateMandatoryExam(title, duration, ready.length, attempts);
       if (err) {
         $("mandatoryStatus").textContent = "";
         return toast(err + (skippedEssay ? " (وفيه " + skippedEssay + " سؤال مقالي اتخطى)" : ""), true);
@@ -741,6 +742,7 @@
         createdByLevel: 0,
         mandatory: true,
         durationMinutes: duration,
+        mandatoryAttempts: attempts,
         mandatoryTargetType: targetType,
         mandatoryTargetLevel: targetLevel,
         mandatoryTargetStudentIds: targetIds,
@@ -757,7 +759,7 @@
       });
       await batch.commit();
       $("mandatoryStatus").textContent = "اتنشر الامتحان الإجباري: " + ready.length +
-        " سؤال · " + duration + " دقيقة ثابتة" +
+        " سؤال · " + duration + " دقيقة ثابتة · " + attempts + " محاولة لكل طالب" +
         (opensAtMs > Date.now() ? " · هيفتح " + fmtDate(new Date(opensAtMs))
           : delay > 0 ? " · هيظهر بعد " + delay + " دقيقة" : " · ظاهر دلوقتي") +
         (closesAtMs ? " · هيقفل " + fmtDate(new Date(closesAtMs)) : "") +
@@ -809,6 +811,7 @@
     $("editExamTitle").value = ex.title || "";
     $("editExamMandatory").checked = ex.mandatory === true;
     $("editExamDuration").value = L.clampDuration(ex.durationMinutes || settings.defaultDurationMinutes);
+    $("editExamAttempts").value = L.mandatoryAttemptsLimit(ex);
     $("editExamTargetType").value = ex.mandatoryTargetType || "all";
     $("editExamTargetLevel").value = String(ex.mandatoryTargetLevel || 1);
     $("editExamStudentSearch").value = "";
@@ -843,6 +846,7 @@
       title: $("editExamTitle").value,
       mandatory: $("editExamMandatory").checked,
       durationMinutes: Number($("editExamDuration").value),
+      mandatoryAttempts: Number($("editExamAttempts").value),
       mandatoryTargetType: $("editExamTargetType").value,
       mandatoryTargetLevel: Number($("editExamTargetLevel").value),
       mandatoryTargetStudentIds: editExamSelectedStudentIds,
@@ -895,7 +899,7 @@
       $("adminExamsList").innerHTML = examsCache.length ? examsCache.map(function (ex) {
         return '<div class="exam-item"><div><strong>' + esc(ex.title) + "</strong> " +
           (ex.mandatory ? '<span class="badge blocked">إجباري · ' + ex.durationMinutes +
-            " دقيقة · " + mandatoryTargetLabel(ex) +
+            " دقيقة · " + L.mandatoryAttemptsLimit(ex) + " محاولة · " + mandatoryTargetLabel(ex) +
             (L.mandatoryWindowState(ex) === "closed" ? " · قفل " +
                 fmtDate(new Date(L.mandatoryClosesAt(ex)))
               : L.mandatoryWindowState(ex) === "before" ? " · هيفتح " +

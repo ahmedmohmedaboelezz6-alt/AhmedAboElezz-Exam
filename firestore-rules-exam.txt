@@ -33,19 +33,57 @@ function examAppQuestionsOnly() {
 function examAppExamsOpen() {
   return examAppExamsEnabled() && !examAppQuestionsOnly();
 }
-// استثناء وضع عرض الأسئلة: نتيجة الامتحان الإجباري المستهدف للطالب ده بس
-// تتسلّم عادي، وباقي الامتحانات تفضل مقفولة في الوضع ده.
-function examAppMandatoryResultOpen(examId) {
-  return examAppExamsEnabled()
-    && examId is string
+function examAppMandatoryExam(examId) {
+  return examId is string
     && exists(/databases/$(database)/documents/examAppExams/$(examId))
-    && get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('mandatory', false) == true
+    && get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('mandatory', false) == true;
+}
+function examAppMandatoryTargeted(examId) {
+  return examAppMandatoryExam(examId)
     && (get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('mandatoryTargetType', 'all') == 'all'
         || (get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('mandatoryTargetType', 'all') == 'level'
             && get(/databases/$(database)/documents/examAppStudents/$(request.auth.uid)).data.get('level', 0)
                == get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('mandatoryTargetLevel', -1))
         || (get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('mandatoryTargetType', 'all') == 'students'
             && request.auth.uid in get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('mandatoryTargetStudentIds', [])));
+}
+// وقت فتح/قفل الامتحان الإجباري بوقت السيرفر: الفتح الفعلي الأحدث بين
+// startsAtMs وopensAtMs، وclosesAtMs صفر يعني بلا قفل. اللي فاته القفل
+// ما يقدرش يبدأ محاولة جديدة بره النافذة دي.
+function examAppMandatoryWindowOpen(examId) {
+  return examAppMandatoryExam(examId)
+    && request.time.toMillis() >= get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('startsAtMs', 0)
+    && request.time.toMillis() >= get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('opensAtMs', 0)
+    && (get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('closesAtMs', 0) == 0
+        || request.time.toMillis() < get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('closesAtMs', 0));
+}
+// استثناء وضع عرض الأسئلة: نتيجة الامتحان الإجباري المستهدف للطالب ده بس
+// تتسلّم عادي، وباقي الامتحانات تفضل مقفولة في الوضع ده.
+function examAppMandatoryResultOpen(examId) {
+  return examAppExamsEnabled() && examAppMandatoryTargeted(examId);
+}
+// نتيجة الإجباري مربوطة بمحاولة بدأت فعلًا: معرّف النتيجة هو معرّف
+// المحاولة، والمحاولة تتحول submitted في نفس العملية، فما فيش تسليم
+// مرتين لنفس المحاولة ولا تسليم من غير بدء مسجل.
+function examAppMandatoryAttemptResult(resultId) {
+  return 'attemptId' in request.resource.data
+    && 'attemptNumber' in request.resource.data
+    && request.resource.data.attemptId is string
+    && request.resource.data.attemptNumber is int
+    && resultId == request.resource.data.attemptId
+    && resultId == request.resource.data.examId + '_' + request.auth.uid
+       + '_' + string(request.resource.data.attemptNumber)
+    && exists(/databases/$(database)/documents/examAppExamAttempts/$(request.resource.data.attemptId))
+    && get(/databases/$(database)/documents/examAppExamAttempts/$(request.resource.data.attemptId)).data.examId
+       == request.resource.data.examId
+    && get(/databases/$(database)/documents/examAppExamAttempts/$(request.resource.data.attemptId)).data.studentUid
+       == request.auth.uid
+    && get(/databases/$(database)/documents/examAppExamAttempts/$(request.resource.data.attemptId)).data.attemptNumber
+       == request.resource.data.attemptNumber
+    && get(/databases/$(database)/documents/examAppExamAttempts/$(request.resource.data.attemptId)).data.status
+       == 'started'
+    && getAfter(/databases/$(database)/documents/examAppExamAttempts/$(request.resource.data.attemptId)).data.status
+       == 'submitted';
 }
 // الطالب المسجل وغير المحظور بس هو اللي يرفع ويختبر
 function examAppNotBlocked() {
@@ -155,10 +193,11 @@ match /examAppMessages/{messageId} {
 // الامتحانات المحفوظة: أسئلة واختيارات فقط، بلا إجابات صح
 // الطالب ينشئ امتحانًا عاديًا بس (حقول الإجباري مش في قائمته فما يقدرش
 // يعمل إجباري). الأدمن بس ينشئ امتحانًا إجباريًا بمدة ثابتة واستهداف
-// (الكل/فرقة/طلبة محددين) وجدولة بدء startsAtMs ووقت فتح opensAtMs
-// ووقت قفل closesAtMs (0 = بلا حد، والقفل بعد الفتح).
+// (الكل/فرقة/طلبة محددين) وعدد محاولات mandatoryAttempts يكتبه الأدمن
+// (1–20، والامتحانات القديمة بلا الحقل حدّها محاولة واحدة) وجدولة بدء
+// startsAtMs ووقت فتح opensAtMs ووقت قفل closesAtMs (0 = بلا حد).
 // تعديل امتحان موجود وهو شغال للأدمن بس، وفي حقول التعديل بس:
-// title, mandatory, durationMinutes, mandatoryTargetType,
+// title, mandatory, durationMinutes, mandatoryAttempts, mandatoryTargetType,
 // mandatoryTargetLevel, mandatoryTargetStudentIds, startsAtMs,
 // opensAtMs, closesAtMs, updatedAt, updatedBy — الأسئلة والمفتاح
 // والمنشئ ما يتغيروش من التعديل. تفعيل الإجباري لازم يبعت كل حقوله
@@ -188,11 +227,10 @@ match /examAppExams/{examId} {
     && request.resource.data.mandatory == true
     && request.resource.data.durationMinutes is int
     && request.resource.data.durationMinutes >= 1
-    && (!exists(/databases/$(database)/documents/examAppExams/$(request.resource.data.examId))
-        || get(/databases/$(database)/documents/examAppExams/$(request.resource.data.examId)).data.get('mandatory', false) != true
-        || request.resource.data.durationMinutes ==
-           get(/databases/$(database)/documents/examAppExams/$(request.resource.data.examId)).data.durationMinutes)
     && request.resource.data.durationMinutes <= 600
+    && request.resource.data.mandatoryAttempts is int
+    && request.resource.data.mandatoryAttempts >= 1
+    && request.resource.data.mandatoryAttempts <= 20
     && request.resource.data.mandatoryTargetType in ['all', 'level', 'students']
     && (request.resource.data.mandatoryTargetLevel == null
         || examAppLevel(request.resource.data.mandatoryTargetLevel))
@@ -215,12 +253,12 @@ match /examAppExams/{examId} {
         || request.resource.data.closesAtMs > request.resource.data.opensAtMs)
     && request.resource.data.keys().hasOnly(
       ['title', 'questions', 'questionCount', 'createdBy', 'createdByName',
-       'createdByLevel', 'mandatory', 'durationMinutes', 'mandatoryTargetType',
-       'mandatoryTargetLevel', 'mandatoryTargetStudentIds', 'startsAtMs',
-       'opensAtMs', 'closesAtMs', 'createdAt']));
+       'createdByLevel', 'mandatory', 'durationMinutes', 'mandatoryAttempts',
+       'mandatoryTargetType', 'mandatoryTargetLevel', 'mandatoryTargetStudentIds',
+       'startsAtMs', 'opensAtMs', 'closesAtMs', 'createdAt']));
   allow update: if isAdmin()
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-      ['title', 'mandatory', 'durationMinutes', 'mandatoryTargetType',
+      ['title', 'mandatory', 'durationMinutes', 'mandatoryAttempts', 'mandatoryTargetType',
        'mandatoryTargetLevel', 'mandatoryTargetStudentIds', 'startsAtMs',
        'opensAtMs', 'closesAtMs', 'updatedAt', 'updatedBy'])
     && examAppStr(request.resource.data.title, 1, 160)
@@ -230,6 +268,10 @@ match /examAppExams/{examId} {
         || (request.resource.data.durationMinutes is int
             && request.resource.data.durationMinutes >= 1
             && request.resource.data.durationMinutes <= 600))
+    && (!('mandatoryAttempts' in request.resource.data)
+        || (request.resource.data.mandatoryAttempts is int
+            && request.resource.data.mandatoryAttempts >= 1
+            && request.resource.data.mandatoryAttempts <= 20))
     && (!('mandatoryTargetType' in request.resource.data)
         || request.resource.data.mandatoryTargetType in ['all', 'level', 'students'])
     && (!('mandatoryTargetLevel' in request.resource.data)
@@ -259,6 +301,9 @@ match /examAppExams/{examId} {
         || (request.resource.data.durationMinutes is int
             && request.resource.data.durationMinutes >= 1
             && request.resource.data.durationMinutes <= 600
+            && request.resource.data.mandatoryAttempts is int
+            && request.resource.data.mandatoryAttempts >= 1
+            && request.resource.data.mandatoryAttempts <= 20
             && request.resource.data.mandatoryTargetType in ['all', 'level', 'students']
             && (request.resource.data.mandatoryTargetType != 'level'
                 || examAppLevel(request.resource.data.mandatoryTargetLevel))
@@ -275,9 +320,9 @@ match /examAppExams/{examId} {
         || examAppStr(request.resource.data.updatedBy, 1, 128))
     && request.resource.data.keys().hasOnly(
       ['title', 'questions', 'questionCount', 'createdBy', 'createdByName',
-       'createdByLevel', 'mandatory', 'durationMinutes', 'mandatoryTargetType',
-       'mandatoryTargetLevel', 'mandatoryTargetStudentIds', 'startsAtMs',
-       'opensAtMs', 'closesAtMs', 'createdAt', 'updatedAt', 'updatedBy']);
+       'createdByLevel', 'mandatory', 'durationMinutes', 'mandatoryAttempts',
+       'mandatoryTargetType', 'mandatoryTargetLevel', 'mandatoryTargetStudentIds',
+       'startsAtMs', 'opensAtMs', 'closesAtMs', 'createdAt', 'updatedAt', 'updatedBy']);
   allow delete: if isAdmin();
 }
 
@@ -296,7 +341,9 @@ match /examAppAnswerKeys/{examId} {
 
 // النتائج: الطالب يسلّم بلا درجة وبلا نشر، والأدمن فقط يوافق وينشر
 // التسليم مقفول لو الامتحانات موقوفة أو الطالب محظور، وفي وضع عرض الأسئلة
-// بس الاستثناء الوحيد هو الامتحان الإجباري المستهدف للطالب ده.
+// بس الاستثناء الوحيد هو الامتحان الإجباري المستهدف للطالب ده. نتيجة
+// الإجباري لازم attemptId/attemptNumber مربوطين بمحاولة بدأت، ومعرّف
+// النتيجة هو معرّف المحاولة؛ الامتحان العادي بلا حقول محاولة.
 match /examAppResults/{resultId} {
   allow get: if isAdmin()
     || (examAppSignedIn() && resource.data.studentUid == request.auth.uid);
@@ -320,9 +367,13 @@ match /examAppResults/{resultId} {
     && request.resource.data.grade == null
     && request.resource.data.percent == null
     && request.resource.data.published == false
+    && (examAppMandatoryExam(request.resource.data.examId)
+        ? examAppMandatoryAttemptResult(resultId)
+        : (!('attemptId' in request.resource.data)
+           && !('attemptNumber' in request.resource.data)))
     && request.resource.data.keys().hasOnly([
       'examId', 'examTitle', 'studentUid', 'studentName', 'universityId', 'level',
-      'answers', 'totalQuestions', 'durationMinutes',
+      'answers', 'totalQuestions', 'durationMinutes', 'attemptId', 'attemptNumber',
       'status', 'grade', 'percent', 'published', 'createdAt']);
   allow update: if isAdmin()
     && request.resource.data.status == 'published'
@@ -331,6 +382,61 @@ match /examAppResults/{resultId} {
     && request.resource.data.percent is number
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
       ['status', 'published', 'grade', 'percent', 'details', 'publishedAt', 'publishedBy']);
+  allow delete: if isAdmin();
+}
+
+// محاولات الامتحان الإجباري: مستند لكل بدء بمعرّف محدد
+// {examId}_{uid}_{attemptNumber}، فعدد المستندات الممكنة هو عدد
+// المحاولات اللي الأدمن كتبه mandatoryAttempts (القديم بلا الحقل = 1)
+// والطالب ما يقدرش يتجاوزه ولا يعيد رقم محاولة. البدء جوه وقت
+// الفتح/القفل بس وللمستهدفين بس؛ اللي فاته القفل ما يبدأش بره النافذة.
+// المحاولة started يقدر يكمّلها لحد deadlineMs، وبعدها تتحول expired
+// وتتحسب مستخدمة، والتسليم يحوّلها submitted في نفس عملية النتيجة.
+match /examAppExamAttempts/{attemptId} {
+  allow get, list: if isAdmin()
+    || (examAppSignedIn() && resource.data.studentUid == request.auth.uid);
+  allow create: if examAppNotBlocked()
+    && examAppExamsEnabled()
+    && examAppMandatoryTargeted(request.resource.data.examId)
+    && examAppMandatoryWindowOpen(request.resource.data.examId)
+    && request.resource.data.studentUid == request.auth.uid
+    && request.resource.data.attemptNumber is int
+    && request.resource.data.attemptNumber >= 1
+    && request.resource.data.attemptNumber <=
+       get(/databases/$(database)/documents/examAppExams/$(request.resource.data.examId)).data.get('mandatoryAttempts', 1)
+    && attemptId == request.resource.data.examId + '_' + request.auth.uid
+       + '_' + string(request.resource.data.attemptNumber)
+    && request.resource.data.status == 'started'
+    && request.resource.data.durationMinutes ==
+       get(/databases/$(database)/documents/examAppExams/$(request.resource.data.examId)).data.durationMinutes
+    && request.resource.data.startedAtMs is int
+    && request.resource.data.startedAtMs >= request.time.toMillis() - 300000
+    && request.resource.data.startedAtMs <= request.time.toMillis() + 300000
+    && request.resource.data.deadlineMs is int
+    && request.resource.data.deadlineMs > request.resource.data.startedAtMs
+    && request.resource.data.deadlineMs <= request.resource.data.startedAtMs
+       + request.resource.data.durationMinutes * 60000
+    && (get(/databases/$(database)/documents/examAppExams/$(request.resource.data.examId)).data.get('closesAtMs', 0) == 0
+        || request.resource.data.deadlineMs <=
+           get(/databases/$(database)/documents/examAppExams/$(request.resource.data.examId)).data.get('closesAtMs', 0))
+    && request.resource.data.keys().hasOnly(
+      ['examId', 'studentUid', 'attemptNumber', 'status', 'startedAtMs',
+       'deadlineMs', 'durationMinutes', 'createdAt', 'updatedAt']);
+  allow update: if isAdmin()
+    || (examAppSignedIn()
+        && resource.data.studentUid == request.auth.uid
+        && resource.data.status == 'started'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+          ['status', 'submittedAtMs', 'expiredAtMs', 'updatedAt'])
+        && ((request.resource.data.status == 'submitted'
+             && request.resource.data.submittedAtMs is int
+             && request.resource.data.submittedAtMs >= request.time.toMillis() - 300000
+             && request.resource.data.submittedAtMs <= request.time.toMillis() + 300000)
+            || (request.resource.data.status == 'expired'
+                && request.time.toMillis() >= resource.data.deadlineMs
+                && request.resource.data.expiredAtMs is int
+                && request.resource.data.expiredAtMs >= request.time.toMillis() - 300000
+                && request.resource.data.expiredAtMs <= request.time.toMillis() + 300000)));
   allow delete: if isAdmin();
 }
 
