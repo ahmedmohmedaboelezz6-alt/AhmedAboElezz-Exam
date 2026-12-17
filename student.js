@@ -5,12 +5,12 @@
   var me = null;              // {uid, name, universityId, level, blocked, sessionVersion}
   var settings = L.defaultSettings();
   var exams = [];
-  var reviewQuestions = [];
   var pickedFile = null;
   var currentExam = null, answers = [], qIndex = 0, timerId = null, secondsLeft = 0, durationMinutes = 30;
   var inExam = false;
   var unsubs = [];
   var messagesById = {};
+  var sessionAnswerKeys = {}; // مفاتيح امتحانات رفعها الطالب في الجلسة دي، للمراجعة بعد التسليم بس
   var LETTERS = window.ExamParser.LETTERS;
 
   function sessionKey(uid) { return "examSessionVersion:" + uid; }
@@ -344,6 +344,7 @@
       toast("اتسلّم الاختبار، نتيجتك قيد المراجعة");
       $("examCard").classList.add("hidden");
       openTab("results");
+      showAnswersAfterFinish(currentExam, answers.slice());
     } catch (e) {
       toast("معرفناش نسلّم، جرّب تاني", true);
       $("examCard").classList.add("hidden");
@@ -370,80 +371,37 @@
 
   $("extractBtn").onclick = async function () {
     if (!L.canUpload(settings, me)) return toast("رفع الملفات مقفول دلوقتي", true);
+    if (!pickedFile && !$("pasteText").value.trim()) {
+      return toast("اختار ملف أو الصق الأسئلة الأول", true);
+    }
     this.disabled = true;
-    this.textContent = "بنقرأ الملف…";
+    this.textContent = "بنجهّز اختبارك…";
     try {
-      if (pickedFile) {
-        reviewQuestions = await extractQuestionsFromFile(pickedFile);
-      } else if ($("pasteText").value.trim()) {
-        reviewQuestions = ExamParser.parseTextToQuestions($("pasteText").value);
-      } else {
-        toast("اختار ملف أو الصق الأسئلة الأول", true);
-        return;
-      }
-      if (!reviewQuestions.length) {
-        toast(reviewQuestions.skippedEssay
+      var extracted = pickedFile
+        ? await extractQuestionsFromFile(pickedFile)
+        : ExamParser.parseTextToQuestions($("pasteText").value);
+      if (!extracted.length) {
+        toast(extracted.skippedEssay
           ? "الأسئلة اللي في الملف مقالية من غير اختيارات، والامتحان للاختيارات بس"
           : "معرفناش نطلّع أسئلة من الملف ده", true);
         return;
       }
-      if (!$("examTitle").value.trim() && pickedFile) {
-        $("examTitle").value = pickedFile.name.replace(/\.[^.]+$/, "");
+      /* الأسئلة اللي ما اتكشفتش إجابتها ما تدخلش الاختبار، وننبّه بالعدد بس */
+      var ready = extracted.filter(function (q) { return q.correctIndex >= 0; });
+      var missing = extracted.length - ready.length;
+      var skippedEssay = extracted.skippedEssay || 0;
+      if (!ready.length) {
+        toast("فيه " + missing + " سؤال من غير إجابة مكتشفة، فمعرفناش نعمل الاختبار", true);
+        return;
       }
-      renderReview();
-    } catch (e) {
-      toast("معرفناش نقرأ الملف ده، جرّب صيغة تانية أو الصق النص", true);
-    } finally {
-      this.disabled = false;
-      this.textContent = "استخرج الأسئلة";
-    }
-  };
-
-  function renderReview() {
-    $("reviewBox").classList.remove("hidden");
-    $("reviewCount").textContent = reviewQuestions.length + " سؤال اختيارات" +
-      (reviewQuestions.skippedEssay
-        ? " · اتخطى " + reviewQuestions.skippedEssay + " سؤال مقالي من غير اختيارات" : "");
-    $("reviewList").innerHTML = reviewQuestions.map(function (q, qi) {
-      return '<div class="review-q"><strong>' + (qi + 1) + "- " + esc(q.text) + "</strong>" +
-        (q.correctIndex < 0 ? ' <span class="badge pending">الإجابة الصح مش متحددة</span>' : "") +
-        q.choices.map(function (c, ci) {
-          return '<button class="choice' + (q.correctIndex === ci ? " correct" : "") +
-            '" data-q="' + qi + '" data-c="' + ci + '">' + LETTERS[ci] + ") " + esc(c) +
-            (q.correctIndex === ci ? " ✓" : "") + "</button>";
-        }).join("") +
-        '<button class="ghost small" data-del="' + qi + '">حذف السؤال</button></div>';
-    }).join("");
-    $("reviewList").querySelectorAll("[data-q]").forEach(function (btn) {
-      btn.onclick = function () {
-        reviewQuestions[+btn.dataset.q].correctIndex = +btn.dataset.c;
-        renderReview();
-      };
-    });
-    $("reviewList").querySelectorAll("[data-del]").forEach(function (btn) {
-      btn.onclick = function () {
-        reviewQuestions.splice(+btn.dataset.del, 1);
-        renderReview();
-      };
-    });
-  }
-
-  $("saveExamBtn").onclick = async function () {
-    if (!L.canUpload(settings, me)) return toast("رفع الملفات مقفول دلوقتي", true);
-    var title = $("examTitle").value.trim();
-    if (!title) return toast("اكتب عنوان الامتحان", true);
-    if (!reviewQuestions.length) return toast("مفيش أسئلة تتحفظ", true);
-    if (reviewQuestions.some(function (q) { return q.correctIndex < 0; })) {
-      return toast("حدّد الإجابة الصح لكل سؤال الأول (دوس عليها)", true);
-    }
-    this.disabled = true;
-    try {
+      var title = $("examTitle").value.trim() ||
+        (pickedFile ? pickedFile.name.replace(/\.[^.]+$/, "") : "امتحان جديد");
       var examRef = db.collection("examAppExams").doc();
       var batch = db.batch();
       batch.set(examRef, {
         title: title,
-        questions: reviewQuestions.map(function (q) { return { text: q.text, choices: q.choices }; }),
-        questionCount: reviewQuestions.length,
+        questions: ready.map(function (q) { return { text: q.text, choices: q.choices }; }),
+        questionCount: ready.length,
         createdBy: me.uid,
         createdByName: me.name,
         createdByLevel: me.level,
@@ -451,20 +409,55 @@
       });
       batch.set(db.collection("examAppAnswerKeys").doc(examRef.id), {
         examId: examRef.id,
-        correct: reviewQuestions.map(function (q) { return q.correctIndex; }),
+        correct: ready.map(function (q) { return q.correctIndex; }),
         createdBy: me.uid,
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
       });
       await batch.commit();
-      toast("اتحفظت كل الأسئلة");
-      reviewQuestions = []; pickedFile = null;
+      var savedExam = {
+        id: examRef.id, title: title,
+        questions: ready.map(function (q) { return { text: q.text, choices: q.choices }; }),
+        questionCount: ready.length,
+        createdBy: me.uid, createdByName: me.name, createdByLevel: me.level
+      };
+      sessionAnswerKeys[savedExam.id] = ready.map(function (q) { return q.correctIndex; });
+      extracted = []; ready = []; pickedFile = null;
       $("fileName").textContent = ""; $("pasteText").value = ""; $("examTitle").value = "";
-      $("reviewBox").classList.add("hidden");
+      exams = [savedExam].concat(exams.filter(function (e) { return e.id !== savedExam.id; }));
+      var notes = [];
+      if (missing) notes.push(missing + " سؤال من غير إجابة مكتشفة ما دخلش الاختبار");
+      if (skippedEssay) notes.push("اتخطى " + skippedEssay + " سؤال مقالي");
+      toast("اتعملك اختبار " + savedExam.questionCount + " سؤال" +
+        (notes.length ? " · " + notes.join(" · ") : ""));
       openTab("exams");
+      var mode = L.examMode(settings);
+      if (mode === "test") askDuration(savedExam.id);
+      else if (mode === "view-only") viewQuestions(savedExam.id);
     } catch (e) {
-      toast("معرفناش نحفظ، جرّب تاني", true);
-    } finally { this.disabled = false; }
+      toast("معرفناش نجهّز الاختبار، جرّب تاني أو الصق النص", true);
+    } finally {
+      this.disabled = false;
+      this.textContent = "ارفع وابدأ الاختبار";
+    }
   };
+
+  /* الإجابات الصح تظهر بعد ما يخلّص ويسلّم بس، من غير درجة رسمية قبل موافقة الأدمن */
+  function showAnswersAfterFinish(exam, chosen) {
+    var key = exam && sessionAnswerKeys[exam.id];
+    if (!key) return;
+    var html = '<div class="card"><h2>مراجعة إجاباتك</h2>' +
+      '<p class="muted small">دي الإجابات الصح بعد ما خلّصت الاختبار. الدرجة الرسمية لسه قيد مراجعة الإدارة.</p>' +
+      exam.questions.map(function (q, i) {
+        return '<div class="review-q"><strong>' + (i + 1) + "- " + esc(q.text) + "</strong>" +
+          q.choices.map(function (c, ci) {
+            var cls = ci === key[i] ? " correct" : (ci === chosen[i] ? " wrong" : "");
+            return '<div class="choice' + cls + '" style="cursor:default">' + LETTERS[ci] + ") " + esc(c) +
+              (ci === key[i] ? " ✓ الصح" : (ci === chosen[i] ? " ✗ إجابتك" : "")) + "</div>";
+          }).join("") + "</div>";
+      }).join("") + "</div>";
+    $("resultDetail").innerHTML = html;
+    $("resultDetail").scrollIntoView({ behavior: "smooth" });
+  }
 
   /* ---------- النتائج ---------- */
   async function loadResults() {
