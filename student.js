@@ -176,9 +176,9 @@
     var mode = L.examMode(settings);
     $("examsNotice").innerHTML =
       mode === "stopped" ? '<div class="notice">الامتحانات موقوفة دلوقتي من الإدارة.</div>' :
-      mode === "view-only" ? '<div class="notice">المتاح دلوقتي عرض الأسئلة بس، من غير اختبار.</div>' : "";
+      mode === "view-only" ? '<div class="notice">الامتحانات العادية عرض أسئلة بس، والامتحان الإجباري اختبار عادي.</div>' : "";
     renderExams();
-    if (!L.canTakeExam(settings, me)) {
+    if (!L.canTakeExam(settings, me, currentExam)) {
       $("startCard").classList.add("hidden");
       if (inExam) {
         stopTimer(); inExam = false;
@@ -812,7 +812,7 @@
     }).slice().sort(function (a, b) {
       return (L.isMandatoryExam(b) ? 1 : 0) - (L.isMandatoryExam(a) ? 1 : 0);
     });
-    var notice = pending && mode === "test"
+    var notice = pending && L.canTakeExam(settings, me, pending)
       ? '<div class="notice">⚠️ عندك امتحان إجباري: ' + esc(pending.title) +
         " · مدته ثابتة " + L.mandatoryDuration(pending) +
         " دقيقة، ولازم تخلّصه قبل أي امتحان تاني.</div>"
@@ -823,10 +823,9 @@
       var done = submittedExamIds.map(String).indexOf(String(ex.id)) >= 0;
       var action = closed && !done
         ? '<button disabled>الامتحان قفل</button>'
-        : mode === "test"
-        ? '<button data-exam="' + ex.id + '">' +
-          (mandatory && !done ? "ابدأ الإجباري" : "اختبار") + "</button>"
-        : mode === "view-only"
+        : L.canTakeExam(settings, me, ex)
+        ? '<button data-exam="' + ex.id + '">اختبار</button>'
+        : !mandatory && mode === "view-only"
           ? '<button class="gold" data-view="' + ex.id + '">عرض الأسئلة</button>'
           : '<button disabled>الامتحانات موقوفة</button>';
       return '<div class="exam-item"><div><strong>' + esc(ex.title) + "</strong> " +
@@ -851,9 +850,10 @@
     });
   }
   function viewQuestions(examId) {
-    if (!L.canViewQuestions(settings, me)) return toast("عرض الأسئلة مش متاح دلوقتي", true);
     var ex = exams.find(function (e) { return e.id === examId; });
-    if (!ex) return;
+    if (!ex || !L.canViewQuestions(settings, me, ex)) {
+      return toast("عرض الأسئلة مش متاح دلوقتي", true);
+    }
     $("viewTitle").textContent = ex.title;
     $("viewList").innerHTML = ex.questions.map(function (q, i) {
       return '<div class="review-q"><strong>' + (i + 1) + "- " + esc(q.text) + "</strong>" +
@@ -867,14 +867,15 @@
   $("closeViewBtn").onclick = function () { $("viewCard").classList.add("hidden"); };
 
   function askDuration(examId) {
-    if (!L.canTakeExam(settings, me)) return toast("الامتحانات مش متاحة دلوقتي", true);
     var pending = L.pendingMandatoryExam(exams, submittedExamIds, me);
     if (pending && String(pending.id) !== String(examId)) {
       toast("لازم تخلّص الامتحان الإجباري الأول: " + pending.title, true);
       examId = pending.id;
     }
     currentExam = exams.find(function (e) { return e.id === examId; });
-    if (!currentExam) return;
+    if (!currentExam || !L.canTakeExam(settings, me, currentExam)) {
+      return toast("الامتحانات مش متاحة دلوقتي", true);
+    }
     if (L.isMandatoryExam(currentExam) &&
         (!L.mandatoryAppliesTo(currentExam, me) ||
          L.mandatoryWindowState(currentExam) !== "open")) {
@@ -903,7 +904,9 @@
 
   /* ---------- الاختبار ---------- */
   $("beginExamBtn").onclick = function () {
-    if (!L.canTakeExam(settings, me)) return toast("الامتحانات مش متاحة دلوقتي", true);
+    if (!L.canTakeExam(settings, me, currentExam)) {
+      return toast("الامتحانات مش متاحة دلوقتي", true);
+    }
     if (L.isMandatoryExam(currentExam) &&
         L.mandatoryWindowState(currentExam) !== "open") {
       return toast("الامتحان الإجباري قفل خلاص", true);

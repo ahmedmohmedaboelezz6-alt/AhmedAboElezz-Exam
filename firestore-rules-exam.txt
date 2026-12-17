@@ -22,10 +22,30 @@ function examAppUploadsEnabled() {
   return !exists(/databases/$(database)/documents/examAppSettings/global)
     || get(/databases/$(database)/documents/examAppSettings/global).data.get('uploadsEnabled', true) == true;
 }
-function examAppExamsOpen() {
+function examAppExamsEnabled() {
   return !exists(/databases/$(database)/documents/examAppSettings/global)
-    || (get(/databases/$(database)/documents/examAppSettings/global).data.get('examsEnabled', true) == true
-        && get(/databases/$(database)/documents/examAppSettings/global).data.get('questionsOnly', false) == false);
+    || get(/databases/$(database)/documents/examAppSettings/global).data.get('examsEnabled', true) == true;
+}
+function examAppQuestionsOnly() {
+  return exists(/databases/$(database)/documents/examAppSettings/global)
+    && get(/databases/$(database)/documents/examAppSettings/global).data.get('questionsOnly', false) == true;
+}
+function examAppExamsOpen() {
+  return examAppExamsEnabled() && !examAppQuestionsOnly();
+}
+// استثناء وضع عرض الأسئلة: نتيجة الامتحان الإجباري المستهدف للطالب ده بس
+// تتسلّم عادي، وباقي الامتحانات تفضل مقفولة في الوضع ده.
+function examAppMandatoryResultOpen(examId) {
+  return examAppExamsEnabled()
+    && examId is string
+    && exists(/databases/$(database)/documents/examAppExams/$(examId))
+    && get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('mandatory', false) == true
+    && (get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('mandatoryTargetType', 'all') == 'all'
+        || (get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('mandatoryTargetType', 'all') == 'level'
+            && get(/databases/$(database)/documents/examAppStudents/$(request.auth.uid)).data.get('level', 0)
+               == get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('mandatoryTargetLevel', -1))
+        || (get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('mandatoryTargetType', 'all') == 'students'
+            && request.auth.uid in get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('mandatoryTargetStudentIds', [])));
 }
 // الطالب المسجل وغير المحظور بس هو اللي يرفع ويختبر
 function examAppNotBlocked() {
@@ -209,13 +229,15 @@ match /examAppAnswerKeys/{examId} {
 }
 
 // النتائج: الطالب يسلّم بلا درجة وبلا نشر، والأدمن فقط يوافق وينشر
-// التسليم مقفول لو الامتحانات موقوفة أو وضع عرض الأسئلة بس أو الطالب محظور
+// التسليم مقفول لو الامتحانات موقوفة أو الطالب محظور، وفي وضع عرض الأسئلة
+// بس الاستثناء الوحيد هو الامتحان الإجباري المستهدف للطالب ده.
 match /examAppResults/{resultId} {
   allow get: if isAdmin()
     || (examAppSignedIn() && resource.data.studentUid == request.auth.uid);
   allow list: if isAdmin()
     || (examAppSignedIn() && resource.data.studentUid == request.auth.uid);
-  allow create: if examAppNotBlocked() && examAppExamsOpen()
+  allow create: if examAppNotBlocked()
+    && (examAppExamsOpen() || examAppMandatoryResultOpen(request.resource.data.examId))
     && request.resource.data.studentUid == request.auth.uid
     && examAppStr(request.resource.data.studentName, 2, 80)
     && examAppStr(request.resource.data.universityId, 3, 30)

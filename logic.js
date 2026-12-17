@@ -76,10 +76,18 @@
   function canUpload(settings, student) {
     return normalizeSettings(settings).uploadsEnabled && !(student && student.blocked);
   }
-  function canTakeExam(settings, student) {
-    return examMode(settings) === "test" && !(student && student.blocked);
+  /* الامتحان الإجباري المستهدف للطالب والمفتوح دلوقتي استثناء من وضع
+     «عرض الأسئلة بس»: يبدأ كاختبار عادي، وباقي الامتحانات عرض أسئلة.
+     وقف الامتحانات أو حظر الطالب يوقف الإجباري كمان. */
+  function canTakeExam(settings, student, exam, nowMs) {
+    var s = normalizeSettings(settings);
+    if (!s.examsEnabled || (student && student.blocked)) return false;
+    if (!s.questionsOnly) return true;
+    return mandatoryAppliesTo(exam, student) &&
+      mandatoryWindowState(exam, nowMs) === "open";
   }
-  function canViewQuestions(settings, student) {
+  function canViewQuestions(settings, student, exam) {
+    if (mandatoryAppliesTo(exam, student)) return false;
     return examMode(settings) === "view-only" && !(student && student.blocked);
   }
 
