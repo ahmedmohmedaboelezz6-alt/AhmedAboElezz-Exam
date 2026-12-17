@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>لوحة التحكم — المهندس احمد ابو العز</title>
 <meta name="robots" content="noindex, nofollow">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body class="admin-page">
 <header>
@@ -41,6 +41,7 @@
       <button data-tab="pending">نتائج مستنية موافقتك</button>
       <button data-tab="all">كل النتائج</button>
       <button data-tab="exams">الامتحانات</button>
+      <button data-tab="audio">روابط صوتية</button>
     </nav>
 
     <!-- التحكم العام -->
@@ -59,10 +60,30 @@
         <div><strong>عرض أسئلة بس</strong><div class="muted small">الطلبة يشوفوا الأسئلة والاختيارات من غير اختبار</div></div>
         <label class="switch"><input type="checkbox" id="setQuestionsOnly"><span class="track"></span></label>
       </div>
+      <div class="switch-row">
+        <div><strong>قسم الصوتيات ظاهر</strong><div class="muted small">اقفله عشان تخفي خانة «صوتيات» من الطلبة</div></div>
+        <label class="switch"><input type="checkbox" id="setShowAudio"><span class="track"></span></label>
+      </div>
+      <div class="switch-row">
+        <div><strong>قسم الرسائل ظاهر</strong><div class="muted small">اقفله عشان تخفي «رسائلي» ونافذة الرسائل الحاجبة</div></div>
+        <label class="switch"><input type="checkbox" id="setShowMessages"><span class="track"></span></label>
+      </div>
+      <div class="switch-row">
+        <div><strong>قسم النتائج ظاهر</strong><div class="muted small">اقفله عشان تخفي «نتائجي» من الطلبة مؤقتًا</div></div>
+        <label class="switch"><input type="checkbox" id="setShowResults"><span class="track"></span></label>
+      </div>
+      <label for="setWelcomeTitle">اسم/عنوان الترحيب عند الطلبة</label>
+      <input id="setWelcomeTitle" type="text" maxlength="80" placeholder="مثال: أهلًا بيكم يا شباب">
+      <label for="setWelcomeMessage">رسالة ترحيب عند الطلبة</label>
+      <textarea id="setWelcomeMessage" maxlength="500" placeholder="مثال: بالتوفيق في الامتحان، راجعوا كويس قبل التسليم"></textarea>
+      <label for="setDefaultDuration">وقت الاختبار الافتراضي بالدقائق</label>
+      <input id="setDefaultDuration" type="number" min="1" max="600" value="30">
       <label for="setBroadcast">رسالة عامة ثابتة أعلى صفحة الطلبة</label>
       <textarea id="setBroadcast" maxlength="500" placeholder="مثال: الامتحان هيفتح الساعة ٨ بالليل"></textarea>
       <div style="height:12px"></div>
       <button id="saveSettingsBtn" class="gold" style="width:100%">حفظ التحكم</button>
+      <div style="height:10px"></div>
+      <button id="clearBroadcastBtn" class="danger" style="width:100%">احذف الرسالة العامة من عند الطلبة</button>
     </section>
 
     <!-- الطلبة -->
@@ -108,6 +129,21 @@
       <div id="allList"><p class="muted">بنحمّل…</p></div>
     </section>
 
+    <!-- روابط صوتية تظهر للطلبة كصوت بس -->
+    <section id="tab-audio" class="card hidden">
+      <h2>روابط صوتية</h2>
+      <p class="muted small">حط اسم زي «قرآن» والرابط، وهيظهر عند الطلبة كبطاقة صوت بس من غير فيديو. ينفع رابط صوت مباشر MP3 أو رابط فيسبوك أو يوتيوب.</p>
+      <label for="audioTitle">اسم الرابط</label>
+      <input id="audioTitle" type="text" maxlength="80" placeholder="مثال: قرآن">
+      <label for="audioUrl">الرابط</label>
+      <input id="audioUrl" type="url" dir="ltr" placeholder="https://…">
+      <div style="height:12px"></div>
+      <button id="addAudioBtn" class="gold" style="width:100%">انشر الرابط الصوتي</button>
+      <p class="muted small">ملحوظة: فيسبوك أحيانًا يطلب تسجيل دخول أو يمنع التشغيل الصوتي من بره، فلو رابط فيسبوك ما اشتغلش عند الطلبة جرّب رابط يوتيوب أو MP3 مباشر.</p>
+      <h2 style="margin-top:24px">الروابط المنشورة</h2>
+      <div id="adminAudioList"><p class="muted">بنحمّل…</p></div>
+    </section>
+
     <section id="tab-exams" class="card hidden">
       <h2>الامتحانات المحفوظة</h2>
       <div id="adminExamsList"><p class="muted">بنحمّل…</p></div>
@@ -119,9 +155,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
-<script src="logic.js?v=7"></script>
+<script src="logic.js?v=10"></script>
 <script src="parser.js?v=7"></script>
 <script src="common.js?v=7"></script>
-<script src="admin.js?v=7"></script>
+<script src="admin.js?v=10"></script>
 </body>
 </html>

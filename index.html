@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>المهندس احمد ابو العز — الامتحانات</title>
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body class="student-page">
 <header>
@@ -44,10 +44,16 @@
       <button id="logoutBtn" class="ghost narrow">تسجيل خروج</button>
     </div>
 
+    <section id="welcomeCard" class="card hidden">
+      <h2 id="welcomeTitle"></h2>
+      <p id="welcomeMessage" style="white-space:pre-wrap"></p>
+    </section>
+
     <nav class="tabs">
       <button data-tab="exams" class="active">الامتحانات</button>
       <button data-tab="upload">رفع ملف أسئلة</button>
       <button data-tab="messages">رسائلي <span class="badge live hidden" id="messagesBadge">جديد</span></button>
+      <button data-tab="audio">صوتيات</button>
       <button data-tab="results">نتائجي</button>
     </nav>
 
@@ -127,6 +133,13 @@
       <div id="messagesList"><p class="muted">بنحمّل رسائلك…</p></div>
     </section>
 
+    <!-- صوتيات: صوت بس، من غير أي فيديو ظاهر -->
+    <section id="tab-audio" class="card hidden">
+      <h2>صوتيات</h2>
+      <p class="muted small">دوس تشغيل واسمع الصوت بس، من غير فيديو.</p>
+      <div id="audioList"><p class="muted">بنحمّل الصوتيات…</p></div>
+    </section>
+
     <!-- النتائج -->
     <section id="tab-results" class="card hidden">
       <h2>صفحة النتائج</h2>
@@ -152,9 +165,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
-<script src="logic.js?v=8"></script>
+<script src="logic.js?v=10"></script>
 <script src="parser.js?v=7"></script>
 <script src="common.js?v=7"></script>
-<script src="student.js?v=8"></script>
+<script src="student.js?v=10"></script>
 </body>
 </html>

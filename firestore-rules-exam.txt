@@ -1,5 +1,5 @@
 // ============================================================
-// قواعد تطبيق الامتحانات v2 — تُدمج داخل قواعد al-amair الحالية
+// قواعد تطبيق الامتحانات v2 + روابط صوتية — تُدمج داخل قواعد al-amair الحالية
 // الصق الكتلة دي جوه:  match /databases/{database}/documents { ... }
 // من غير ما تمس أي مجموعة موجودة (المتجر وغيره).
 // لو فيه قواعد v1 لتطبيق الامتحانات، استبدلها بالكتلة دي كلها.
@@ -49,8 +49,21 @@ match /examAppSettings/{docId} {
     && request.resource.data.examsEnabled is bool
     && request.resource.data.questionsOnly is bool
     && examAppStr(request.resource.data.broadcastMessage, 0, 500)
+    && (!('showAudio' in request.resource.data) || request.resource.data.showAudio is bool)
+    && (!('showMessages' in request.resource.data) || request.resource.data.showMessages is bool)
+    && (!('showResults' in request.resource.data) || request.resource.data.showResults is bool)
+    && (!('welcomeTitle' in request.resource.data)
+        || examAppStr(request.resource.data.welcomeTitle, 0, 80))
+    && (!('welcomeMessage' in request.resource.data)
+        || examAppStr(request.resource.data.welcomeMessage, 0, 500))
+    && (!('defaultDurationMinutes' in request.resource.data)
+        || (request.resource.data.defaultDurationMinutes is int
+            && request.resource.data.defaultDurationMinutes >= 1
+            && request.resource.data.defaultDurationMinutes <= 600))
     && request.resource.data.keys().hasOnly(
-      ['uploadsEnabled', 'examsEnabled', 'questionsOnly', 'broadcastMessage', 'updatedAt', 'updatedBy']);
+      ['uploadsEnabled', 'examsEnabled', 'questionsOnly', 'broadcastMessage',
+       'showAudio', 'showMessages', 'showResults', 'welcomeTitle', 'welcomeMessage',
+       'defaultDurationMinutes', 'updatedAt', 'updatedBy']);
   allow delete: if examAppIsAdmin();
 }
 
@@ -173,4 +186,18 @@ match /examAppResults/{resultId} {
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
       ['status', 'published', 'grade', 'percent', 'details', 'publishedAt', 'publishedBy']);
   allow delete: if examAppIsAdmin();
+}
+
+// روابط صوتية ينشرها الأدمن (اسم + رابط): الطالب يقرأ ويسمع صوت بس،
+// والأدمن فقط يضيف ويحذف. لا فيديو يظهر عند الطالب في الواجهة.
+match /examAppAudioLinks/{linkId} {
+  allow get, list: if examAppSignedIn();
+  allow create: if examAppIsAdmin()
+    && examAppStr(request.resource.data.title, 1, 80)
+    && examAppStr(request.resource.data.url, 8, 1000)
+    && request.resource.data.url.matches('https://.*')
+    && request.resource.data.kind in ['audio', 'youtube', 'facebook']
+    && request.resource.data.keys().hasOnly(
+      ['title', 'url', 'kind', 'createdBy', 'createdAt']);
+  allow update, delete: if examAppIsAdmin();
 }

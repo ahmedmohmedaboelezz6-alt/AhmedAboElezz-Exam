@@ -39,7 +39,7 @@ header h1{
 header p{color:var(--muted);margin:7px 0 0;font-size:15px}
 main{max-width:920px;margin:0 auto;padding:14px 14px 100px;width:100%}
 img,video,canvas,svg{max-width:100%}
-.card,.exam-item,.result-item,.student-item,.message-item,.review-q,.banner,.notice{min-width:0;overflow-wrap:anywhere}
+.card,.exam-item,.result-item,.student-item,.message-item,.audio-item,.review-q,.banner,.notice{min-width:0;overflow-wrap:anywhere}
 .card{
   background:linear-gradient(165deg,var(--card2),var(--card));
   border:1px solid var(--border);border-radius:22px;padding:20px;margin:16px 0;
@@ -77,12 +77,12 @@ button.ghost{background:transparent;border:1px solid var(--border);color:var(--t
 .tabs button.active{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff}
 .hidden{display:none!important}
 .muted{color:var(--muted)}.small{font-size:13px}
-.exam-item,.result-item,.student-item,.message-item{
+.exam-item,.result-item,.student-item,.message-item,.audio-item{
   display:flex;justify-content:space-between;gap:12px;align-items:center;
   background:rgba(9,16,30,.75);border:1px solid var(--border);border-radius:16px;
   padding:15px;margin:11px 0;transition:transform .16s,border-color .16s;animation:rise .45s ease both;
 }
-.exam-item:hover,.result-item:hover,.student-item:hover{transform:translateY(-2px);border-color:rgba(232,193,90,.55)}
+.exam-item:hover,.result-item:hover,.student-item:hover,.audio-item:hover{transform:translateY(-2px);border-color:rgba(232,193,90,.55)}
 .badge{display:inline-block;padding:3px 11px;border-radius:999px;font-size:12px;font-weight:800;background:#223352;color:var(--muted)}
 .badge.pending{background:#3a2c07;color:var(--warn)}
 .badge.published{background:#06351c;color:var(--ok)}
@@ -133,6 +133,16 @@ button.ghost{background:transparent;border:1px solid var(--border);color:var(--t
   flex:0 0 auto;width:50px;height:50px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:20px;color:#231a04;
   background:linear-gradient(135deg,var(--gold),#f6e2a3);
 }
+/* ===== صوتيات: بطاقة صوت بس، ومشغّل فيسبوك/يوتيوب مخفي تمامًا ===== */
+.audio-item{align-items:flex-start}
+.audio-icon{flex:0 0 auto;width:52px;height:52px;border-radius:16px;display:grid;place-items:center;font-size:25px;
+  background:linear-gradient(135deg,rgba(20,184,166,.25),rgba(232,193,90,.2));border:1px solid var(--border)}
+.audio-body{flex:1;min-width:0}
+.audio-body strong{font-size:18px}
+.audio-body audio{width:100%;margin-top:12px}
+.audio-body button{width:100%;margin-top:12px}
+.audio-embed-host{width:1px;height:1px;overflow:hidden;opacity:.01;pointer-events:none;position:absolute}
+.audio-embed-host iframe{width:35em;height:19.7em;border:0}
 /* ===== نافذة رسالة الإدارة الحاجبة ===== */
 body.message-open{overflow:hidden}
 .message-modal{
@@ -186,23 +196,25 @@ body.message-open{overflow:hidden}
   .tabs button[data-tab="upload"]::before{content:"📤 ";display:block;font-size:18px}
   .tabs button[data-tab="messages"]::before{content:"✉️ ";display:block;font-size:18px}
   .tabs button[data-tab="results"]::before{content:"🏆 ";display:block;font-size:18px}
+  .tabs button[data-tab="audio"]::before{content:"🎧 ";display:block;font-size:18px}
   .tabs button[data-tab="control"]::before{content:"🎛️ ";display:block;font-size:18px}
   .tabs button[data-tab="students"]::before{content:"🎓 ";display:block;font-size:18px}
   .tabs button[data-tab="pending"]::before{content:"⏳ ";display:block;font-size:18px}
   .tabs button[data-tab="all"]::before{content:"📋 ";display:block;font-size:18px}
   .tabs .badge{font-size:10px;padding:1px 7px}
-  /* لوحة التحكم فيها ٦ تبويبات: صفان من ثلاثة عشان الكلام يفضل مقروء */
+  /* لوحة التحكم فيها ٧ تبويبات: ثلاثة صفوف عشان الكلام يفضل مقروء */
   .admin-page .tabs{grid-auto-flow:row;grid-template-columns:repeat(3,1fr)}
-  .admin-page main{padding-bottom:calc(205px + env(safe-area-inset-bottom))}
-  .admin-page .toast{bottom:calc(158px + env(safe-area-inset-bottom))}
+  .admin-page main{padding-bottom:calc(270px + env(safe-area-inset-bottom))}
+  .admin-page .toast{bottom:calc(223px + env(safe-area-inset-bottom))}
   /* بطاقات الطلبة والنتائج والامتحانات عمودية قابلة للقراءة */
-  .exam-item,.result-item,.student-item,.message-item{
+  .exam-item,.result-item,.student-item,.message-item,.audio-item{
     flex-direction:column;align-items:stretch;text-align:right;gap:10px;padding:15px 14px;
   }
-  .exam-item>div,.result-item>div,.student-item>div,.message-item>div{min-width:0;max-width:100%}
-  .exam-item button,.result-item button,.student-item button,.message-item button{width:100%}
+  .exam-item>div,.result-item>div,.student-item>div,.message-item>div,.audio-item>div{min-width:0;max-width:100%}
+  .exam-item button,.result-item button,.student-item button,.message-item button,.audio-item button{width:100%}
   .result-item .row{width:100%}
   .student-item .avatar{margin:0 auto}
+  .audio-item{flex-direction:row;align-items:flex-start}
   .badge{white-space:normal;line-height:1.5}
   /* صفوف الأزرار والبحث تتكدس بدل ما تتزنق */
   .row{gap:9px}

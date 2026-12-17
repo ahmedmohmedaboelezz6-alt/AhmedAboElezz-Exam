@@ -23,7 +23,7 @@
       $("adminName").textContent = user.displayName || "الأدمن";
       $("adminEmail").textContent = user.email;
       loadSettings(); loadStudents(); loadMessages();
-      loadPending(); loadAll(); loadExams();
+      loadPending(); loadAll(); loadExams(); loadAudioLinks();
     } else {
       admin = null;
       $("adminLogin").classList.remove("hidden");
@@ -53,7 +53,7 @@
     btn.onclick = function () {
       document.querySelectorAll(".tabs button").forEach(function (b) { b.classList.remove("active"); });
       btn.classList.add("active");
-      ["control", "students", "messages", "pending", "all", "exams"].forEach(function (t) {
+      ["control", "students", "messages", "pending", "all", "exams", "audio"].forEach(function (t) {
         $("tab-" + t).classList.toggle("hidden", t !== btn.dataset.tab);
       });
       if (btn.dataset.tab === "control") loadSettings();
@@ -62,6 +62,7 @@
       if (btn.dataset.tab === "pending") loadPending();
       if (btn.dataset.tab === "all") loadAll();
       if (btn.dataset.tab === "exams") loadExams();
+      if (btn.dataset.tab === "audio") loadAudioLinks();
     };
   });
 
@@ -87,23 +88,58 @@
     $("setExams").checked = settings.examsEnabled;
     $("setQuestionsOnly").checked = settings.questionsOnly;
     $("setBroadcast").value = settings.broadcastMessage;
+    $("setShowAudio").checked = settings.showAudio;
+    $("setShowMessages").checked = settings.showMessages;
+    $("setShowResults").checked = settings.showResults;
+    $("setWelcomeTitle").value = settings.welcomeTitle;
+    $("setWelcomeMessage").value = settings.welcomeMessage;
+    $("setDefaultDuration").value = settings.defaultDurationMinutes;
+  }
+  function settingsFromForm() {
+    return {
+      uploadsEnabled: $("setUploads").checked,
+      examsEnabled: $("setExams").checked,
+      questionsOnly: $("setQuestionsOnly").checked,
+      broadcastMessage: $("setBroadcast").value.trim().slice(0, 500),
+      showAudio: $("setShowAudio").checked,
+      showMessages: $("setShowMessages").checked,
+      showResults: $("setShowResults").checked,
+      welcomeTitle: $("setWelcomeTitle").value.trim().slice(0, 80),
+      welcomeMessage: $("setWelcomeMessage").value.trim().slice(0, 500),
+      defaultDurationMinutes: L.clampDuration($("setDefaultDuration").value)
+    };
+  }
+  async function saveSettings(next, okMsg) {
+    settings = L.normalizeSettings(next);
+    await db.collection("examAppSettings").doc("global").set(Object.assign({}, settings, {
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+      updatedBy: admin.email
+    }), { merge: true });
+    toast(okMsg);
   }
   $("saveSettingsBtn").onclick = async function () {
     this.disabled = true;
     try {
-      settings = {
-        uploadsEnabled: $("setUploads").checked,
-        examsEnabled: $("setExams").checked,
-        questionsOnly: $("setQuestionsOnly").checked,
-        broadcastMessage: $("setBroadcast").value.trim().slice(0, 500)
-      };
-      await db.collection("examAppSettings").doc("global").set(Object.assign({}, settings, {
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-        updatedBy: admin.email
-      }), { merge: true });
-      toast("اتحفظ التحكم واتطبق على الطلبة");
+      await saveSettings(settingsFromForm(), "اتحفظ التحكم واتطبق على الطلبة");
     } catch (e) {
       toast("معرفناش نحفظ التحكم. اتأكد إن قواعد Firestore الجديدة منشورة.", true);
+    } finally { this.disabled = false; }
+  };
+
+  $("clearBroadcastBtn").onclick = async function () {
+    if (!$("setBroadcast").value.trim() && !settings.broadcastMessage) {
+      return toast("مفيش رسالة عامة منشورة أصلًا");
+    }
+    if (!confirm("تحذف الرسالة العامة من عند كل الطلبة دلوقتي؟")) return;
+    this.disabled = true;
+    try {
+      var next = settingsFromForm();
+      next.broadcastMessage = "";
+      await saveSettings(next, "اتحذفت الرسالة العامة من عند الطلبة");
+      $("setBroadcast").value = "";
+      loadMessages();
+    } catch (e) {
+      toast("معرفناش نحذف الرسالة العامة. اتأكد إن قواعد Firestore الجديدة منشورة.", true);
     } finally { this.disabled = false; }
   };
 
@@ -277,20 +313,52 @@
     try {
       var snap = await db.collection("examAppMessages").limit(100).get();
       var list = sortDesc(snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }));
-      $("adminMessagesList").innerHTML = list.length ? list.map(function (m) {
+      try {
+        var sDoc = await db.collection("examAppSettings").doc("global").get();
+        settings = L.normalizeSettings(sDoc.exists ? sDoc.data() : null);
+      } catch (e) { /* الرسائل نفسها تظهر حتى لو الإعدادات ما اتحملتش */ }
+      var broadcastRow = settings.broadcastMessage
+        ? '<div class="message-item"><div><span class="badge level">رسالة عامة ثابتة</span>' +
+          "<div style=\"margin-top:8px\">" + esc(settings.broadcastMessage) + "</div>" +
+          '<div class="muted small">دي من إعدادات التحكم، وحذفها يشيلها من عند الطلبة فورًا</div></div>' +
+          '<button class="danger narrow" data-delete-broadcast="1">حذف</button></div>'
+        : "";
+      $("adminMessagesList").innerHTML = broadcastRow + (list.length ? list.map(function (m) {
         return '<div class="message-item"><div><span class="badge ' +
           (m.targetType === "all" ? "level" : "live") + '">' +
           (m.targetType === "all" ? "لكل الطلبة" : "خاصة لـ" + esc(m.targetName || "طالب")) + "</span>" +
           "<div style=\"margin-top:8px\">" + esc(m.text) + "</div>" +
           '<div class="muted small">' + fmtDate(m.createdAt) + '</div></div>' +
           '<button class="danger narrow" data-delete-msg="' + m.id + '">حذف</button></div>';
-      }).join("") : '<p class="muted">لسه ما بعتش رسائل.</p>';
+      }).join("") : (broadcastRow ? "" : '<p class="muted">لسه ما بعتش رسائل.</p>'));
       $("adminMessagesList").querySelectorAll("[data-delete-msg]").forEach(function (btn) {
         btn.onclick = async function () {
-          if (!confirm("تحذف الرسالة دي؟")) return;
-          await db.collection("examAppMessages").doc(btn.dataset.deleteMsg).delete();
-          toast("اتحذفت الرسالة");
-          loadMessages();
+          if (!confirm("تحذف الرسالة دي من عند الطلبة؟")) return;
+          btn.disabled = true;
+          try {
+            await db.collection("examAppMessages").doc(btn.dataset.deleteMsg).delete();
+            toast("اتحذفت الرسالة من عند الطلبة");
+            await loadMessages();
+          } catch (e) {
+            btn.disabled = false;
+            toast("معرفناش نحذف الرسالة، فلسه ظاهرة عند الطلبة. اتأكد من النت والقواعد.", true);
+          }
+        };
+      });
+      $("adminMessagesList").querySelectorAll("[data-delete-broadcast]").forEach(function (btn) {
+        btn.onclick = async function () {
+          if (!confirm("تحذف الرسالة العامة الثابتة من عند كل الطلبة؟")) return;
+          btn.disabled = true;
+          try {
+            await loadSettings();
+            var next = Object.assign({}, settings, { broadcastMessage: "" });
+            await saveSettings(next, "اتحذفت الرسالة العامة من عند الطلبة");
+            $("setBroadcast").value = "";
+            await loadMessages();
+          } catch (e) {
+            btn.disabled = false;
+            toast("معرفناش نحذف الرسالة العامة، فلسه ظاهرة عند الطلبة.", true);
+          }
         };
       });
     } catch (e) {
@@ -397,6 +465,55 @@
       renderStats();
     } catch (e) {
       $("allList").innerHTML = '<p class="muted">معرفناش نحمّل النتائج.</p>';
+    }
+  }
+
+  /* ---------- روابط صوتية: تظهر للطلبة كصوت بس ---------- */
+  var AUDIO_KIND_LABELS = { audio: "صوت مباشر", youtube: "يوتيوب — صوت بس", facebook: "فيسبوك — صوت بس" };
+  $("addAudioBtn").onclick = async function () {
+    var title = $("audioTitle").value.trim();
+    var url = $("audioUrl").value.trim();
+    var err = L.validateAudioLink(title, url);
+    if (err) return toast(err, true);
+    var info = L.classifyAudioLink(url);
+    this.disabled = true;
+    try {
+      await db.collection("examAppAudioLinks").add({
+        title: title.slice(0, 80),
+        url: info.url.slice(0, 1000),
+        kind: info.kind,
+        createdBy: admin.email,
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      $("audioTitle").value = ""; $("audioUrl").value = "";
+      toast("اتنشر الرابط الصوتي عند الطلبة");
+      loadAudioLinks();
+    } catch (e) {
+      toast("معرفناش ننشر الرابط. اتأكد إن قواعد Firestore الجديدة منشورة.", true);
+    } finally { this.disabled = false; }
+  };
+  async function loadAudioLinks() {
+    try {
+      var snap = await db.collection("examAppAudioLinks").orderBy("createdAt", "desc").limit(100).get();
+      var list = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+      $("adminAudioList").innerHTML = list.length ? list.map(function (item) {
+        return '<div class="audio-item"><div class="audio-icon" aria-hidden="true">🎧</div>' +
+          '<div class="audio-body"><strong>' + esc(item.title || "صوتيات") + "</strong> " +
+          '<span class="badge level">' + esc(AUDIO_KIND_LABELS[item.kind] || item.kind || "") + "</span>" +
+          '<div class="muted small" dir="ltr" style="text-align:right">' + esc(item.url || "") + "</div>" +
+          '<div class="muted small">' + fmtDate(item.createdAt) + "</div></div>" +
+          '<button class="danger narrow" data-delete-audio="' + item.id + '">حذف</button></div>';
+      }).join("") : '<p class="muted">لسه ما نشرت روابط صوتية.</p>';
+      $("adminAudioList").querySelectorAll("[data-delete-audio]").forEach(function (btn) {
+        btn.onclick = async function () {
+          if (!confirm("تحذف الرابط الصوتي ده من عند الطلبة؟")) return;
+          await db.collection("examAppAudioLinks").doc(btn.dataset.deleteAudio).delete();
+          toast("اتحذف الرابط الصوتي");
+          loadAudioLinks();
+        };
+      });
+    } catch (e) {
+      $("adminAudioList").innerHTML = '<p class="muted">معرفناش نحمّل الروابط الصوتية. اتأكد إن قواعد Firestore الجديدة منشورة.</p>';
     }
   }
 

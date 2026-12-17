@@ -13,6 +13,7 @@
   var allMessagesById = {}, privateMessagesById = {};
   var messagesReady = { all: false, student: false };
   var messageQueue = [], activeMessage = null;
+  var audioLinks = [], playingEmbedId = "";
   var sessionAnswerKeys = {}; // مفاتيح امتحانات رفعها الطالب في الجلسة دي، للمراجعة بعد التسليم بس
   var LETTERS = window.ExamParser.LETTERS;
 
@@ -91,6 +92,7 @@
   };
 
   async function forceLogout(message) {
+    stopAllAudio();
     stopTimer(); inExam = false; clearSubs(); hideMessageModal(); me = null;
     try { await auth.signOut(); } catch (e) {}
     $("app").classList.add("hidden");
@@ -106,6 +108,7 @@
     renderWho();
     subscribeProfile();
     subscribeMessages();
+    subscribeAudioLinks();
     queueBroadcastMessage();
     loadExams();
     loadResults();
@@ -136,8 +139,24 @@
   }
   function applySettings() {
     var banner = $("broadcastBanner");
-    banner.textContent = settings.broadcastMessage || "";
-    banner.classList.toggle("hidden", !settings.broadcastMessage);
+    banner.textContent = settings.showMessages ? (settings.broadcastMessage || "") : "";
+    banner.classList.toggle("hidden", !settings.showMessages || !settings.broadcastMessage);
+    /* إظهار/إخفاء الأقسام من لوحة التحكم، لحظيًا */
+    [["audio", settings.showAudio], ["messages", settings.showMessages],
+     ["results", settings.showResults]].forEach(function (pair) {
+      var btn = document.querySelector('.tabs button[data-tab="' + pair[0] + '"]');
+      if (btn) btn.classList.toggle("hidden", !pair[1]);
+      if (!pair[1]) $("tab-" + pair[0]).classList.add("hidden");
+      if (!pair[1] && btn && btn.classList.contains("active") && me && !inExam) openTab("exams");
+    });
+    if (!settings.showAudio) stopAllAudio("");
+    if (!settings.showMessages) hideMessageModal();
+    /* اسم ورسالة الترحيب */
+    var hasWelcome = !!(settings.welcomeTitle || settings.welcomeMessage);
+    $("welcomeCard").classList.toggle("hidden", !hasWelcome);
+    $("welcomeTitle").textContent = settings.welcomeTitle || "أهلًا بيك";
+    $("welcomeMessage").textContent = settings.welcomeMessage || "";
+    $("welcomeMessage").classList.toggle("hidden", !settings.welcomeMessage);
     queueBroadcastMessage();
 
     var uploadOk = L.canUpload(settings, me);
@@ -216,7 +235,7 @@
   }
 
   function queueBroadcastMessage() {
-    if (!me) return;
+    if (!me || !settings.showMessages) return;
     var id = L.broadcastMessageId(settings.broadcastMessage);
     messageQueue = messageQueue.filter(function (m) { return !m.broadcast || String(m.id) === id; });
     if (activeMessage && activeMessage.broadcast && String(activeMessage.id) !== id) {
@@ -293,6 +312,14 @@
       dismissed = initialDismissedIds(list);
       saveDismissedMessageIds(dismissed);
     }
+    /* حذف من الإدارة = يختفي هنا فورًا، وحالة المقروء تتنضف من المحذوف */
+    if (dismissed !== null && messagesReady.all && messagesReady.student) {
+      var pruned = L.pruneDismissedIds(dismissed,
+        list.map(function (m) { return m.id; }),
+        settings.showMessages ? L.broadcastMessageId(settings.broadcastMessage) : "");
+      if (pruned.length !== dismissed.length) saveDismissedMessageIds(pruned);
+      dismissed = pruned;
+    }
     var unseen = dismissed === null ? [] : L.unseenMessages(list, dismissed);
     $("messagesBadge").classList.toggle("hidden", unseen.length === 0);
     $("messagesList").innerHTML = list.length ? list.map(function (m) {
@@ -303,15 +330,20 @@
         '<div class="muted small">' + fmtDate(m.createdAt) + "</div></div></div>";
     }).join("") : '<p class="muted">لسه مفيش رسائل ليك.</p>';
 
-    /* رسالة اتحذفت من الإدارة ما تفضلش محجوبة في الطابور */
-    var currentIds = {};
-    list.forEach(function (m) { currentIds[String(m.id)] = true; });
-    messageQueue = messageQueue.filter(function (m) { return m.broadcast || currentIds[String(m.id)]; });
-    if (activeMessage && !activeMessage.broadcast && !currentIds[String(activeMessage.id)]) {
+    /* رسالة اتحذفت من الإدارة: تطلع من الطابور، ولو هي اللي في النافذة
+       تتقفل فورًا وتظهر اللي بعدها، والعدد يتحدث */
+    var currentIds = list.map(function (m) { return m.id; });
+    messageQueue = L.remainingMessages(messageQueue, currentIds);
+    if (activeMessage && !activeMessage.broadcast &&
+        currentIds.map(String).indexOf(String(activeMessage.id)) < 0) {
       activeMessage = null;
       $("messageModal").classList.add("hidden");
       document.body.classList.remove("message-open");
+    } else if (activeMessage) {
+      $("messageModalCount").textContent = messageQueue.length
+        ? "لسه فيه " + messageQueue.length + " رسالة بعد دي" : "";
     }
+    if (!settings.showMessages) { hideMessageModal(); return; }
 
     /* استنى أول قراءة للجماعية والخاصة، وبعدين اعرض الجديد واحدة واحدة */
     if (messagesReady.all && messagesReady.student && dismissed !== null) {
@@ -320,12 +352,85 @@
     }
   }
 
+  /* ---------- صوتيات: صوت بس، الفيديو مش ظاهر خالص ---------- */
+  function subscribeAudioLinks() {
+    unsubs.push(db.collection("examAppAudioLinks").orderBy("createdAt", "desc").limit(100)
+      .onSnapshot(function (snap) {
+        audioLinks = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+        renderAudioLinks();
+      }, function () {
+        $("audioList").innerHTML = '<p class="muted">معرفناش نحمّل الصوتيات دلوقتي.</p>';
+      }));
+  }
+  function stopAllAudio(exceptId) {
+    document.querySelectorAll("#audioList audio").forEach(function (el) {
+      if (el.dataset.audioId !== exceptId) el.pause();
+    });
+    if (playingEmbedId && playingEmbedId !== exceptId) {
+      playingEmbedId = "";
+      document.querySelectorAll("#audioList .audio-embed-host").forEach(function (host) {
+        host.innerHTML = "";
+      });
+      document.querySelectorAll("[data-audio-toggle]").forEach(function (btn) {
+        btn.textContent = "▶ تشغيل الصوت";
+      });
+    }
+  }
+  function renderAudioLinks() {
+    var box = $("audioList");
+    if (!box) return;
+    var keepEmbed = playingEmbedId;
+    box.innerHTML = audioLinks.length ? audioLinks.map(function (item) {
+      var info = L.classifyAudioLink(item.url);
+      if (!info) return "";
+      var player = info.kind === "audio"
+        ? '<audio controls preload="none" data-audio-id="' + esc(item.id) +
+          '" src="' + esc(info.url) + '"></audio>'
+        : '<button type="button" data-audio-toggle="' + esc(item.id) + '">' +
+          (keepEmbed === item.id ? "⏸ إيقاف الصوت" : "▶ تشغيل الصوت") + "</button>" +
+          '<div class="audio-embed-host" data-embed-host="' + esc(item.id) + '" aria-hidden="true"></div>';
+      return '<div class="audio-item"><div class="audio-icon" aria-hidden="true">🎧</div>' +
+        '<div class="audio-body"><strong>' + esc(item.title || "صوتيات") + "</strong>" +
+        '<div class="muted small">صوت بس · ' + fmtDate(item.createdAt) + "</div>" +
+        player + "</div></div>";
+    }).join("") : '<p class="muted">لسه مفيش صوتيات منشورة.</p>';
+    if (keepEmbed && !audioLinks.some(function (x) { return x.id === keepEmbed; })) playingEmbedId = "";
+    box.querySelectorAll("audio").forEach(function (el) {
+      el.addEventListener("play", function () { stopAllAudio(el.dataset.audioId); });
+    });
+    box.querySelectorAll("[data-audio-toggle]").forEach(function (btn) {
+      btn.onclick = function () { toggleEmbedAudio(btn.dataset.audioToggle, btn); };
+    });
+    /* لو القائمة اتحدثت أثناء التشغيل، رجّع المشغّل المخفي زي ما كان */
+    if (playingEmbedId) startEmbedAudio(playingEmbedId, true);
+  }
+  function startEmbedAudio(id, keepPlaying) {
+    var item = audioLinks.find(function (x) { return x.id === id; });
+    var info = item && L.classifyAudioLink(item.url);
+    var host = document.querySelector('[data-embed-host="' + id + '"]');
+    if (!info || !host) return;
+    if (!keepPlaying) stopAllAudio(id);
+    playingEmbedId = id;
+    host.innerHTML = '<iframe title="مشغّل صوت" src="' + esc(info.embedUrl) +
+      '" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+    var btn = document.querySelector('[data-audio-toggle="' + id + '"]');
+    if (btn) btn.textContent = "⏸ إيقاف الصوت";
+  }
+  function toggleEmbedAudio(id, btn) {
+    if (playingEmbedId === id) {
+      stopAllAudio("");
+      return;
+    }
+    startEmbedAudio(id, false);
+    toast("بيشتغل الصوت بس، من غير فيديو");
+  }
+
   /* ---------- التبويبات ---------- */
   document.querySelectorAll(".tabs button").forEach(function (btn) {
     btn.onclick = function () {
       document.querySelectorAll(".tabs button").forEach(function (b) { b.classList.remove("active"); });
       btn.classList.add("active");
-      ["exams", "upload", "messages", "results"].forEach(function (t) {
+      ["exams", "upload", "messages", "audio", "results"].forEach(function (t) {
         $("tab-" + t).classList.toggle("hidden", t !== btn.dataset.tab);
       });
       if (btn.dataset.tab === "exams") loadExams();
@@ -392,7 +497,7 @@
     if (!currentExam) return;
     $("startTitle").textContent = currentExam.title;
     $("startMeta").textContent = currentExam.questionCount + " سؤال";
-    $("durationMinutes").value = Math.max(5, currentExam.questionCount);
+    $("durationMinutes").value = settings.defaultDurationMinutes;
     $("startCard").classList.remove("hidden");
     $("startCard").scrollIntoView({ behavior: "smooth" });
   }

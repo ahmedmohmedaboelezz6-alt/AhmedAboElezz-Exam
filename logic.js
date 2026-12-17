@@ -22,7 +22,13 @@
       uploadsEnabled: true,
       examsEnabled: true,
       questionsOnly: false,
-      broadcastMessage: ""
+      broadcastMessage: "",
+      showAudio: true,
+      showMessages: true,
+      showResults: true,
+      welcomeTitle: "",
+      welcomeMessage: "",
+      defaultDurationMinutes: 30
     };
   }
   function normalizeSettings(data) {
@@ -32,8 +38,19 @@
       uploadsEnabled: data.uploadsEnabled !== false,
       examsEnabled: data.examsEnabled !== false,
       questionsOnly: data.questionsOnly === true,
-      broadcastMessage: typeof data.broadcastMessage === "string" ? data.broadcastMessage : ""
+      broadcastMessage: typeof data.broadcastMessage === "string" ? data.broadcastMessage.slice(0, 500) : "",
+      showAudio: data.showAudio !== false,
+      showMessages: data.showMessages !== false,
+      showResults: data.showResults !== false,
+      welcomeTitle: typeof data.welcomeTitle === "string" ? data.welcomeTitle.slice(0, 80) : "",
+      welcomeMessage: typeof data.welcomeMessage === "string" ? data.welcomeMessage.slice(0, 500) : "",
+      defaultDurationMinutes: clampDuration(data.defaultDurationMinutes)
     };
+  }
+
+  function clampDuration(value) {
+    var n = Math.round(Number(value));
+    return Number.isFinite(n) && n >= 1 ? Math.min(600, n) : 30;
   }
 
   /* وضع الامتحانات: اختبار / عرض أسئلة بس / موقوفة */
@@ -96,6 +113,28 @@
       .sort(function (a, b) {
         return messageTime(a) - messageTime(b) || String(a.id).localeCompare(String(b.id));
       });
+  }
+
+  /* بعد حذف رسالة من الإدارة: نظّف حالة المقروء من أي ID ما عادش موجود،
+     وخلي بس الرسائل الحالية ورسالة الإعدادات العامة لو لسه منشورة. */
+  function pruneDismissedIds(dismissedIds, existingIds, broadcastId) {
+    var keep = {};
+    (Array.isArray(existingIds) ? existingIds : []).forEach(function (id) { keep[String(id)] = true; });
+    if (broadcastId) keep[String(broadcastId)] = true;
+    var seen = {};
+    return (Array.isArray(dismissedIds) ? dismissedIds : []).map(String).filter(function (id) {
+      if (!keep[id] || seen[id]) return false;
+      seen[id] = true;
+      return true;
+    });
+  }
+  /* الرسائل الباقية بعد حذف: اللي اتحذفت تطلع من الطابور والنافذة فورًا */
+  function remainingMessages(queue, existingIds) {
+    var keep = {};
+    (Array.isArray(existingIds) ? existingIds : []).forEach(function (id) { keep[String(id)] = true; });
+    return (Array.isArray(queue) ? queue : []).filter(function (m) {
+      return m && (m.broadcast || keep[String(m.id)]);
+    });
   }
 
   /* مفتاح ثابت لرسالة الإعدادات العامة، عشان نفس النص ما يظهرش تاني بعد قفله */
@@ -321,6 +360,46 @@
     return "معرفناش نحفظ الامتحان في قاعدة البيانات، جرّب تاني";
   }
 
+  /* ---------- روابط صوتية: صوت بس، من غير أي فيديو ظاهر عند الطالب ---------- */
+  function classifyAudioLink(rawUrl) {
+    var url;
+    try { url = new URL(String(rawUrl || "").trim()); } catch (e) { return null; }
+    if (url.protocol !== "https:") return null;
+    var host = url.hostname.toLowerCase().replace(/^www\./, "").replace(/^m\./, "");
+    var path = url.pathname;
+    if (host === "youtu.be" || host === "youtube.com" || host === "youtube-nocookie.com" ||
+        host === "music.youtube.com") {
+      var id = "";
+      if (host === "youtu.be") id = path.split("/").filter(Boolean)[0] || "";
+      else if (path === "/watch") id = url.searchParams.get("v") || "";
+      else {
+        var parts = path.split("/").filter(Boolean);
+        if (["shorts", "embed", "live", "v"].indexOf(parts[0]) >= 0) id = parts[1] || "";
+      }
+      if (!/^[A-Za-z0-9_-]{6,20}$/.test(id)) return null;
+      return { kind: "youtube", url: url.href, videoId: id,
+        embedUrl: "https://www.youtube-nocookie.com/embed/" + id +
+          "?autoplay=1&controls=0&rel=0&playsinline=1" };
+    }
+    if (host === "facebook.com" || host === "fb.watch" || host === "fb.com") {
+      return { kind: "facebook", url: url.href,
+        embedUrl: "https://www.facebook.com/plugins/video.php?href=" +
+          encodeURIComponent(url.href) + "&show_text=false&autoplay=true&mute=false&width=560" };
+    }
+    if (/\.(mp3|m4a|aac|ogg|oga|opus|wav|flac)(\?|#|$)/i.test(url.href)) {
+      return { kind: "audio", url: url.href, embedUrl: "" };
+    }
+    return null;
+  }
+  function validateAudioLink(title, rawUrl) {
+    if (!String(title || "").trim()) return "اكتب اسم الرابط، مثال: قرآن";
+    if (String(title).trim().length > 80) return "اسم الرابط طويل قوي، اختصره";
+    if (!classifyAudioLink(rawUrl)) {
+      return "الرابط ده مش مدعوم: حط رابط صوت مباشر MP3 أو رابط فيسبوك أو يوتيوب يبدأ بـ https";
+    }
+    return "";
+  }
+
   var api = {
     LEVELS: LEVELS,
     levelLabel: levelLabel,
@@ -335,6 +414,9 @@
     sessionState: sessionState,
     messageVisibleTo: messageVisibleTo,
     unseenMessages: unseenMessages,
+    pruneDismissedIds: pruneDismissedIds,
+    remainingMessages: remainingMessages,
+    clampDuration: clampDuration,
     broadcastMessageId: broadcastMessageId,
     validateRegistration: validateRegistration,
     MAX_QUESTIONS_PER_EXAM: MAX_QUESTIONS_PER_EXAM,
@@ -345,7 +427,9 @@
     chunkReadyQuestions: chunkReadyQuestions,
     runPdfAttempts: runPdfAttempts,
     isDefinitivePdfError: isDefinitivePdfError,
-    uploadErrorMessage: uploadErrorMessage
+    uploadErrorMessage: uploadErrorMessage,
+    classifyAudioLink: classifyAudioLink,
+    validateAudioLink: validateAudioLink
   };
   root.ExamLogic = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
