@@ -129,40 +129,55 @@
 
   /* ---------- PDF بقارئ مضمّن مع التطبيق ---------- */
   async function ensurePdfLib() {
-    if (window.pdfjsLib) return;
-    await loadScript("vendor/pdf.min.js");
-    await loadScript("vendor/pdf.worker.min.js");
+    if (!window.pdfjsLib) await loadScript("vendor/pdf.min.js");
     if (!window.pdfjsLib) throw new Error("pdf-lib-missing");
+    /* الـworker يشتغل في خيطه، مش يتحمّل كسكريبت في الصفحة؛ أخف على التليفون */
+    if (window.pdfjsLib.GlobalWorkerOptions) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
+    }
   }
   async function extractPdf(buffer, onProgress) {
     await ensurePdfLib();
-    var pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(buffer), isEvalSupported: false }).promise;
-    var pagesText = [];
-    for (var p = 1; p <= pdf.numPages; p++) {
-      var page = await pdf.getPage(p);
-      var content = await page.getTextContent();
-      var lines = {};
-      content.items.forEach(function (item) {
-        var y = Math.round(item.transform[5]);
-        var key = Object.keys(lines).find(function (k) { return Math.abs(+k - y) <= 3; }) || y;
-        lines[key] = lines[key] || [];
-        var bold = /bold/i.test(item.fontName || "");
-        lines[key].push({ x: item.transform[4], text: bold ? "**" + item.str + "**" : item.str });
-      });
-      var pageLines = Object.keys(lines).sort(function (a, b) { return b - a; }).map(function (k) {
-        var parts = lines[k];
-        var arabic = parts.some(function (x) { return /[\u0600-\u06FF]/.test(x.text); });
-        parts.sort(function (a, b) { return arabic ? b.x - a.x : a.x - b.x; });
-        return parts.map(function (x) { return x.text; }).join(" ");
-      });
-      pagesText.push(pageLines.join("\n"));
-      if (onProgress) onProgress(p, pdf.numPages);
+    var pdf = await window.pdfjsLib.getDocument({
+      data: new Uint8Array(buffer), isEvalSupported: false,
+      disableFontFace: true, useSystemFonts: true
+    }).promise;
+    try {
+      var pagesText = [];
+      for (var p = 1; p <= pdf.numPages; p++) {
+        var page = await pdf.getPage(p);
+        try {
+          var content = await page.getTextContent();
+          var lines = {};
+          content.items.forEach(function (item) {
+            var y = Math.round(item.transform[5]);
+            var key = Object.keys(lines).find(function (k) { return Math.abs(+k - y) <= 3; }) || y;
+            lines[key] = lines[key] || [];
+            var bold = /bold/i.test(item.fontName || "");
+            lines[key].push({ x: item.transform[4], text: bold ? "**" + item.str + "**" : item.str });
+          });
+          var pageLines = Object.keys(lines).sort(function (a, b) { return b - a; }).map(function (k) {
+            var parts = lines[k];
+            var arabic = parts.some(function (x) { return /[\u0600-\u06FF]/.test(x.text); });
+            parts.sort(function (a, b) { return arabic ? b.x - a.x : a.x - b.x; });
+            return parts.map(function (x) { return x.text; }).join(" ");
+          });
+          pagesText.push(pageLines.join("\n"));
+        } finally {
+          if (page.cleanup) page.cleanup();
+        }
+        if (onProgress) onProgress(p, pdf.numPages);
+        /* نفَس للواجهة بين الصفحات عشان ملف كبير ما يجمّدش التليفون */
+        if (p % 5 === 0) await new Promise(function (resolve) { setTimeout(resolve, 0); });
+      }
+      var text = pagesText.join("\n");
+      var questions = window.ExamParser.parseTextToQuestions(text);
+      if (questions.length) return questions;
+      if (text.replace(/\s/g, "").length < 40) return await extractPdfOcr(pdf, onProgress);
+      return questions;
+    } finally {
+      if (pdf.destroy) { try { await pdf.destroy(); } catch (e) {} }
     }
-    var text = pagesText.join("\n");
-    var questions = window.ExamParser.parseTextToQuestions(text);
-    if (questions.length) return questions;
-    if (text.replace(/\s/g, "").length < 40) return extractPdfOcr(pdf, onProgress);
-    return questions;
   }
   async function extractPdfOcr(pdf, onProgress) {
     await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js");

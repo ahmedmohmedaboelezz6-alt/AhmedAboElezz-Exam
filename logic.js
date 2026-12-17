@@ -73,9 +73,125 @@
 
   function validateRegistration(name, universityId, level) {
     if (!name || String(name).trim().length < 2) return "اكتب اسمك الأول";
+    if (String(name).trim().length > 80) return "الاسم طويل قوي، اختصره شوية";
     if (!universityId || String(universityId).trim().length < 3) return "اكتب ID الجامعة صح";
+    if (String(universityId).trim().length > 30) return "ID الجامعة طويل قوي، اتأكد منه";
     if (!validLevel(level)) return "اختار الفرقة بتاعتك";
     return "";
+  }
+
+  /* ---------- حفظ الامتحانات الكبيرة بأمان داخل حدود Firestore والقواعد ---------- */
+  var MAX_QUESTIONS_PER_EXAM = 500;      // حد القواعد
+  var MAX_EXAM_DOC_BYTES = 700 * 1024;   // هامش أمان كبير تحت حد مستند Firestore ‏(1MiB)
+
+  function clampText(value, maxLen, fallback) {
+    var text = String(value == null ? "" : value).replace(/\s+/g, " ").trim();
+    if (!text) text = String(fallback || "").trim();
+    return text.slice(0, maxLen).trim() || String(fallback || "").slice(0, maxLen);
+  }
+
+  /* ينظّف الأسئلة: نصوص فقط، اختيارات كثيفة بلا فراغات/undefined، وإجابة داخل الاختيارات */
+  function sanitizeReadyQuestions(questions) {
+    var ready = [], missingAnswer = 0;
+    (Array.isArray(questions) ? questions : []).forEach(function (q) {
+      if (!q) return;
+      var text = String(q.text == null ? "" : q.text).trim();
+      var rawChoices = Array.isArray(q.choices) ? q.choices : [];
+      var choices = [], correctIndex = -1;
+      rawChoices.forEach(function (choice, index) {
+        var cleanChoice = String(choice == null ? "" : choice).trim();
+        if (!cleanChoice) return;
+        if (Number(q.correctIndex) === index) correctIndex = choices.length;
+        choices.push(cleanChoice);
+      });
+      if (!text || choices.length < 2) return;
+      if (correctIndex < 0 || correctIndex >= choices.length) { missingAnswer++; return; }
+      ready.push({ text: text, choices: choices, correctIndex: correctIndex });
+    });
+    return { ready: ready, missingAnswer: missingAnswer };
+  }
+
+  function utf8Bytes(text) {
+    var bytes = 0;
+    for (var i = 0; i < text.length; i++) {
+      var code = text.charCodeAt(i);
+      if (code < 0x80) bytes += 1;
+      else if (code < 0x800) bytes += 2;
+      else if (code >= 0xd800 && code <= 0xdbff) { bytes += 4; i++; }
+      else bytes += 3;
+    }
+    return bytes;
+  }
+
+  /* تقدير محافظ لحجم مستند الامتحان + مفتاحه، شامل أسماء الحقول والطوابع */
+  function estimateExamBytes(title, questions, createdByName) {
+    var exam = {
+      title: title || "",
+      questions: (questions || []).map(function (q) { return { text: q.text, choices: q.choices }; }),
+      questionCount: (questions || []).length,
+      createdBy: "x".repeat(28),
+      createdByName: createdByName || "",
+      createdByLevel: 1,
+      createdAt: "2026-12-17T00:00:00.000Z"
+    };
+    var key = {
+      examId: "x".repeat(20),
+      correct: (questions || []).map(function (q) { return q.correctIndex; }),
+      createdBy: "x".repeat(28),
+      createdAt: "2026-12-17T00:00:00.000Z"
+    };
+    return utf8Bytes(JSON.stringify(exam)) + utf8Bytes(JSON.stringify(key)) + 1024;
+  }
+
+  /* يقسّم فقط لو العدد/الحجم يحتاج؛ ملف 300 سؤال العادي يفضل امتحانًا واحدًا */
+  function chunkReadyQuestions(questions, title, createdByName) {
+    var chunks = [], current = [];
+    (questions || []).forEach(function (q) {
+      var candidate = current.concat(q);
+      if (current.length && (candidate.length > MAX_QUESTIONS_PER_EXAM ||
+          estimateExamBytes(title, candidate, createdByName) > MAX_EXAM_DOC_BYTES)) {
+        chunks.push(current);
+        current = [q];
+      } else {
+        current = candidate;
+      }
+    });
+    if (current.length) chunks.push(current);
+    return chunks;
+  }
+
+  function uploadErrorMessage(stage, error) {
+    var code = String((error && (error.code || error.name)) || "").toLowerCase();
+    var message = String((error && error.message) || "").toLowerCase();
+    if (stage === "profile") {
+      if (code.indexOf("permission-denied") >= 0) {
+        return "حسابك مش مكتمل في قاعدة البيانات أو محظور، سجّل خروج ودخول تاني واختار الفرقة";
+      }
+      return "معرفناش نتأكد من حسابك قبل الرفع، اتأكد من النت وجرّب تاني";
+    }
+    if (stage === "extract") {
+      if (message.indexOf("unsupported-format") >= 0) return "صيغة الملف مش مدعومة، ارفع PDF أو Word أو Excel أو نص";
+      if (message.indexOf("password") >= 0 || message.indexOf("encrypted") >= 0) {
+        return "الملف محمي بكلمة سر، شيل الحماية وارفعه تاني";
+      }
+      return "معرفناش نقرأ الملف على الجهاز ده، جرّب تاني أو الصق الأسئلة كنص";
+    }
+    if (code.indexOf("permission-denied") >= 0) {
+      return "قاعدة البيانات رفضت الحفظ: اتأكد إن الرفع مفتوح وحسابك مش محظور وفرقتك متسجلة، وبعدين جرّب تاني";
+    }
+    if (code.indexOf("unavailable") >= 0 || code.indexOf("deadline-exceeded") >= 0 ||
+        code.indexOf("network") >= 0 || message.indexOf("network") >= 0 ||
+        message.indexOf("offline") >= 0) {
+      return "الاتصال قطع أثناء حفظ الامتحان، اتأكد من النت ودوس ارفع تاني";
+    }
+    if (code.indexOf("invalid-argument") >= 0 || message.indexOf("maximum") >= 0 ||
+        message.indexOf("too large") >= 0 || message.indexOf("exceeds") >= 0) {
+      return "بيانات الامتحان أكبر من حد الحفظ، قسّم الملف جزأين وارفع كل جزء لوحده";
+    }
+    if (code.indexOf("resource-exhausted") >= 0) {
+      return "قاعدة البيانات وصلت لحد الاستخدام دلوقتي، استنى شوية وجرّب تاني";
+    }
+    return "معرفناش نحفظ الامتحان في قاعدة البيانات، جرّب تاني";
   }
 
   var api = {
@@ -91,7 +207,14 @@
     sessionVersionOf: sessionVersionOf,
     sessionState: sessionState,
     messageVisibleTo: messageVisibleTo,
-    validateRegistration: validateRegistration
+    validateRegistration: validateRegistration,
+    MAX_QUESTIONS_PER_EXAM: MAX_QUESTIONS_PER_EXAM,
+    MAX_EXAM_DOC_BYTES: MAX_EXAM_DOC_BYTES,
+    clampText: clampText,
+    sanitizeReadyQuestions: sanitizeReadyQuestions,
+    estimateExamBytes: estimateExamBytes,
+    chunkReadyQuestions: chunkReadyQuestions,
+    uploadErrorMessage: uploadErrorMessage
   };
   root.ExamLogic = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

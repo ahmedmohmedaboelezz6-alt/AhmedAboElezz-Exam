@@ -51,7 +51,7 @@
 - `common.js` — قراءة PDF/DOCX/XLSX/TXT/CSV/JSON (PDF بقارئ مضمّن، وOCR عربي للصور الممسوحة)
 - `firebase-config.js` — إعدادات Firebase العامة وإيميلات الأدمن
 - `firestore-rules-exam.txt` — قواعد الحماية v2
-- `tests/` — الاختبارات: `node tests/parser.test.mjs` و`node tests/logic.test.mjs` و`node tests/mobile.test.mjs` و`node tests/no-answers.test.mjs`
+- `tests/` — الاختبارات: `node tests/parser.test.mjs` و`node tests/logic.test.mjs` و`node tests/mobile.test.mjs` و`node tests/no-answers.test.mjs` و`node tests/large-exam.test.mjs`
 
 ## بيانات Firestore
 
@@ -96,3 +96,5 @@
 4. من «الطلبة» افتح حساب الطالب: ابعتله رسالة خاصة (تظهر في «رسائلي»)،
    اخرّجه من حسابه، واحظره وافك حظره.
 5. وافق على نشر درجته، وارجع لصفحة الطالب: الدرجة والمراجعة يظهروا دلوقتي بس.
+
+ملفات الأسئلة الكبيرة: ملف 300 سؤال العادي يتحفظ امتحانًا واحدًا (حوالي 83KB في المحاكاة)، ولو العدد عدى 500 أو الحجم قرب من حد مستند Firestore يتقسم تلقائيًا لأجزاء، مع إصلاح ملف طالب قديم ناقص الفرقة قبل الحفظ ورسالة خطأ عربية بالسبب الدقيق.

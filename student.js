@@ -369,17 +369,106 @@
     });
   });
 
+  /* قبل الحفظ: نصلّح ملف طالب قديم ناقص الفرقة/blocked/sessionVersion بدل رفض غامض */
+  async function ensureStudentProfileForUpload() {
+    var user = auth.currentUser;
+    if (!user || !me || user.uid !== me.uid) {
+      var authError = new Error("auth-mismatch"); authError.code = "permission-denied"; throw authError;
+    }
+    var ref = db.collection("examAppStudents").doc(me.uid);
+    var snap = await ref.get();
+    var old = snap.exists ? snap.data() : {};
+    if (old.blocked === true) {
+      var blockedError = new Error("blocked"); blockedError.code = "permission-denied"; throw blockedError;
+    }
+    var profile = {
+      uid: me.uid,
+      name: L.clampText(me.name || old.name, 80, "طالب"),
+      universityId: L.clampText(me.universityId || old.universityId, 30, "000"),
+      level: L.validLevel(me.level) ? Number(me.level) : Number(old.level),
+      blocked: false,
+      sessionVersion: L.sessionVersionOf(old),
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    };
+    if (!L.validLevel(profile.level)) {
+      var levelError = new Error("level-missing"); levelError.code = "permission-denied"; throw levelError;
+    }
+    var needsRepair = !snap.exists || old.name !== profile.name ||
+      old.universityId !== profile.universityId || Number(old.level) !== profile.level ||
+      old.blocked !== false || L.sessionVersionOf(old) !== profile.sessionVersion ||
+      !("blocked" in old) || !("sessionVersion" in old) || !("level" in old);
+    if (needsRepair) await ref.set(profile, { merge: true });
+    me = profileOf(me.uid, profile);
+    localStorage.setItem(sessionKey(me.uid), String(me.sessionVersion));
+  }
+
+  async function commitExamChunk(title, questions) {
+    var examRef = db.collection("examAppExams").doc();
+    var createdByName = L.clampText(me.name, 80, "طالب");
+    var lastError = null;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      var batch = db.batch();
+      batch.set(examRef, {
+        title: title,
+        questions: questions.map(function (q) { return { text: q.text, choices: q.choices }; }),
+        questionCount: questions.length,
+        createdBy: me.uid,
+        createdByName: createdByName,
+        createdByLevel: Number(me.level),
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      batch.set(db.collection("examAppAnswerKeys").doc(examRef.id), {
+        examId: examRef.id,
+        correct: questions.map(function (q) { return q.correctIndex; }),
+        createdBy: me.uid,
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      try {
+        await batch.commit();
+        lastError = null;
+        break;
+      } catch (e) {
+        lastError = e;
+        /* لو الحفظ وصل والرد ضاع، المستند موجود والمفتاح معاه في نفس العملية */
+        try {
+          var existing = await examRef.get();
+          if (existing.exists) { lastError = null; break; }
+        } catch (checkError) { /* نكمّل حسب الخطأ الأصلي */ }
+        var code = String((e && e.code) || "").toLowerCase();
+        var retryable = code.indexOf("unavailable") >= 0 || code.indexOf("deadline-exceeded") >= 0 ||
+          code.indexOf("aborted") >= 0 || code.indexOf("internal") >= 0;
+        if (!retryable || attempt === 2) break;
+        await new Promise(function (resolve) { setTimeout(resolve, 800 * (attempt + 1)); });
+      }
+    }
+    if (lastError) throw lastError;
+    return {
+      id: examRef.id, title: title,
+      questions: questions.map(function (q) { return { text: q.text, choices: q.choices }; }),
+      questionCount: questions.length,
+      createdBy: me.uid, createdByName: createdByName, createdByLevel: Number(me.level),
+      correct: questions.map(function (q) { return q.correctIndex; })
+    };
+  }
+
   $("extractBtn").onclick = async function () {
-    if (!L.canUpload(settings, me)) return toast("رفع الملفات مقفول دلوقتي", true);
+    if (!L.canUpload(settings, me)) return toast("رفع الملفات مقفول دلوقتي من الإدارة", true);
     if (!pickedFile && !$("pasteText").value.trim()) {
       return toast("اختار ملف أو الصق الأسئلة الأول", true);
     }
-    this.disabled = true;
-    this.textContent = "بنجهّز اختبارك…";
+    var button = this;
+    var stage = "extract";
+    button.disabled = true;
+    button.textContent = "بنجهّز اختبارك…";
     try {
       var extracted = pickedFile
-        ? await extractQuestionsFromFile(pickedFile)
+        ? await extractQuestionsFromFile(pickedFile, function (page, total) {
+            button.textContent = "بنقرأ الملف… صفحة " + page + " من " + total;
+          })
         : ExamParser.parseTextToQuestions($("pasteText").value);
+      var extractedSkippedEssay = (extracted && extracted.skippedEssay) || 0;
+      extracted = Array.from(extracted || []);
+      extracted.skippedEssay = extractedSkippedEssay;
       if (!extracted.length) {
         toast(extracted.skippedEssay
           ? "الأسئلة اللي في الملف مقالية من غير اختيارات، والامتحان للاختيارات بس"
@@ -387,57 +476,55 @@
         return;
       }
       /* الأسئلة اللي ما اتكشفتش إجابتها ما تدخلش الاختبار، وننبّه بالعدد بس */
-      var ready = extracted.filter(function (q) { return q.correctIndex >= 0; });
-      var missing = extracted.length - ready.length;
+      var sanitized = L.sanitizeReadyQuestions(extracted);
+      var ready = sanitized.ready;
+      var missing = sanitized.missingAnswer;
       var skippedEssay = extracted.skippedEssay || 0;
       if (!ready.length) {
         toast("فيه " + missing + " سؤال من غير إجابة مكتشفة، فمعرفناش نعمل الاختبار", true);
         return;
       }
-      var title = $("examTitle").value.trim() ||
-        (pickedFile ? pickedFile.name.replace(/\.[^.]+$/, "") : "امتحان جديد");
-      var examRef = db.collection("examAppExams").doc();
-      var batch = db.batch();
-      batch.set(examRef, {
-        title: title,
-        questions: ready.map(function (q) { return { text: q.text, choices: q.choices }; }),
-        questionCount: ready.length,
-        createdBy: me.uid,
-        createdByName: me.name,
-        createdByLevel: me.level,
-        createdAt: firebase.firestore.FieldValue.serverTimestamp()
-      });
-      batch.set(db.collection("examAppAnswerKeys").doc(examRef.id), {
-        examId: examRef.id,
-        correct: ready.map(function (q) { return q.correctIndex; }),
-        createdBy: me.uid,
-        createdAt: firebase.firestore.FieldValue.serverTimestamp()
-      });
-      await batch.commit();
-      var savedExam = {
-        id: examRef.id, title: title,
-        questions: ready.map(function (q) { return { text: q.text, choices: q.choices }; }),
-        questionCount: ready.length,
-        createdBy: me.uid, createdByName: me.name, createdByLevel: me.level
-      };
-      sessionAnswerKeys[savedExam.id] = ready.map(function (q) { return q.correctIndex; });
+      stage = "profile";
+      button.textContent = "بنتأكد من حسابك…";
+      await ensureStudentProfileForUpload();
+
+      var baseTitle = L.clampText($("examTitle").value ||
+        (pickedFile ? pickedFile.name.replace(/\.[^.]+$/, "") : "امتحان جديد"), 140, "امتحان جديد");
+      var chunks = L.chunkReadyQuestions(ready, baseTitle, me.name);
+      stage = "save";
+      var savedExams = [];
+      for (var i = 0; i < chunks.length; i++) {
+        var partTitle = chunks.length > 1
+          ? L.clampText(baseTitle + " — جزء " + (i + 1) + " من " + chunks.length, 160, "امتحان جديد")
+          : baseTitle;
+        button.textContent = chunks.length > 1
+          ? "بنحفظ جزء " + (i + 1) + " من " + chunks.length + "…"
+          : "بنحفظ الاختبار…";
+        savedExams.push(await commitExamChunk(partTitle, chunks[i]));
+      }
+      var savedExam = savedExams[0];
+      savedExams.forEach(function (exam) { sessionAnswerKeys[exam.id] = exam.correct; });
       extracted = []; ready = []; pickedFile = null;
       $("fileName").textContent = ""; $("pasteText").value = ""; $("examTitle").value = "";
-      exams = [savedExam].concat(exams.filter(function (e) { return e.id !== savedExam.id; }));
+      exams = savedExams.concat(exams.filter(function (e) {
+        return !savedExams.some(function (saved) { return saved.id === e.id; });
+      }));
       var notes = [];
       if (missing) notes.push(missing + " سؤال من غير إجابة مكتشفة ما دخلش الاختبار");
       if (skippedEssay) notes.push("اتخطى " + skippedEssay + " سؤال مقالي");
-      toast("اتعملك اختبار " + savedExam.questionCount + " سؤال" +
-        (notes.length ? " · " + notes.join(" · ") : ""));
+      if (savedExams.length > 1) notes.push("اتقسم على " + savedExams.length + " أجزاء عشان الحجم");
+      toast("اتعملك اختبار " + savedExams.reduce(function (sum, exam) {
+        return sum + exam.questionCount;
+      }, 0) + " سؤال" + (notes.length ? " · " + notes.join(" · ") : ""));
       openTab("exams");
       var mode = L.examMode(settings);
       if (mode === "test") askDuration(savedExam.id);
       else if (mode === "view-only") viewQuestions(savedExam.id);
     } catch (e) {
-      toast("معرفناش نجهّز الاختبار، جرّب تاني أو الصق النص", true);
+      toast(L.uploadErrorMessage(stage, e), true);
     } finally {
-      this.disabled = false;
-      this.textContent = "ارفع وابدأ الاختبار";
+      button.disabled = false;
+      button.textContent = "ارفع وابدأ الاختبار";
     }
   };
 

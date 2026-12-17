@@ -88,7 +88,15 @@
     function pushCurrent() {
       if (!current) return;
       current.text = stripMarks(current.text);
-      current.choices = current.choices.map(stripMarks).filter(Boolean);
+      var choices = [], correctIndex = -1;
+      current.choices.forEach(function (choice, index) {
+        var cleanChoice = stripMarks(choice);
+        if (!cleanChoice) return;
+        if (current.correctIndex === index) correctIndex = choices.length;
+        choices.push(cleanChoice);
+      });
+      current.choices = choices;
+      current.correctIndex = correctIndex;
       var wasExplicit = current.explicit; delete current.explicit;
       if (current.text && current.choices.length >= 2) questions.push(current);
       else if (current.text && wasExplicit) skippedEssay++; // سؤال مقالي بلا اختيارات: يتخطى
