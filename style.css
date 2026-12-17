@@ -97,8 +97,11 @@ button.ghost{background:transparent;border:1px solid var(--border);color:var(--t
 .choice.wrong{border-color:var(--danger);background:#3d0d0d}
 .progress{height:11px;background:rgba(9,16,30,.9);border-radius:999px;overflow:hidden;margin:10px 0}
 .progress>div{height:100%;background:linear-gradient(90deg,var(--gold),var(--accent),var(--accent2));background-size:200% auto;animation:shine 3s linear infinite;transition:width .35s}
-.timer{font-size:28px;font-weight:900;text-align:center;direction:ltr}
+.exam-timer-bar{position:sticky;top:8px;z-index:20;background:rgba(7,13,26,.94);border:1px solid var(--border);border-radius:16px;padding:8px 12px 6px;backdrop-filter:blur(8px);box-shadow:var(--shadow)}
+.timer{font-size:28px;font-weight:900;text-align:center;direction:ltr;line-height:1.15}
 .timer.low{color:var(--danger)}
+.timer-meta{margin:2px 0 4px;text-align:center;font-weight:800;color:var(--gold)}
+#examCard.locked .choice{opacity:.65;pointer-events:none}
 .drop{border:2px dashed var(--border);border-radius:18px;padding:28px;text-align:center;color:var(--muted);transition:border-color .2s,background .2s}
 .drop.drag{border-color:var(--gold);color:var(--text);background:rgba(232,193,90,.07)}
 .toast{

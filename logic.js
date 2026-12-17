@@ -528,6 +528,22 @@
     }
     return "";
   }
+  /* موعد قفل الاختبار الجاري: الأقرب بين انتهاء المدة ووقت قفل الامتحان */
+  function examDeadlineMs(startedAtMs, durationMinutes, closesAtMs) {
+    var start = Number(startedAtMs) || Date.now();
+    var byDuration = start + clampDuration(durationMinutes) * 60000;
+    var closes = Number(closesAtMs) || 0;
+    return closes > 0 ? Math.min(byDuration, closes) : byDuration;
+  }
+  function examTimeLeftMs(deadlineMs, nowMs) {
+    return Math.max(0, (Number(deadlineMs) || 0) - (Number(nowMs) || Date.now()));
+  }
+  function formatCountdown(ms) {
+    var total = Math.ceil(Math.max(0, Number(ms) || 0) / 1000);
+    var h = Math.floor(total / 3600), m = Math.floor(total % 3600 / 60), s = total % 60;
+    var mm = String(m).padStart(2, "0"), ss = String(s).padStart(2, "0");
+    return h > 0 ? h + ":" + mm + ":" + ss : mm + ":" + ss;
+  }
   function messageDue(message, nowMs) {
     var at = Number(message && message.scheduledAtMs) || 0;
     return at <= (Number(nowMs) || Date.now());
@@ -624,6 +640,9 @@
     mandatoryClosesAt: mandatoryClosesAt,
     mandatoryWindowState: mandatoryWindowState,
     validateMandatoryWindow: validateMandatoryWindow,
+    examDeadlineMs: examDeadlineMs,
+    examTimeLeftMs: examTimeLeftMs,
+    formatCountdown: formatCountdown,
     messageDue: messageDue,
     normalizeAnswers: normalizeAnswers,
     setAnswer: setAnswer,

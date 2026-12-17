@@ -7,6 +7,7 @@
   var exams = [];
   var pickedFile = null;
   var currentExam = null, answers = [], qIndex = 0, timerId = null, secondsLeft = 0, durationMinutes = 30;
+  var examDeadlineAtMs = 0, examLocked = false, examSubmitting = false, examSubmitted = false;
   var inExam = false;
   var unsubs = [];
   var messagesById = {};
@@ -915,22 +916,46 @@
       Math.min(600, Math.max(1, parseInt($("durationMinutes").value, 10) || 30));
     answers = L.normalizeAnswers(currentExam.questions, loadAnswerDraft());
     qIndex = 0;
-    secondsLeft = durationMinutes * 60;
     inExam = true;
+    examLocked = false; examSubmitting = false; examSubmitted = false;
+    examDeadlineAtMs = L.examDeadlineMs(Date.now(), durationMinutes,
+      L.mandatoryClosesAt(currentExam));
+    $("examCard").classList.remove("locked");
+    $("submitBtn").disabled = false;
+    $("submitBtn").textContent = "تسليم الإجابات";
     $("startCard").classList.add("hidden");
     $("viewCard").classList.add("hidden");
     $("tab-exams").classList.add("hidden");
     $("examCard").classList.remove("hidden");
     renderQuestion();
     stopTimer();
-    timerId = setInterval(function () {
-      secondsLeft--;
-      renderTimer();
-      if (secondsLeft <= 0) { stopTimer(); toast("الوقت خلص، بنسلّم الاختبار"); submitExam(); }
-    }, 1000);
-    renderTimer();
+    timerId = setInterval(tickTimer, 250);
+    tickTimer();
   };
   function stopTimer() { if (timerId) clearInterval(timerId); timerId = null; }
+  function tickTimer() {
+    if (!inExam || examSubmitted) return;
+    var leftMs = L.examTimeLeftMs(examDeadlineAtMs);
+    secondsLeft = Math.ceil(leftMs / 1000);
+    renderTimer(leftMs);
+    if (leftMs <= 0) {
+      stopTimer();
+      toast("الوقت خلص، الأسئلة اتقفلت وبنسلّم الاختبار");
+      submitExam(true);
+    }
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) tickTimer();
+  });
+  window.addEventListener("focus", tickTimer);
+  function lockExam() {
+    examLocked = true;
+    $("examCard").classList.add("locked");
+    $("choicesBox").querySelectorAll("[data-choice]").forEach(function (b) { b.disabled = true; });
+    $("prevBtn").disabled = true;
+    $("nextBtn").disabled = true;
+    $("submitBtn").disabled = true;
+  }
   function answerDraftKey() {
     return "examAnswers:" + (me && me.uid ? me.uid : "student") + ":" +
       (currentExam && currentExam.id ? currentExam.id : "exam");
@@ -945,10 +970,27 @@
   function clearAnswerDraft() {
     try { localStorage.removeItem(answerDraftKey()); } catch (e) {}
   }
-  function renderTimer() {
-    var m = Math.floor(secondsLeft / 60), s = secondsLeft % 60;
-    $("timer").textContent = String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
-    $("timer").classList.toggle("low", secondsLeft <= 60);
+  function fmtClock(ms) {
+    return new Date(ms).toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit" });
+  }
+  function renderTimer(leftMs) {
+    if (leftMs === undefined) leftMs = L.examTimeLeftMs(examDeadlineAtMs);
+    $("timer").textContent = L.formatCountdown(leftMs);
+    $("timer").classList.toggle("low", leftMs <= 60000);
+    var closes = L.mandatoryClosesAt(currentExam);
+    var mins = Math.ceil(leftMs / 60000);
+    if (leftMs <= 0) {
+      $("timerMeta").textContent = "الوقت خلص، الأسئلة اتقفلت وبنسلّم الاختبار…";
+    } else if (closes > 0 && examDeadlineAtMs === closes) {
+      $("timerMeta").textContent = "الامتحان هيقفل الساعة " + fmtClock(closes) +
+        " · كمان " + mins + " دقيقة وهيقفل لوحده ويتسلّم";
+    } else if (closes > 0) {
+      $("timerMeta").textContent = "الوقت الباقي من مدة الامتحان · الامتحان هيقفل الساعة " +
+        fmtClock(closes) + " وهيتسلم لوحده لما الوقت يخلص";
+    } else {
+      $("timerMeta").textContent = "الوقت الباقي · هيقفل ويتسلّم لوحده الساعة " +
+        fmtClock(examDeadlineAtMs) + " · كمان " + mins + " دقيقة";
+    }
   }
   function renderQuestion() {
     var q = currentExam.questions[qIndex];
@@ -959,35 +1001,43 @@
     $("choicesBox").innerHTML = q.choices.map(function (c, i) {
       var picked = answers[qIndex] === i;
       return '<button type="button" class="choice' + (picked ? " selected" : "") +
-        '" data-choice="' + i + '" aria-pressed="' + picked + '">' +
+        '" data-choice="' + i + '" aria-pressed="' + picked + '"' +
+        (examLocked ? " disabled" : "") + '>' +
         (picked ? "✓ إجابتك · " : "") + LETTERS[i] + ") " + esc(c) + "</button>";
     }).join("");
     $("choicesBox").querySelectorAll("[data-choice]").forEach(function (btn) {
       btn.onclick = function () {
+        if (examLocked) return;
         answers = L.setAnswer(answers, qIndex, +btn.dataset.choice, q.choices.length);
         saveAnswerDraft();
         renderQuestion();
       };
     });
-    $("prevBtn").disabled = qIndex === 0;
-    $("nextBtn").disabled = qIndex === currentExam.questions.length - 1;
+    $("prevBtn").disabled = examLocked || qIndex === 0;
+    $("nextBtn").disabled = examLocked || qIndex === currentExam.questions.length - 1;
   }
   $("prevBtn").onclick = function () {
-    if (qIndex > 0) { saveAnswerDraft(); qIndex--; renderQuestion(); }
+    if (!examLocked && qIndex > 0) { saveAnswerDraft(); qIndex--; renderQuestion(); }
   };
   $("nextBtn").onclick = function () {
-    if (qIndex < currentExam.questions.length - 1) {
+    if (!examLocked && qIndex < currentExam.questions.length - 1) {
       saveAnswerDraft(); qIndex++; renderQuestion();
     }
   };
   $("submitBtn").onclick = function () {
-    var unanswered = answers.filter(function (a) { return a < 0; }).length;
-    if (unanswered && !confirm("لسه فيه " + unanswered + " سؤال من غير إجابة. تسلّم كده؟")) return;
-    submitExam();
+    if (examSubmitting || examSubmitted) return;
+    if (!examLocked) {
+      var unanswered = answers.filter(function (a) { return a < 0; }).length;
+      if (unanswered && !confirm("لسه فيه " + unanswered + " سؤال من غير إجابة. تسلّم كده؟")) return;
+    }
+    submitExam(false);
   };
-  async function submitExam() {
+  async function submitExam(auto) {
+    if (examSubmitting || examSubmitted) return;
+    examSubmitting = true;
     stopTimer(); inExam = false;
-    $("submitBtn").disabled = true;
+    lockExam();
+    $("submitBtn").textContent = auto ? "الوقت خلص، بنسلّم الإجابات…" : "بنسلّم الإجابات…";
     try {
       await db.collection("examAppResults").add({
         examId: currentExam.id,
@@ -1008,6 +1058,7 @@
       if (submittedExamIds.map(String).indexOf(String(currentExam.id)) < 0) {
         submittedExamIds.push(currentExam.id);
       }
+      examSubmitted = true;
       clearAnswerDraft();
       renderExams();
       toast("اتسلّم الاختبار، نتيجتك قيد المراجعة");
@@ -1015,10 +1066,11 @@
       openTab("results");
       showAnswersAfterFinish(currentExam, answers.slice());
     } catch (e) {
-      toast("معرفناش نسلّم، جرّب تاني", true);
-      $("examCard").classList.add("hidden");
-      openTab("exams");
-    } finally { $("submitBtn").disabled = false; }
+      /* الأسئلة تفضل مقفولة، والتسليم نفسه بس اللي يتعاد */
+      toast("معرفناش نسلّم، اضغط تسليم الإجابات تاني", true);
+      $("submitBtn").disabled = false;
+      $("submitBtn").textContent = "تسليم الإجابات";
+    } finally { examSubmitting = false; }
   }
 
   /* ---------- رفع ملف الأسئلة ---------- */
@@ -1200,17 +1252,30 @@
   /* الإجابات الصح تظهر بعد ما يخلّص ويسلّم بس، من غير درجة رسمية قبل موافقة الأدمن */
   function showAnswersAfterFinish(exam, chosen) {
     var key = exam && sessionAnswerKeys[exam.id];
-    if (!key) return;
-    var html = '<div class="card"><div class="grade">الدرجة: —</div><h2>مراجعة إجاباتك</h2>' +
-      '<p class="muted small">دي الإجابات الصح بعد ما خلّصت الاختبار. الدرجة الرسمية لسه قيد مراجعة الإدارة.</p>' +
-      exam.questions.map(function (q, i) {
+    var total = exam.questions.length;
+    var answered = chosen.filter(function (a) { return a >= 0; }).length;
+    var summary;
+    if (key) {
+      var correct = chosen.filter(function (a, i) { return a === key[i]; }).length;
+      summary = "النتيجة: صح " + correct + " · غلط " + (answered - correct) +
+        " · من غير إجابة " + (total - answered) + " من " + total;
+    } else {
+      summary = "النتيجة: جاوبت " + answered + " · من غير إجابة " + (total - answered) +
+        " من " + total + "، والصح والغلط يظهروا بعد موافقة الإدارة";
+    }
+    var html = '<div class="card"><div class="grade">الدرجة: —</div>' +
+      '<p style="text-align:center;font-weight:900">' + summary + "</p><h2>مراجعة إجاباتك</h2>" +
+      '<p class="muted small">' + (key
+        ? "دي الإجابات الصح بعد ما خلّصت الاختبار. الدرجة الرسمية لسه قيد مراجعة الإدارة."
+        : "الدرجة الرسمية والمراجعة يظهروا بعد موافقة الإدارة.") + "</p>" +
+      (key ? exam.questions.map(function (q, i) {
         return '<div class="review-q"><strong>' + (i + 1) + "- " + esc(q.text) + "</strong>" +
           q.choices.map(function (c, ci) {
             var cls = ci === key[i] ? " correct" : (ci === chosen[i] ? " wrong" : "");
             return '<div class="choice' + cls + '" style="cursor:default">' + LETTERS[ci] + ") " + esc(c) +
               (ci === key[i] ? " ✓ الصح" : (ci === chosen[i] ? " ✗ إجابتك" : "")) + "</div>";
           }).join("") + "</div>";
-      }).join("") + "</div>";
+      }).join("") : "") + "</div>";
     $("resultDetail").innerHTML = html;
     $("resultDetail").scrollIntoView({ behavior: "smooth" });
   }
@@ -1248,8 +1313,14 @@
 
   async function showResultDetail(result) {
     if (!result || !result.published) return;
+    var details = Array.isArray(result.details) ? result.details : [];
+    var correctCount = details.filter(function (d) { return d && d.chosen === d.correct; }).length;
+    var answeredCount = details.filter(function (d) { return d && d.chosen >= 0; }).length;
     var html = '<div class="card"><div class="grade">الدرجة: ' + result.grade + " / " + result.totalQuestions +
-      '</div><p style="text-align:center" class="muted">' + esc(result.examTitle) + " · " + result.percent + "٪</p>";
+      '</div><p style="text-align:center;font-weight:900">النتيجة: صح ' + correctCount +
+      " · غلط " + (answeredCount - correctCount) + " · من غير إجابة " +
+      (result.totalQuestions - answeredCount) + " من " + result.totalQuestions + "</p>" +
+      '<p style="text-align:center" class="muted">' + esc(result.examTitle) + " · " + result.percent + "٪</p>";
     try {
       var examDoc = await db.collection("examAppExams").doc(result.examId).get();
       if (examDoc.exists && Array.isArray(result.details)) {
