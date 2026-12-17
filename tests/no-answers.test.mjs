@@ -49,7 +49,7 @@ check("الإجابات الصح تظهر بعد التسليم فقط ومن غ
 });
 
 check("أسئلة بلا إجابة مكتشفة: تنبيه بالعدد فقط ولا تدخل الاختبار", () => {
-  assert.match(student, /var ready = extracted\.filter\(function \(q\) \{ return q\.correctIndex >= 0; \}\);/);
+  assert.match(student, /var sanitized = L\.sanitizeReadyQuestions\(extracted\);/);
   assert.match(student, /سؤال من غير إجابة مكتشفة ما دخلش الاختبار/);
 });
 
