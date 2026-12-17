@@ -580,6 +580,56 @@
     return (Array.isArray(answers) ? answers : []).filter(function (a) { return Number(a) >= 0; }).length;
   }
 
+  /* تعديل امتحان موجود وهو شغال: الأدمن يغيّر العنوان والمدة ووقت
+     الفتح/القفل والاستهداف وتفعيل/إلغاء الإجباري، من غير لمس الأسئلة.
+     وقت الفتح المختار في نموذج التعديل هو الفتح الفعلي، فبنصفّر جدولة
+     «بعد كام دقيقة» القديمة startsAtMs. القفل في الماضي مسموح في التعديل
+     عشان الأدمن يقدر يقفل الامتحان فورًا. */
+  function examEditFields(edit) {
+    edit = edit || {};
+    var title = clampText(edit.title, 160, "");
+    if (!title) return { error: "اكتب عنوان الامتحان" };
+    var mandatory = edit.mandatory === true;
+    var duration = Number(edit.durationMinutes);
+    if (!Number.isInteger(duration) || duration < 1 || duration > 600) {
+      return { error: "حدد مدة الامتحان بالدقائق من 1 لـ600" };
+    }
+    var targetType = ["all", "level", "students"].indexOf(edit.mandatoryTargetType) >= 0
+      ? edit.mandatoryTargetType : "all";
+    var targetLevel = targetType === "level" ? Number(edit.mandatoryTargetLevel) : null;
+    if (targetType === "level" && !validLevel(targetLevel)) {
+      return { error: "اختار الفرقة المستهدفة" };
+    }
+    var seen = {}, targetIds = [];
+    (Array.isArray(edit.mandatoryTargetStudentIds) ? edit.mandatoryTargetStudentIds : [])
+      .forEach(function (id) {
+        id = String(id || "").trim();
+        if (id && !seen[id] && targetIds.length < 500) { seen[id] = true; targetIds.push(id); }
+      });
+    if (targetType === "students" && !targetIds.length) {
+      return { error: "اختار طالب واحد على الأقل للامتحان الإجباري" };
+    }
+    var opensAtMs = Math.max(0, Math.floor(Number(edit.opensAtMs) || 0));
+    var closesAtMs = Math.max(0, Math.floor(Number(edit.closesAtMs) || 0));
+    if (opensAtMs > 4102444800000 || closesAtMs > 4102444800000) {
+      return { error: "وقت فتح/قفل الامتحان مش مظبوط" };
+    }
+    if (opensAtMs > 0 && closesAtMs > 0 && closesAtMs <= opensAtMs) {
+      return { error: "وقت قفل الامتحان لازم يكون بعد وقت فتحه" };
+    }
+    return { fields: {
+      title: title,
+      mandatory: mandatory,
+      durationMinutes: duration,
+      mandatoryTargetType: targetType,
+      mandatoryTargetLevel: targetLevel,
+      mandatoryTargetStudentIds: targetType === "students" ? targetIds : [],
+      startsAtMs: 0,
+      opensAtMs: opensAtMs,
+      closesAtMs: closesAtMs
+    } };
+  }
+
   function validateMandatoryExam(title, durationMinutes, questionCount) {
     if (!String(title || "").trim()) return "اكتب عنوان الامتحان الإجباري";
     var d = Number(durationMinutes);
@@ -634,6 +684,7 @@
     mandatoryDuration: mandatoryDuration,
     pendingMandatoryExam: pendingMandatoryExam,
     validateMandatoryExam: validateMandatoryExam,
+    examEditFields: examEditFields,
     mandatoryAppliesTo: mandatoryAppliesTo,
     examStarted: examStarted,
     mandatoryOpensAt: mandatoryOpensAt,

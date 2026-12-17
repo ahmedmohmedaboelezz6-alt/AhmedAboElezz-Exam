@@ -157,6 +157,12 @@ match /examAppMessages/{messageId} {
 // يعمل إجباري). الأدمن بس ينشئ امتحانًا إجباريًا بمدة ثابتة واستهداف
 // (الكل/فرقة/طلبة محددين) وجدولة بدء startsAtMs ووقت فتح opensAtMs
 // ووقت قفل closesAtMs (0 = بلا حد، والقفل بعد الفتح).
+// تعديل امتحان موجود وهو شغال للأدمن بس، وفي حقول التعديل بس:
+// title, mandatory, durationMinutes, mandatoryTargetType,
+// mandatoryTargetLevel, mandatoryTargetStudentIds, startsAtMs,
+// opensAtMs, closesAtMs, updatedAt, updatedBy — الأسئلة والمفتاح
+// والمنشئ ما يتغيروش من التعديل. تفعيل الإجباري لازم يبعت كل حقوله
+// سليمة، وإلغاؤه mandatory=false بس.
 match /examAppExams/{examId} {
   allow get, list: if examAppSignedIn();
   allow create: if (examAppNotBlocked() && examAppUploadsEnabled()
@@ -212,7 +218,67 @@ match /examAppExams/{examId} {
        'createdByLevel', 'mandatory', 'durationMinutes', 'mandatoryTargetType',
        'mandatoryTargetLevel', 'mandatoryTargetStudentIds', 'startsAtMs',
        'opensAtMs', 'closesAtMs', 'createdAt']));
-  allow update, delete: if isAdmin();
+  allow update: if isAdmin()
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+      ['title', 'mandatory', 'durationMinutes', 'mandatoryTargetType',
+       'mandatoryTargetLevel', 'mandatoryTargetStudentIds', 'startsAtMs',
+       'opensAtMs', 'closesAtMs', 'updatedAt', 'updatedBy'])
+    && examAppStr(request.resource.data.title, 1, 160)
+    && (!('mandatory' in request.resource.data)
+        || request.resource.data.mandatory is bool)
+    && (!('durationMinutes' in request.resource.data)
+        || (request.resource.data.durationMinutes is int
+            && request.resource.data.durationMinutes >= 1
+            && request.resource.data.durationMinutes <= 600))
+    && (!('mandatoryTargetType' in request.resource.data)
+        || request.resource.data.mandatoryTargetType in ['all', 'level', 'students'])
+    && (!('mandatoryTargetLevel' in request.resource.data)
+        || request.resource.data.mandatoryTargetLevel == null
+        || examAppLevel(request.resource.data.mandatoryTargetLevel))
+    && (!('mandatoryTargetStudentIds' in request.resource.data)
+        || (request.resource.data.mandatoryTargetStudentIds is list
+            && request.resource.data.mandatoryTargetStudentIds.size() <= 500))
+    && (!('startsAtMs' in request.resource.data)
+        || (request.resource.data.startsAtMs is int
+            && request.resource.data.startsAtMs >= 0
+            && request.resource.data.startsAtMs <= 4102444800000))
+    && (!('opensAtMs' in request.resource.data)
+        || (request.resource.data.opensAtMs is int
+            && request.resource.data.opensAtMs >= 0
+            && request.resource.data.opensAtMs <= 4102444800000))
+    && (!('closesAtMs' in request.resource.data)
+        || (request.resource.data.closesAtMs is int
+            && request.resource.data.closesAtMs >= 0
+            && request.resource.data.closesAtMs <= 4102444800000))
+    && (!('opensAtMs' in request.resource.data)
+        || !('closesAtMs' in request.resource.data)
+        || request.resource.data.closesAtMs == 0
+        || request.resource.data.opensAtMs == 0
+        || request.resource.data.closesAtMs > request.resource.data.opensAtMs)
+    && (request.resource.data.get('mandatory', false) != true
+        || (request.resource.data.durationMinutes is int
+            && request.resource.data.durationMinutes >= 1
+            && request.resource.data.durationMinutes <= 600
+            && request.resource.data.mandatoryTargetType in ['all', 'level', 'students']
+            && (request.resource.data.mandatoryTargetType != 'level'
+                || examAppLevel(request.resource.data.mandatoryTargetLevel))
+            && request.resource.data.mandatoryTargetStudentIds is list
+            && request.resource.data.mandatoryTargetStudentIds.size() <= 500
+            && (request.resource.data.mandatoryTargetType != 'students'
+                || request.resource.data.mandatoryTargetStudentIds.size() >= 1)
+            && request.resource.data.startsAtMs is int
+            && request.resource.data.opensAtMs is int
+            && request.resource.data.closesAtMs is int))
+    && (!('updatedAt' in request.resource.data)
+        || request.resource.data.updatedAt is timestamp)
+    && (!('updatedBy' in request.resource.data)
+        || examAppStr(request.resource.data.updatedBy, 1, 128))
+    && request.resource.data.keys().hasOnly(
+      ['title', 'questions', 'questionCount', 'createdBy', 'createdByName',
+       'createdByLevel', 'mandatory', 'durationMinutes', 'mandatoryTargetType',
+       'mandatoryTargetLevel', 'mandatoryTargetStudentIds', 'startsAtMs',
+       'opensAtMs', 'closesAtMs', 'createdAt', 'updatedAt', 'updatedBy']);
+  allow delete: if isAdmin();
 }
 
 // مفاتيح الإجابات: الطالب ينشئها مع امتحانه، والأدمن فقط يقرأها

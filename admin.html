@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>لوحة التحكم — المهندس احمد ابو العز</title>
 <meta name="robots" content="noindex, nofollow">
-<link rel="stylesheet" href="style.css?v=22">
+<link rel="stylesheet" href="style.css?v=23">
 </head>
 <body class="admin-page">
 <header>
@@ -206,6 +206,49 @@
       <div style="height:12px"></div>
       <button id="publishMandatoryBtn" class="gold" style="width:100%">انشر الامتحان الإجباري على الكل</button>
       <p class="muted small" id="mandatoryStatus"></p>
+      <div id="editExamPanel" class="hidden">
+        <h2 style="margin-top:24px">تعديل الامتحان وهو شغال</h2>
+        <p class="muted small">التعديل يوصل للطلبة فورًا، حتى اللي فاتحين الامتحان دلوقتي. الأسئلة نفسها ما بتتغيرش من هنا.</p>
+        <label for="editExamTitle">عنوان الامتحان</label>
+        <input id="editExamTitle" type="text" maxlength="160">
+        <div class="switch-row">
+          <div><strong>امتحان إجباري</strong><div class="muted small">شغّله أو اقفله على الامتحان ده</div></div>
+          <label class="switch"><input type="checkbox" id="editExamMandatory"><span class="track"></span></label>
+        </div>
+        <label for="editExamDuration">مدة الامتحان بالدقائق</label>
+        <input id="editExamDuration" type="number" min="1" max="600" value="30">
+        <label for="editExamTargetType">الامتحان الإجباري على مين؟</label>
+        <select id="editExamTargetType">
+          <option value="all">كل الطلبة</option>
+          <option value="level">فرقة معينة</option>
+          <option value="students">طلبة محددين بالاسم أو الرقم الجامعي</option>
+        </select>
+        <div id="editExamLevelRow" class="hidden">
+          <label for="editExamTargetLevel">الفرقة المستهدفة</label>
+          <select id="editExamTargetLevel">
+            <option value="1">الفرقة الأولى</option>
+            <option value="2">الفرقة التانية</option>
+            <option value="3">الفرقة التالتة</option>
+            <option value="4">الفرقة الرابعة</option>
+          </select>
+        </div>
+        <div id="editExamStudentsRow" class="hidden">
+          <label for="editExamStudentSearch">ابحث بالاسم أو الرقم الجامعي واختار الطلبة</label>
+          <input id="editExamStudentSearch" type="search" placeholder="ابحث هنا">
+          <select id="editExamTargetStudents" multiple size="6"></select>
+          <p class="muted small">اختار واحد أو أكتر (دوس على الاسم لتحديده).</p>
+        </div>
+        <label for="editExamOpensAt">الامتحان يفتح امتى؟ (تاريخ وساعة، سيبه فاضي = مفتوح دلوقتي)</label>
+        <input id="editExamOpensAt" type="datetime-local">
+        <label for="editExamClosesAt">الامتحان يقفل امتى؟ (تاريخ وساعة، سيبه فاضي = ما يقفلش)</label>
+        <input id="editExamClosesAt" type="datetime-local">
+        <div style="height:12px"></div>
+        <div class="row">
+          <button id="saveEditExamBtn" class="gold">حفظ التعديل</button>
+          <button id="cancelEditExamBtn" class="ghost narrow">إلغاء</button>
+        </div>
+        <p class="muted small" id="editExamStatus"></p>
+      </div>
       <h2 style="margin-top:24px">الامتحانات المحفوظة</h2>
       <div id="adminExamsList"><p class="muted">بنحمّل…</p></div>
     </section>
@@ -216,9 +259,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
-<script src="logic.js?v=22"></script>
+<script src="logic.js?v=23"></script>
 <script src="parser.js?v=7"></script>
 <script src="common.js?v=7"></script>
-<script src="admin.js?v=22"></script>
+<script src="admin.js?v=23"></script>
 </body>
 </html>

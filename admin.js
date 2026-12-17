@@ -8,6 +8,8 @@
   var examsCache = [];
   var resultsCache = [];
   var settings = L.defaultSettings();
+  var editingExamId = "";
+  var editExamSelectedStudentIds = [];
 
   /* جلسة الأدمن محفوظة محليًا: يسجّل مرة واحدة بس، ولا يخرج إلا بزر تسجيل الخروج */
   var adminAuthReady = auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL)
@@ -769,6 +771,116 @@
       toast("معرفناش ننشر الامتحان الإجباري. اتأكد من الملف وإن قواعد Firestore الجديدة منشورة.", true);
     } finally { this.disabled = false; }
   };
+  /* ---------- تعديل امتحان موجود وهو شغال ---------- */
+  function toDateTimeLocal(ms) {
+    ms = Number(ms) || 0;
+    if (!ms) return "";
+    var d = new Date(ms);
+    function pad(n) { return String(n).padStart(2, "0"); }
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+      "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+  function renderEditExamStudentOptions() {
+    var box = $("editExamTargetStudents");
+    if (!box) return;
+    var q = ($("editExamStudentSearch").value || "").trim();
+    box.innerHTML = students.filter(function (st) {
+      return !q || String(st.name || "").indexOf(q) >= 0 ||
+        String(st.universityId || "").indexOf(q) >= 0;
+    }).map(function (st) {
+      return '<option value="' + st.uid + '"' +
+        (editExamSelectedStudentIds.indexOf(st.uid) >= 0 ? " selected" : "") + ">" +
+        esc(st.name || "طالب") + " — " + L.levelLabel(st.level) +
+        " — ID " + esc(st.universityId || "") + "</option>";
+    }).join("");
+  }
+  function syncEditExamTargetRows() {
+    var type = $("editExamTargetType").value;
+    $("editExamLevelRow").classList.toggle("hidden", type !== "level");
+    $("editExamStudentsRow").classList.toggle("hidden", type !== "students");
+  }
+  async function openEditExam(examId) {
+    var ex = examsCache.find(function (e) { return String(e.id) === String(examId); });
+    if (!ex) return toast("الامتحان ده مش موجود، حدّث القائمة", true);
+    if (!students.length) await loadStudents();
+    editingExamId = ex.id;
+    editExamSelectedStudentIds = (Array.isArray(ex.mandatoryTargetStudentIds)
+      ? ex.mandatoryTargetStudentIds : []).map(String);
+    $("editExamTitle").value = ex.title || "";
+    $("editExamMandatory").checked = ex.mandatory === true;
+    $("editExamDuration").value = L.clampDuration(ex.durationMinutes || settings.defaultDurationMinutes);
+    $("editExamTargetType").value = ex.mandatoryTargetType || "all";
+    $("editExamTargetLevel").value = String(ex.mandatoryTargetLevel || 1);
+    $("editExamStudentSearch").value = "";
+    /* وقت الفتح المعروض هو الفتح الفعلي (الأحدث بين الجدولة ووقت الفتح) */
+    $("editExamOpensAt").value = toDateTimeLocal(L.mandatoryOpensAt(ex));
+    $("editExamClosesAt").value = toDateTimeLocal(L.mandatoryClosesAt(ex));
+    $("editExamStatus").textContent = "بتعدّل: " + (ex.title || "") +
+      " · " + (ex.questionCount || 0) + " سؤال";
+    syncEditExamTargetRows();
+    renderEditExamStudentOptions();
+    $("editExamPanel").classList.remove("hidden");
+    $("editExamPanel").scrollIntoView({ behavior: "smooth" });
+  }
+  $("editExamTargetType").onchange = function () {
+    syncEditExamTargetRows();
+    if (this.value === "students") { loadStudents().then(renderEditExamStudentOptions); }
+  };
+  $("editExamStudentSearch").oninput = renderEditExamStudentOptions;
+  $("editExamTargetStudents").onchange = function () {
+    var visible = Array.from(this.options).map(function (o) { return o.value; });
+    var chosen = Array.from(this.selectedOptions).map(function (o) { return o.value; });
+    editExamSelectedStudentIds = editExamSelectedStudentIds
+      .filter(function (id) { return visible.indexOf(id) < 0; }).concat(chosen);
+  };
+  $("cancelEditExamBtn").onclick = function () {
+    editingExamId = "";
+    $("editExamPanel").classList.add("hidden");
+  };
+  $("saveEditExamBtn").onclick = async function () {
+    if (!editingExamId) return toast("اختار امتحان تعدّله الأول", true);
+    var result = L.examEditFields({
+      title: $("editExamTitle").value,
+      mandatory: $("editExamMandatory").checked,
+      durationMinutes: Number($("editExamDuration").value),
+      mandatoryTargetType: $("editExamTargetType").value,
+      mandatoryTargetLevel: Number($("editExamTargetLevel").value),
+      mandatoryTargetStudentIds: editExamSelectedStudentIds,
+      opensAtMs: $("editExamOpensAt").value
+        ? new Date($("editExamOpensAt").value).getTime() || 0 : 0,
+      closesAtMs: $("editExamClosesAt").value
+        ? new Date($("editExamClosesAt").value).getTime() || 0 : 0
+    });
+    if (result.error) return toast(result.error, true);
+    this.disabled = true;
+    $("editExamStatus").textContent = "بنحفظ التعديل…";
+    try {
+      var batch = db.batch();
+      if (result.fields.mandatory) {
+        /* امتحان إجباري نشط واحد: تفعيل ده يلغي إجباري أي امتحان تاني */
+        var oldSnap = await db.collection("examAppExams")
+          .where("mandatory", "==", true).get();
+        oldSnap.docs.forEach(function (d) {
+          if (String(d.id) !== String(editingExamId)) {
+            batch.update(d.ref, { mandatory: false });
+          }
+        });
+      }
+      batch.update(db.collection("examAppExams").doc(editingExamId),
+        Object.assign({}, result.fields, {
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+          updatedBy: admin.email
+        }));
+      await batch.commit();
+      toast("اتحفظ تعديل الامتحان ووصل للطلبة");
+      editingExamId = "";
+      $("editExamPanel").classList.add("hidden");
+      loadExams();
+    } catch (e) {
+      $("editExamStatus").textContent = "";
+      toast("معرفناش نحفظ التعديل. اتأكد إن قواعد Firestore الجديدة منشورة.", true);
+    } finally { this.disabled = false; }
+  };
   function mandatoryTargetLabel(ex) {
     if (ex.mandatoryTargetType === "level") return L.levelLabel(ex.mandatoryTargetLevel) + " بس";
     if (ex.mandatoryTargetType === "students") {
@@ -793,11 +905,15 @@
           '<div class="muted small">' + ex.questionCount + " سؤال · رفعه " + esc(ex.createdByName || "") +
           (ex.createdByLevel ? " · " + L.levelLabel(ex.createdByLevel) : "") +
           " · " + fmtDate(ex.createdAt) + '</div></div>' +
+          '<button class="secondary narrow" data-edit-exam="' + ex.id + '">تعديل</button>' +
           (ex.mandatory ? '<button class="secondary narrow" data-cancel-mandatory="' + ex.id +
             '">إلغاء الإجباري</button>' : "") +
           '<button class="danger narrow" data-delete-exam="' + ex.id + '">حذف الامتحان</button></div>';
       }).join("") : '<p class="muted">لسه مفيش امتحانات محفوظة.</p>';
       bindDeleteExams($("adminExamsList"));
+      $("adminExamsList").querySelectorAll("[data-edit-exam]").forEach(function (btn) {
+        btn.onclick = function () { openEditExam(btn.dataset.editExam); };
+      });
       $("adminExamsList").querySelectorAll("[data-cancel-mandatory]").forEach(function (btn) {
         btn.onclick = async function () {
           if (!confirm("تلغي إجباري الامتحان ده؟ هيبقى امتحان عادي.")) return;

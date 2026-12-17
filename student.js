@@ -7,7 +7,9 @@
   var exams = [];
   var pickedFile = null;
   var currentExam = null, answers = [], qIndex = 0, timerId = null, secondsLeft = 0, durationMinutes = 30;
-  var examDeadlineAtMs = 0, examLocked = false, examSubmitting = false, examSubmitted = false;
+  var examDeadlineAtMs = 0, examStartedAtMs = 0;
+  var examLocked = false, examSubmitting = false, examSubmitted = false;
+  var examsSubscribed = false;
   var inExam = false;
   var unsubs = [];
   var messagesById = {};
@@ -790,14 +792,62 @@
   }
 
   /* ---------- الامتحانات المحفوظة ---------- */
-  async function loadExams() {
-    if (!me) return;
-    try {
-      var snap = await db.collection("examAppExams").orderBy("createdAt", "desc").limit(100).get();
-      exams = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
-      renderExams();
-    } catch (e) {
-      $("examsList").innerHTML = '<p class="muted">معرفناش نحمّل الامتحانات، جرّب تاني.</p>';
+  /* اشتراك لحظي: تعديل الأدمن لامتحان وهو شغال (عنوان/مدة/فتح/قفل/
+     استهداف/إجباري) يوصل للطلبة فورًا من غير تحديث الصفحة */
+  function loadExams() {
+    if (!me || examsSubscribed) { renderExams(); return; }
+    examsSubscribed = true;
+    unsubs.push(db.collection("examAppExams").orderBy("createdAt", "desc").limit(100)
+      .onSnapshot(function (snap) {
+        exams = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+        renderExams();
+        syncCurrentExamFromLive();
+      }, function () {
+        examsSubscribed = false;
+        $("examsList").innerHTML = '<p class="muted">معرفناش نحمّل الامتحانات، جرّب تاني.</p>';
+      }));
+  }
+  function examEditSignature(ex) {
+    if (!ex) return "";
+    return JSON.stringify([ex.title || "", ex.mandatory === true,
+      Number(ex.durationMinutes) || 0, ex.mandatoryTargetType || "all",
+      ex.mandatoryTargetLevel || null,
+      (Array.isArray(ex.mandatoryTargetStudentIds) ? ex.mandatoryTargetStudentIds : []).map(String),
+      L.mandatoryOpensAt(ex), L.mandatoryClosesAt(ex)]);
+  }
+  function syncCurrentExamFromLive() {
+    if (!currentExam) return;
+    var updated = exams.find(function (e) { return String(e.id) === String(currentExam.id); });
+    if (!updated) {
+      if (inExam && !examSubmitted) {
+        stopTimer(); inExam = false;
+        $("examCard").classList.add("hidden");
+        toast("الامتحان اتشال من الإدارة", true);
+        openTab("exams");
+      }
+      currentExam = null;
+      return;
+    }
+    var changed = examEditSignature(updated) !== examEditSignature(currentExam);
+    currentExam = updated;
+    if (!changed) return;
+    if (inExam && !examSubmitted) {
+      /* المدة/القفل الجديد يتحسب من لحظة بدء الطالب، فالمؤقت يتعدّل فورًا
+         ولو الوقت الجديد خلص أصلًا الاختبار يقفل ويتسلّم لوحده */
+      var fixed = L.mandatoryDuration(currentExam);
+      if (fixed) durationMinutes = fixed;
+      examDeadlineAtMs = L.examDeadlineMs(examStartedAtMs || Date.now(),
+        durationMinutes, L.mandatoryClosesAt(currentExam));
+      answers = L.normalizeAnswers(currentExam.questions, answers);
+      if (qIndex >= currentExam.questions.length) {
+        qIndex = Math.max(0, currentExam.questions.length - 1);
+      }
+      renderQuestion();
+      renderTimer();
+      toast("الإدارة عدّلت الامتحان، التعديل اتطبق عليك دلوقتي");
+      tickTimer();
+    } else if (!$("startCard").classList.contains("hidden")) {
+      askDuration(currentExam.id, true);
     }
   }
   function renderExams() {
@@ -867,7 +917,7 @@
   }
   $("closeViewBtn").onclick = function () { $("viewCard").classList.add("hidden"); };
 
-  function askDuration(examId) {
+  function askDuration(examId, keepPlace) {
     var pending = L.pendingMandatoryExam(exams, submittedExamIds, me);
     if (pending && String(pending.id) !== String(examId)) {
       toast("لازم تخلّص الامتحان الإجباري الأول: " + pending.title, true);
@@ -896,7 +946,7 @@
       b.classList.toggle("hidden", !!fixed);
     });
     $("startCard").classList.remove("hidden");
-    $("startCard").scrollIntoView({ behavior: "smooth" });
+    if (!keepPlace) $("startCard").scrollIntoView({ behavior: "smooth" });
   }
   document.querySelectorAll("[data-minutes]").forEach(function (btn) {
     btn.onclick = function () { $("durationMinutes").value = btn.dataset.minutes; };
@@ -918,7 +968,8 @@
     qIndex = 0;
     inExam = true;
     examLocked = false; examSubmitting = false; examSubmitted = false;
-    examDeadlineAtMs = L.examDeadlineMs(Date.now(), durationMinutes,
+    examStartedAtMs = Date.now();
+    examDeadlineAtMs = L.examDeadlineMs(examStartedAtMs, durationMinutes,
       L.mandatoryClosesAt(currentExam));
     $("examCard").classList.remove("locked");
     $("submitBtn").disabled = false;
@@ -1003,7 +1054,7 @@
       return '<button type="button" class="choice' + (picked ? " selected" : "") +
         '" data-choice="' + i + '" aria-pressed="' + picked + '"' +
         (examLocked ? " disabled" : "") + '>' +
-        (picked ? "✓ إجابتك · " : "") + LETTERS[i] + ") " + esc(c) + "</button>";
+        (picked ? "تم اختيارها · " : "") + LETTERS[i] + ") " + esc(c) + "</button>";
     }).join("");
     $("choicesBox").querySelectorAll("[data-choice]").forEach(function (btn) {
       btn.onclick = function () {
