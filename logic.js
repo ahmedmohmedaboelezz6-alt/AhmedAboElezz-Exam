@@ -160,6 +160,83 @@
     return chunks;
   }
 
+  /* ---------- قراءة PDF: worker أولًا، ورجوع تلقائي للقراءة في الصفحة ----------
+     كل محاولة لها مهلة خمول: أي تقدّم (heartbeat) يمدّها، ولو علّقت أو فشلت
+     نلغيها ونجرّب اللي بعدها. أخطاء الملف نفسه (كلمة سر/صور بلا نص) لا تُعاد. */
+  function pdfErrorCode(error) {
+    return String((error && (error.code || error.name || error.message)) || "").toLowerCase();
+  }
+  function isDefinitivePdfError(error) {
+    var text = pdfErrorCode(error) + " " + String((error && error.message) || "").toLowerCase();
+    return text.indexOf("password") >= 0 || text.indexOf("encrypted") >= 0 ||
+      text.indexOf("pdf-scanned-no-text") >= 0;
+  }
+  function runPdfAttempts(attempts, options) {
+    var opts = options || {};
+    var failures = [];
+    function tryAttempt(index) {
+      if (index >= attempts.length) {
+        var finalError = new Error("pdf-read-failed: " + failures.map(function (f) {
+          return f.name + "=" + f.message;
+        }).join("; "));
+        finalError.code = "pdf-read-failed";
+        finalError.failures = failures;
+        throw finalError;
+      }
+      var attempt = attempts[index];
+      var timeoutMs = attempt.timeoutMs || opts.timeoutMs || 30000;
+      return new Promise(function (resolve, reject) {
+        var settled = false, cancel = null, timer = null;
+        function arm() {
+          clearTimeout(timer);
+          timer = setTimeout(function () {
+            if (settled) return;
+            settled = true;
+            if (cancel) { try { cancel(); } catch (e) {} }
+            var err = new Error("pdf-timeout");
+            err.code = "pdf-timeout";
+            reject(err);
+          }, timeoutMs);
+        }
+        var controls = {
+          heartbeat: function () { if (!settled) arm(); },
+          onCancel: function (fn) { cancel = fn; }
+        };
+        arm();
+        Promise.resolve()
+          .then(function () { return attempt.run(controls); })
+          .then(function (result) {
+            if (settled) return;
+            settled = true; clearTimeout(timer); resolve(result);
+          }, function (error) {
+            if (settled) return;
+            settled = true; clearTimeout(timer); reject(error);
+          });
+      }).catch(function (error) {
+        failures.push({
+          name: attempt.name,
+          message: String((error && (error.code || error.message)) || error || "unknown")
+        });
+        if (isDefinitivePdfError(error) || index === attempts.length - 1) {
+          if (failures.length > 1 || attempt.name === "page") {
+            var wrapped = new Error("pdf-read-failed: " + failures.map(function (f) {
+              return f.name + "=" + f.message;
+            }).join("; "));
+            wrapped.code = isDefinitivePdfError(error)
+              ? String((error && (error.code || error.message)) || "pdf-read-failed")
+              : "pdf-read-failed";
+            wrapped.failures = failures;
+            throw wrapped;
+          }
+          throw error;
+        }
+        if (opts.onFallback) opts.onFallback(attempt.name, error);
+        return tryAttempt(index + 1);
+      });
+    }
+    return tryAttempt(0);
+  }
+
   function uploadErrorMessage(stage, error) {
     var code = String((error && (error.code || error.name)) || "").toLowerCase();
     var message = String((error && error.message) || "").toLowerCase();
@@ -171,8 +248,22 @@
     }
     if (stage === "extract") {
       if (message.indexOf("unsupported-format") >= 0) return "صيغة الملف مش مدعومة، ارفع PDF أو Word أو Excel أو نص";
-      if (message.indexOf("password") >= 0 || message.indexOf("encrypted") >= 0) {
+      if (message.indexOf("password") >= 0 || message.indexOf("encrypted") >= 0 ||
+          code.indexOf("password") >= 0) {
         return "الملف محمي بكلمة سر، شيل الحماية وارفعه تاني";
+      }
+      if (message.indexOf("pdf-scanned-no-text") >= 0 || code.indexOf("pdf-scanned") >= 0) {
+        return "الملف ده صور ممسوحة من غير نص، ارفع نسخة فيها نص أو الصق الأسئلة كنص";
+      }
+      if (message.indexOf("invalidpdf") >= 0 || message.indexOf("invalid pdf") >= 0 ||
+          message.indexOf("missingpdf") >= 0 || message.indexOf("formaterror") >= 0) {
+        return "الملف مش PDF سليم أو تالف، ارفع نسخة تانية منه";
+      }
+      if (message.indexOf("pdf-read-failed") >= 0) {
+        return "معرفناش نقرأ PDF على الجهاز ده لا بالطريقة السريعة ولا البديلة، حدّث الصفحة وجرّب تاني أو الصق الأسئلة كنص";
+      }
+      if (message.indexOf("pdf-timeout") >= 0) {
+        return "قراءة الملف علّقت على الجهاز ده وجرّبنا الطريقة البديلة، اقفل الصفحة وافتحها وارفع الملف تاني أو الصق الأسئلة كنص";
       }
       return "معرفناش نقرأ الملف على الجهاز ده، جرّب تاني أو الصق الأسئلة كنص";
     }
@@ -214,6 +305,8 @@
     sanitizeReadyQuestions: sanitizeReadyQuestions,
     estimateExamBytes: estimateExamBytes,
     chunkReadyQuestions: chunkReadyQuestions,
+    runPdfAttempts: runPdfAttempts,
+    isDefinitivePdfError: isDefinitivePdfError,
     uploadErrorMessage: uploadErrorMessage
   };
   root.ExamLogic = api;

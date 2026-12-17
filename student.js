@@ -462,8 +462,8 @@
     button.textContent = "بنجهّز اختبارك…";
     try {
       var extracted = pickedFile
-        ? await extractQuestionsFromFile(pickedFile, function (page, total) {
-            button.textContent = "بنقرأ الملف… صفحة " + page + " من " + total;
+        ? await extractQuestionsFromFile(pickedFile, function (page, total, message) {
+            button.textContent = message || ("بنقرأ الملف… صفحة " + page + " من " + total);
           })
         : ExamParser.parseTextToQuestions($("pasteText").value);
       var extractedSkippedEssay = (extracted && extracted.skippedEssay) || 0;

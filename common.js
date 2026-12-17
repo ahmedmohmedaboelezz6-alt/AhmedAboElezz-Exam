@@ -26,12 +26,29 @@
     } catch (e) { return ""; }
   };
 
+  var scriptLoads = {};
   function loadScript(src) {
-    return new Promise(function (resolve, reject) {
+    if (scriptLoads[src]) return scriptLoads[src];
+    scriptLoads[src] = new Promise(function (resolve, reject) {
       var s = document.createElement("script");
-      s.src = src; s.onload = resolve; s.onerror = reject;
+      var timer = setTimeout(function () {
+        delete scriptLoads[src];
+        var err = new Error("script-load-timeout: " + src);
+        err.code = "script-load-timeout";
+        reject(err);
+      }, 30000);
+      s.src = src;
+      s.onload = function () { clearTimeout(timer); resolve(); };
+      s.onerror = function () {
+        clearTimeout(timer);
+        delete scriptLoads[src];
+        var err = new Error("script-load-failed: " + src);
+        err.code = "script-load-failed";
+        reject(err);
+      };
       document.head.appendChild(s);
     });
+    return scriptLoads[src];
   }
   window.loadScript = loadScript;
 
@@ -127,22 +144,50 @@
     return window.ExamParser.rowsToQuestions(rows);
   }
 
-  /* ---------- PDF بقارئ مضمّن مع التطبيق ---------- */
-  async function ensurePdfLib() {
-    if (!window.pdfjsLib) await loadScript("vendor/pdf.min.js");
+  /* ---------- PDF بقارئ مضمّن مع التطبيق، بلا أي تحميل خارجي ----------
+     المحاولة الأولى worker حقيقي (أخف على الواجهة)، ولو فشل أو علّق على
+     جهاز مثل Samsung Browser نرجع تلقائيًا لقراءة في الصفحة نفسها بتحميل
+     ملف الـworker كسكريبت محلي — وهي الطريقة التي نجحت أصلًا على التليفون. */
+  var PDF_LIB_SRC = "vendor/pdf.min.js?v=6";
+  var PDF_WORKER_SRC = "vendor/pdf.worker.min.js?v=6";
+  function pdfWorkerUrl() {
+    try { return new URL(PDF_WORKER_SRC, document.baseURI).href; }
+    catch (e) { return PDF_WORKER_SRC; }
+  }
+  async function ensurePdfLib(mode) {
+    if (!window.pdfjsLib) await loadScript(PDF_LIB_SRC);
     if (!window.pdfjsLib) throw new Error("pdf-lib-missing");
-    /* الـworker يشتغل في خيطه، مش يتحمّل كسكريبت في الصفحة؛ أخف على التليفون */
+    if (mode === "page" && !(window.pdfjsWorker && window.pdfjsWorker.WorkerMessageHandler)) {
+      await loadScript(PDF_WORKER_SRC);
+      if (!(window.pdfjsWorker && window.pdfjsWorker.WorkerMessageHandler)) {
+        throw new Error("pdf-page-reader-missing");
+      }
+    }
     if (window.pdfjsLib.GlobalWorkerOptions) {
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl();
     }
   }
-  async function extractPdf(buffer, onProgress) {
-    await ensurePdfLib();
-    var pdf = await window.pdfjsLib.getDocument({
-      data: new Uint8Array(buffer), isEvalSupported: false,
+  async function extractPdfOnce(buffer, onProgress, mode, controls) {
+    controls = controls || {};
+    var heartbeat = controls.heartbeat || function () {};
+    await ensurePdfLib(mode);
+    heartbeat();
+    /* نسخة جديدة لكل محاولة: الـworker قد ينقل/يفصل الـbuffer الأصلي */
+    var data = new Uint8Array(buffer.slice(0));
+    var loadingTask = window.pdfjsLib.getDocument({
+      data: data, isEvalSupported: false,
       disableFontFace: true, useSystemFonts: true
-    }).promise;
+    });
+    if (controls.onCancel) {
+      controls.onCancel(function () {
+        try { loadingTask.destroy(); } catch (e) {}
+      });
+    }
+    loadingTask.onProgress = function () { heartbeat(); };
+    var pdf = null;
     try {
+      pdf = await loadingTask.promise;
+      heartbeat();
       var pagesText = [];
       for (var p = 1; p <= pdf.numPages; p++) {
         var page = await pdf.getPage(p);
@@ -166,36 +211,39 @@
         } finally {
           if (page.cleanup) page.cleanup();
         }
+        heartbeat();
         if (onProgress) onProgress(p, pdf.numPages);
         /* نفَس للواجهة بين الصفحات عشان ملف كبير ما يجمّدش التليفون */
         if (p % 5 === 0) await new Promise(function (resolve) { setTimeout(resolve, 0); });
       }
       var text = pagesText.join("\n");
       var questions = window.ExamParser.parseTextToQuestions(text);
-      if (questions.length) return questions;
-      if (text.replace(/\s/g, "").length < 40) return await extractPdfOcr(pdf, onProgress);
+      if (!questions.length && text.replace(/\s/g, "").length < 40) {
+        var scanned = new Error("pdf-scanned-no-text");
+        scanned.code = "pdf-scanned-no-text";
+        throw scanned;
+      }
       return questions;
     } finally {
-      if (pdf.destroy) { try { await pdf.destroy(); } catch (e) {} }
+      try { await loadingTask.destroy(); } catch (e) {}
     }
   }
-  async function extractPdfOcr(pdf, onProgress) {
-    await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js");
-    var worker = await window.Tesseract.createWorker("ara+eng");
-    try {
-      var texts = [];
-      for (var p = 1; p <= pdf.numPages; p++) {
-        var page = await pdf.getPage(p);
-        var viewport = page.getViewport({ scale: 2 });
-        var canvas = document.createElement("canvas");
-        canvas.width = viewport.width; canvas.height = viewport.height;
-        await page.render({ canvasContext: canvas.getContext("2d"), viewport: viewport }).promise;
-        var res = await worker.recognize(canvas);
-        texts.push((res && res.data && res.data.text) || "");
-        if (onProgress) onProgress(p, pdf.numPages);
+  async function extractPdf(buffer, onProgress) {
+    var pageReaderLoaded = !!(window.pdfjsWorker && window.pdfjsWorker.WorkerMessageHandler);
+    var attempts = pageReaderLoaded
+      ? [{ name: "page", timeoutMs: 60000,
+           run: function (controls) { return extractPdfOnce(buffer, onProgress, "page", controls); } }]
+      : [
+          { name: "worker", timeoutMs: 30000,
+            run: function (controls) { return extractPdfOnce(buffer, onProgress, "worker", controls); } },
+          { name: "page", timeoutMs: 60000,
+            run: function (controls) { return extractPdfOnce(buffer, onProgress, "page", controls); } }
+        ];
+    return window.ExamLogic.runPdfAttempts(attempts, {
+      onFallback: function () {
+        if (onProgress) onProgress(0, 0, "بنقرأ الملف بطريقة تانية على الجهاز…");
       }
-      return window.ExamParser.parseTextToQuestions(texts.join("\n"));
-    } finally { try { await worker.terminate(); } catch (e) {} }
+    });
   }
 
   window.extractQuestionsFromFile = async function (file, onProgress) {
