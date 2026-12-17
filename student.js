@@ -14,7 +14,7 @@
   var messagesReady = { all: false, student: false };
   var messageQueue = [], activeMessage = null;
   var audioLinks = [], playingEmbedId = "", audioFallbackTimer = null;
-  var introAudioItem = Object.assign({}, L.DEFAULT_AUDIO_LINKS[0], { id: "default-quran-intro" });
+  var introAudioItem = { id: "default-quran-intro", title: "قرآن" };
   var introGestureStarted = false, introManuallyStopped = false;
   var sessionAnswerKeys = {}; // مفاتيح امتحانات رفعها الطالب في الجلسة دي، للمراجعة بعد التسليم بس
   var LETTERS = window.ExamParser.LETTERS;
@@ -452,54 +452,68 @@
     startEmbedAudio(id, false);
     toast("بيشتغل الصوت بس، من غير فيديو");
   }
-  /* مقدمة القرآن: الفيديو ظاهر في أول الصفحة دايمًا، وبيحاول يشتغل لوحده
-     عند الفتح (iframe جاهز في HTML بـ autoplay)، ولو المتصفح منع الصوت
-     التلقائي يشتغل مع أول لمسة في أي مكان في الصفحة */
-  var introPlaying = true;
-  function introEmbedUrl(autoplay) {
-    var info = L.classifyAudioLink(introAudioItem.url);
-    var url = info ? info.embedUrl : "";
-    return autoplay ? url : url.replace("autoplay=true", "autoplay=false");
+  /* مقدمة القرآن: فيديو intro.mp4 ظاهر في أول الصفحة دايمًا، وبيحاول
+     يشتغل بصوت لوحده عند الفتح، ولو المتصفح منع الصوت التلقائي يشتغل
+     مكتومًا ثم بصوت مع أول لمسة في أي مكان في الصفحة */
+  var introVideo = $("introVideo");
+  var introPlaying = false;
+  function syncIntroButtons() {
+    $("introAudioBtn").textContent = introPlaying ? "⏸ إيقاف" : "▶ تشغيل";
+    $("introMuteBtn").textContent = introVideo.muted ? "🔊 تشغيل الصوت" : "🔇 كتم";
   }
-  function startIntroVideo() {
+  function showIntroFallback(show) {
+    var fb = document.querySelector('[data-audio-fallback="default-quran-intro"]');
+    if (fb) fb.classList.toggle("hidden", !show);
+  }
+  function startIntroVideo(withSound) {
     stopAllAudio(introAudioItem.id);
-    introPlaying = true; introManuallyStopped = false;
-    $("introVideoFrame").src = introEmbedUrl(true);
-    $("introAudioBtn").textContent = "⏸ إيقاف";
-    clearTimeout(audioFallbackTimer);
-    audioFallbackTimer = setTimeout(function () {
-      if (!introPlaying) return;
-      var fb = document.querySelector('[data-audio-fallback="default-quran-intro"]');
-      if (fb) fb.classList.remove("hidden");
-    }, 7000);
+    introManuallyStopped = false;
+    if (withSound) introVideo.muted = false;
+    var pr = introVideo.play();
+    if (pr && pr.catch) pr.catch(function () {
+      /* المتصفح منع الصوت التلقائي: شغّله مكتومًا لحد أول لمسة */
+      introVideo.muted = true;
+      var pr2 = introVideo.play();
+      if (pr2 && pr2.catch) pr2.catch(function () {});
+      showIntroFallback(true);
+      syncIntroButtons();
+    });
+    syncIntroButtons();
   }
   function stopIntroVideo() {
+    introVideo.pause();
     introPlaying = false;
-    /* إعادة التحميل واقفًا: الفيديو يفضل ظاهر ومش بيختفي */
-    $("introVideoFrame").src = introEmbedUrl(false);
-    $("introAudioBtn").textContent = "▶ تشغيل";
-    var fb = document.querySelector('[data-audio-fallback="default-quran-intro"]');
-    if (fb) fb.classList.add("hidden");
+    showIntroFallback(false);
+    syncIntroButtons();
   }
+  introVideo.addEventListener("play", function () {
+    introPlaying = true;
+    if (!introVideo.muted) showIntroFallback(false);
+    syncIntroButtons();
+  });
+  introVideo.addEventListener("pause", function () {
+    introPlaying = false;
+    syncIntroButtons();
+  });
+  introVideo.addEventListener("volumechange", syncIntroButtons);
   $("introAudioBtn").onclick = function () {
     if (introPlaying) { introManuallyStopped = true; stopIntroVideo(); }
-    else { introGestureStarted = true; startIntroVideo(); }
+    else { introGestureStarted = true; startIntroVideo(true); }
+  };
+  $("introMuteBtn").onclick = function () {
+    introVideo.muted = !introVideo.muted;
+    if (!introVideo.muted && !introPlaying && !introManuallyStopped) startIntroVideo(true);
+    syncIntroButtons();
   };
   renderAudioLinks();
-  /* محاولة التشغيل التلقائي شغالة أصلًا من iframe الـ HTML؛ هنا بنجهّز زر
-     الإيقاف وتنبيه فتح الرابط لو فيسبوك منع التضمين */
-  clearTimeout(audioFallbackTimer);
-  audioFallbackTimer = setTimeout(function () {
-    if (!introPlaying) return;
-    var fb = document.querySelector('[data-audio-fallback="default-quran-intro"]');
-    if (fb) fb.classList.remove("hidden");
-  }, 7000);
+  startIntroVideo(true);
   ["pointerdown", "touchstart", "keydown"].forEach(function (ev) {
     document.addEventListener(ev, function (e) {
       if (introGestureStarted || introManuallyStopped) return;
-      if (e.target && e.target.closest && e.target.closest("#introAudioBtn")) return;
+      if (e.target && e.target.closest &&
+          e.target.closest("#introAudioBtn,#introMuteBtn,#introVideo")) return;
       introGestureStarted = true;
-      startIntroVideo();
+      startIntroVideo(true);
       toast("اشتغل فيديو القرآن");
     }, { passive: true });
   });

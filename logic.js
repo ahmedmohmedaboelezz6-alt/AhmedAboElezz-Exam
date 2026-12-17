@@ -361,10 +361,8 @@
   }
 
   /* ---------- روابط صوتية: صوت بس، من غير أي فيديو ظاهر عند الطالب ---------- */
-  var DEFAULT_AUDIO_LINKS = [{
-    id: "default-quran", title: "قرآن", kind: "facebook", isDefault: true,
-    url: "https://www.facebook.com/reel/2059263018092235/"
-  }];
+  /* مقدمة القرآن بقت فيديو intro.mp4 داخل التطبيق، مش رابط افتراضي */
+  var DEFAULT_AUDIO_LINKS = [];
   function classifyAudioLink(rawUrl) {
     var url;
     try { url = new URL(String(rawUrl || "").trim()); } catch (e) { return null; }
