@@ -151,7 +151,9 @@
       if (!pair[1]) $("tab-" + pair[0]).classList.add("hidden");
       if (!pair[1] && btn && btn.classList.contains("active") && me && !inExam) openTab("exams");
     });
-    $("introAudioCard").classList.toggle("hidden", !settings.showAudio);
+    /* بطاقة intro القرآن ظاهرة دايمًا في أول الصفحة، قبل الدخول وبعده،
+       وإعداد إخفاء الصوتيات بيخفي خانة الصوتيات بس مش المقدمة */
+    $("introAudioCard").classList.remove("hidden");
     if (!settings.showAudio) stopAllAudio("");
     if (!settings.showMessages) hideMessageModal();
     /* اسم ورسالة الترحيب */
@@ -383,6 +385,8 @@
         el.classList.add("hidden");
       });
     }
+    /* فيديو المقدمة يفضل ظاهر: إيقافه يعني إعادة تحميله واقف، مش إخفاؤه */
+    if (exceptId !== introAudioItem.id && introPlaying) stopIntroVideo();
   }
   function renderAudioLinks() {
     var box = $("audioList");
@@ -448,17 +452,55 @@
     startEmbedAudio(id, false);
     toast("بيشتغل الصوت بس، من غير فيديو");
   }
-  /* مقدمة القرآن: محاولة تشغيل تلقائي عند فتح الصفحة، ولو المتصفح منع
-     الصوت التلقائي تشتغل مع أول لمسة في أي مكان في الصفحة */
-  $("introAudioBtn").onclick = function () { toggleEmbedAudio(introAudioItem.id, this); };
+  /* مقدمة القرآن: الفيديو ظاهر في أول الصفحة دايمًا، وبيحاول يشتغل لوحده
+     عند الفتح (iframe جاهز في HTML بـ autoplay)، ولو المتصفح منع الصوت
+     التلقائي يشتغل مع أول لمسة في أي مكان في الصفحة */
+  var introPlaying = true;
+  function introEmbedUrl(autoplay) {
+    var info = L.classifyAudioLink(introAudioItem.url);
+    var url = info ? info.embedUrl : "";
+    return autoplay ? url : url.replace("autoplay=true", "autoplay=false");
+  }
+  function startIntroVideo() {
+    stopAllAudio(introAudioItem.id);
+    introPlaying = true; introManuallyStopped = false;
+    $("introVideoFrame").src = introEmbedUrl(true);
+    $("introAudioBtn").textContent = "⏸ إيقاف";
+    clearTimeout(audioFallbackTimer);
+    audioFallbackTimer = setTimeout(function () {
+      if (!introPlaying) return;
+      var fb = document.querySelector('[data-audio-fallback="default-quran-intro"]');
+      if (fb) fb.classList.remove("hidden");
+    }, 7000);
+  }
+  function stopIntroVideo() {
+    introPlaying = false;
+    /* إعادة التحميل واقفًا: الفيديو يفضل ظاهر ومش بيختفي */
+    $("introVideoFrame").src = introEmbedUrl(false);
+    $("introAudioBtn").textContent = "▶ تشغيل";
+    var fb = document.querySelector('[data-audio-fallback="default-quran-intro"]');
+    if (fb) fb.classList.add("hidden");
+  }
+  $("introAudioBtn").onclick = function () {
+    if (introPlaying) { introManuallyStopped = true; stopIntroVideo(); }
+    else { introGestureStarted = true; startIntroVideo(); }
+  };
   renderAudioLinks();
-  if (settings.showAudio) startEmbedAudio(introAudioItem.id, false);
+  /* محاولة التشغيل التلقائي شغالة أصلًا من iframe الـ HTML؛ هنا بنجهّز زر
+     الإيقاف وتنبيه فتح الرابط لو فيسبوك منع التضمين */
+  clearTimeout(audioFallbackTimer);
+  audioFallbackTimer = setTimeout(function () {
+    if (!introPlaying) return;
+    var fb = document.querySelector('[data-audio-fallback="default-quran-intro"]');
+    if (fb) fb.classList.remove("hidden");
+  }, 7000);
   ["pointerdown", "touchstart", "keydown"].forEach(function (ev) {
-    document.addEventListener(ev, function () {
-      if (introGestureStarted || introManuallyStopped || !settings.showAudio) return;
+    document.addEventListener(ev, function (e) {
+      if (introGestureStarted || introManuallyStopped) return;
+      if (e.target && e.target.closest && e.target.closest("#introAudioBtn")) return;
       introGestureStarted = true;
-      startEmbedAudio(introAudioItem.id, false);
-      toast("اشتغل صوت القرآن");
+      startIntroVideo();
+      toast("اشتغل فيديو القرآن");
     }, { passive: true });
   });
 

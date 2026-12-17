@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>المهندس احمد ابو العز — الامتحانات</title>
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body class="student-page">
 <header>
@@ -15,17 +15,23 @@
 <main>
   <div id="broadcastBanner" class="banner hidden" role="status"></div>
 
-  <!-- مقدمة الصفحة: قرآن، صوت بس من غير فيديو، والتشغيل بضغطة الطالب -->
+  <!-- مقدمة الصفحة: فيديو قرآن ظاهر دايمًا في أول الصفحة، قبل الدخول وبعده -->
   <section id="introAudioCard" class="card intro-audio">
-    <div class="audio-icon" aria-hidden="true">🎧</div>
     <div class="audio-body">
-      <h2>قرآن</h2>
-      <p class="muted small">مقدمة الصفحة · بيشتغل لوحده، ولو المتصفح منعه هيشتغل مع أول لمسة. صوت بس، من غير فيديو.</p>
-      <button type="button" id="introAudioBtn" data-audio-toggle="default-quran-intro">▶ تشغيل الصوت</button>
-      <div class="audio-embed-host" data-embed-host="default-quran-intro" aria-hidden="true"></div>
+      <h2>🎧 قرآن</h2>
+      <p class="muted small">مقدمة الصفحة · الفيديو بيحاول يفتح ويشتغل لوحده، ولو المتصفح منعه هيشتغل مع أول لمسة.</p>
+      <div class="intro-video-host">
+        <iframe id="introVideoFrame" title="فيديو قرآن"
+          src="https://www.facebook.com/plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2Freel%2F2059263018092235%2F&amp;show_text=false&amp;autoplay=true&amp;mute=false&amp;playsinline=true&amp;width=560"
+          allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen
+          referrerpolicy="strict-origin-when-cross-origin"></iframe>
+      </div>
+      <div class="intro-controls">
+        <button type="button" id="introAudioBtn">⏸ إيقاف</button>
+        <a class="intro-open-link" href="https://www.facebook.com/reel/2059263018092235/" target="_blank" rel="noopener">افتح الرابط</a>
+      </div>
       <p class="audio-fallback hidden" data-audio-fallback="default-quran-intro">
-        لو الصوت ما اشتغلش، فيسبوك مانع التشغيل من هنا.
-        <a href="https://www.facebook.com/reel/2059263018092235/" target="_blank" rel="noopener">افتح الرابط واسمعه</a>
+        لو الفيديو ما اشتغلش، فيسبوك مانع التشغيل من هنا — دوس «افتح الرابط» فوق.
       </p>
     </div>
   </section>
@@ -180,9 +186,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
-<script src="logic.js?v=11"></script>
+<script src="logic.js?v=12"></script>
 <script src="parser.js?v=7"></script>
 <script src="common.js?v=7"></script>
-<script src="student.js?v=11"></script>
+<script src="student.js?v=12"></script>
 </body>
 </html>
