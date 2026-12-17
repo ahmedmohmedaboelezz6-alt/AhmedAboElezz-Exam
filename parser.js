@@ -25,7 +25,11 @@
   var CHOICE_RE = /^\s*[\(\[]?\s*([أإابجدهوزحa-hA-H])\s*[\)\]\.\-:：]\s*(.+)$/;
   var QUESTION_RE = /^\s*(?:سؤال|question|q)?\s*[\(\[]?\s*(\d{1,4})\s*[\)\]\.\-:：]\s*(.+)$/i;
   var ANSWER_RE = /^\s*(?:الإجابة\s*الصحيحة|الاجابة\s*الصحيحة|الإجابة|الاجابة|الجواب|correct\s*answer|answer|ans)\s*[:：\-]?\s*(.+)$/i;
-  var KEY_HEADER_RE = /(مفتاح\s*الإجابات|مفتاح\s*الاجابات|answer\s*key|الإجابات\s*الصحيحة\s*[:：]?$)/i;
+  var KEY_HEADER_RE = /(مفتاح\s*الإجابات|مفتاح\s*الاجابات|(?:final\s+)?answer\s*key|الإجابات\s*الصحيحة\s*[:：]?$|^Q#\s+Choice\b.*Final\s+Answer)/i;
+  var FOOTER_RE = /(?:\bPage\s+\d+\s+of\s+\d+\s*$|صفحة\s+\d+\s+(?:من|\/)\s+\d+\s*$)/i;
+  var SECTION_RE = /^(?:Part|Section|Chapter|الجزء|القسم|الباب)\s+[\dIVXivxأ-ي]+\s*[:：\-]/i;
+  /* «Question Bank» عنوان لا سؤال: كلمة سؤال/Question تحتاج رقمًا أو علامة */
+  var QUESTION_WORD_RE = /^(?:سؤال|question)(?:\s*(\d{1,4})\b\s*[:：\-\)\.]?|\s*[:：\-\)\.])/i;
 
   function splitInlineChoices(line) {
     // "أ) القاهرة ب) الجيزة ج) الأقصر" في سطر واحد
@@ -69,13 +73,35 @@
   }
 
   function parseAnswerKey(text, questions) {
-    var re = /(\d{1,4})\s*[\-:：\.\)]\s*[\(\[]?\s*([أإابجدهوزحa-hA-H])(?![\u0600-\u06FFa-zA-Z])/g, m, found = 0;
+    /* المفتاح قد يكون «١- ج» أو جدولًا بعمودين مثل:
+       Q# Choice Final Answer   Q# Choice Final Answer
+       1  a      ODE...         40 Essay  ...
+       3  d      y''...         42 a      ...
+       الرقم هنا هو رقم السؤال الأصلي في الملف، فقد تتخلله أسئلة مقالية
+       محذوفة من قائمة الاختياري؛ لذلك نربط برقم المصدر لا بموضع القائمة. */
+    var byNumber = {}, anySourceNumber = false;
+    questions.forEach(function (q, i) {
+      var n = q.sourceNumber || (i + 1);
+      if (q.sourceNumber) anySourceNumber = true;
+      (byNumber[n] = byNumber[n] || []).push(q);
+    });
+    var used = {}, found = 0, m;
+    var re = /(?:^|\s)(\d{1,4})(?:\s*[\-:：\.\)]\s*[\(\[]?\s*|\s+)([أإابجدهوزحa-hA-H]|essay|sheet)(?=$|[\s\)\]\.,;:：\-])/gi;
     while ((m = re.exec(text)) !== null) {
-      var n = parseInt(m[1], 10) - 1;
-      var idx = LETTER_TO_INDEX[String(m[2]).toLowerCase()];
-      if (questions[n] && idx != null && idx < questions[n].choices.length) {
-        questions[n].correctIndex = idx; found++;
-      }
+      var n = parseInt(m[1], 10);
+      var token = String(m[2]).toLowerCase();
+      var candidates = byNumber[n];
+      if (!candidates && !anySourceNumber) candidates = questions[n - 1] ? [questions[n - 1]] : null;
+      if (!candidates) continue; // سؤال مقالي/ورقة: لا يوجد في قائمة الاختياري
+      var pos = used[n] || 0;
+      if (pos >= candidates.length) continue; // أول إجابة صالحة للرقم تكسب
+      if (token === "essay" || token === "sheet") { used[n] = pos + 1; continue; }
+      var idx = LETTER_TO_INDEX[token];
+      var q = candidates[pos];
+      if (idx == null || idx >= q.choices.length) continue;
+      q.correctIndex = idx;
+      used[n] = pos + 1;
+      found++;
     }
     return found;
   }
@@ -89,22 +115,28 @@
       if (!current) return;
       current.text = stripMarks(current.text);
       var choices = [], correctIndex = -1;
-      current.choices.forEach(function (choice, index) {
-        var cleanChoice = stripMarks(choice);
-        if (!cleanChoice) return;
+      for (var index = 0; index < current.choices.length; index++) {
+        /* حافظ على موضع الحرف: لو ضاع اختيار b وبقي c/d، لا نزيح c إلى موضع b
+           وإلا ربط مفتاح الإجابات الحرف باختيار غلط. */
+        var cleanChoice = stripMarks(current.choices[index]) || "—";
         if (current.correctIndex === index) correctIndex = choices.length;
         choices.push(cleanChoice);
-      });
+      }
       current.choices = choices;
       current.correctIndex = correctIndex;
       var wasExplicit = current.explicit; delete current.explicit;
-      if (current.text && current.choices.length >= 2) questions.push(current);
-      else if (current.text && wasExplicit) skippedEssay++; // سؤال مقالي بلا اختيارات: يتخطى
+      if (current.text && current.choices.length >= 2) {
+        if (!current.sourceNumber) {
+          current.sourceNumber = questions.length + skippedEssay + 1;
+        }
+        questions.push(current);
+      } else if (current.text && wasExplicit) skippedEssay++; // سؤال مقالي بلا اختيارات: يتخطى
       current = null;
     }
-    function newQuestion(qtext) {
+    function newQuestion(qtext, sourceNumber) {
       pushCurrent();
-      current = { text: clean(qtext), choices: [], correctIndex: -1, explicit: true };
+      current = { text: clean(qtext), choices: [], correctIndex: -1, explicit: true,
+                  sourceNumber: sourceNumber || 0 };
       var inline = splitInlineChoices(qtext);
       if (inline && inline.length >= 2) {
         // السؤال نفسه قبل أول اختيار
@@ -119,12 +151,46 @@
       }
     }
 
-    lines.forEach(function (line) {
-      if (KEY_HEADER_RE.test(line) && line.length < 60) { inKey = true; return; }
-      if (inKey) { keyLines.push(line); return; }
+    function isQuestionLike(line) {
+      return /[؟?]\s*$/.test(line) ||
+        /^(?:what|which|when|where|why|how|find|solve|calculate|determine|explain|discuss|choose|select|ما|ماذا|كم|اشرح|ناقش|احسب|أوجد|اختر)\b/i.test(line);
+    }
+    /* أول اختيار قادم خلال أسطر قليلة: لو حرفُه تالٍ لاختيارات السؤال الحالي
+       (c بعد b مثلًا) فالسطر الحالي تكملة اختيار، لا سؤال جديد. هذا مهم في
+       PDF الرياضيات حيث تتخلل الاختيارات أسطر كسور مثل dx أو أرقام علوية. */
+    function nextChoiceIndex(from) {
+      for (var j = from + 1; j < lines.length && j <= from + 4; j++) {
+        var ahead = lines[j];
+        if (FOOTER_RE.test(ahead) || SECTION_RE.test(ahead)) continue;
+        if (KEY_HEADER_RE.test(ahead) || ANSWER_RE.test(ahead) ||
+            QUESTION_RE.test(ahead) || QUESTION_WORD_RE.test(ahead)) return -1;
+        var cm = ahead.match(CHOICE_RE);
+        if (cm) return LETTER_TO_INDEX[String(cm[1]).toLowerCase()];
+        var inl = splitInlineChoices(ahead);
+        if (inl && inl.length >= 2) return 0;
+      }
+      return -1;
+    }
+    function nextIsNumberedQuestion(from) {
+      for (var j = from + 1; j < lines.length && j <= from + 3; j++) {
+        if (FOOTER_RE.test(lines[j]) || SECTION_RE.test(lines[j])) continue;
+        return QUESTION_RE.test(lines[j]) || QUESTION_WORD_RE.test(lines[j]);
+      }
+      return false;
+    }
+    function appendToLastChoice(line) {
+      var last = current.choices.length - 1;
+      current.choices[last] = clean((current.choices[last] || "") + " " + line);
+    }
+
+    for (var li = 0; li < lines.length; li++) {
+      var line = lines[li];
+      if (KEY_HEADER_RE.test(line) && line.length < 100) { inKey = true; continue; }
+      if (inKey) { keyLines.push(line); continue; }
+      if (FOOTER_RE.test(line) || SECTION_RE.test(line)) continue;
 
       var ans = line.match(ANSWER_RE);
-      if (ans && current) { applyAnswerText(current, ans[1]); return; }
+      if (ans && current) { applyAnswerText(current, ans[1]); continue; }
 
       var choice = line.match(CHOICE_RE);
       var inline = splitInlineChoices(line);
@@ -134,7 +200,7 @@
           current.choices[c.index] = c.text;
           if (c.marked) current.correctIndex = c.index;
         });
-        return;
+        continue;
       }
       if (choice && current && LETTER_TO_INDEX[String(choice[1]).toLowerCase()] != null &&
           LETTER_TO_INDEX[String(choice[1]).toLowerCase()] <= current.choices.length + 1 &&
@@ -142,35 +208,47 @@
         var idx = LETTER_TO_INDEX[String(choice[1]).toLowerCase()];
         current.choices[idx] = clean(choice[2]);
         if (isMarked(choice[2])) current.correctIndex = idx;
-        return;
+        continue;
       }
 
       var qm = line.match(QUESTION_RE);
-      if (qm && qm[2].length > 2) { newQuestion(qm[2]); return; }
-      if (/^(سؤال|question)\b/i.test(line)) {
-        newQuestion(line.replace(/^(سؤال|question)\s*\d*\s*[:：\-]?\s*/i, ""));
-        return;
+      if (qm && qm[2].length > 2) { newQuestion(qm[2], parseInt(qm[1], 10)); continue; }
+      var sm = line.match(QUESTION_WORD_RE);
+      if (sm) {
+        newQuestion(line.replace(/^(?:سؤال|question)\s*\d*\s*[:：\-]?\s*/i, ""),
+                    sm[1] ? parseInt(sm[1], 10) : 0);
+        continue;
       }
-      if (!current && line.length > 3) { newQuestion(line); current.explicit = false; return; }
+      if (!current && line.length > 3) { newQuestion(line); current.explicit = false; continue; }
       if (current && current.choices.length === 0) {
         // تكملة نص السؤال أو اختيارات في نفس السطر
-        var inl = splitInlineChoices(line);
-        if (inl && inl.length >= 2) {
-          inl.forEach(function (c) {
+        var inl2 = splitInlineChoices(line);
+        if (inl2 && inl2.length >= 2) {
+          inl2.forEach(function (c) {
             current.choices[c.index] = c.text;
             if (c.marked) current.correctIndex = c.index;
           });
         } else {
           current.text = clean(current.text + " " + line);
         }
-        return;
+        continue;
       }
-      // سطر جديد بعد اختيارات: غالبًا سؤال جديد بلا ترقيم
-      if (current && current.choices.length >= 2 && line.length > 3) newQuestion(line);
-    });
+      if (current && current.choices.length >= 1 && line.length > 0) {
+        var nxt = nextChoiceIndex(li);
+        if (nxt > 0) { appendToLastChoice(line); continue; }
+        if (nxt === 0 && current.choices.length >= 2 &&
+            (isQuestionLike(line) || line.length > 15)) { newQuestion(line); continue; }
+        if (nextIsNumberedQuestion(li)) { appendToLastChoice(line); continue; }
+        if (current.choices.length >= 2 && isQuestionLike(line) && line.length > 20) {
+          newQuestion(line); continue;
+        }
+        appendToLastChoice(line);
+      }
+    }
     pushCurrent();
 
     if (keyLines.length) parseAnswerKey(keyLines.join("\n"), questions);
+    questions.forEach(function (q) { delete q.sourceNumber; });
     var out = questions.filter(function (q) { return q.text && q.choices.length >= 2; });
     out.skippedEssay = skippedEssay;
     return out;
