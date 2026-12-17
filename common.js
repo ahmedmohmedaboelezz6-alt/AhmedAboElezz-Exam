@@ -1,0 +1,199 @@
+/* مشترك بين صفحة الطلبة ولوحة التحكم */
+(function () {
+  "use strict";
+  firebase.initializeApp(window.FIREBASE_CONFIG);
+  window.db = firebase.firestore();
+  window.auth = firebase.auth();
+
+  window.$ = function (id) { return document.getElementById(id); };
+  window.esc = function (s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  };
+  window.toast = function (msg, isError) {
+    var t = document.createElement("div");
+    t.className = "toast" + (isError ? " error" : "");
+    t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(function () { t.classList.add("show"); }, 10);
+    setTimeout(function () { t.remove(); }, 4200);
+  };
+  window.fmtDate = function (ts) {
+    try {
+      var d = ts && ts.toDate ? ts.toDate() : new Date(ts);
+      return d.toLocaleString("ar-EG", { dateStyle: "medium", timeStyle: "short" });
+    } catch (e) { return ""; }
+  };
+
+  function loadScript(src) {
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement("script");
+      s.src = src; s.onload = resolve; s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+  window.loadScript = loadScript;
+
+  /* ---------- فك ZIP بسيط لـ DOCX/XLSX بلا مكتبات ---------- */
+  async function unzipEntries(buffer) {
+    var view = new DataView(buffer), bytes = new Uint8Array(buffer);
+    var eocd = -1;
+    for (var i = bytes.length - 22; i >= 0; i--) {
+      if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error("zip-invalid");
+    var count = view.getUint16(eocd + 10, true);
+    var offset = view.getUint32(eocd + 16, true);
+    var entries = {};
+    for (var n = 0; n < count; n++) {
+      if (view.getUint32(offset, true) !== 0x02014b50) break;
+      var method = view.getUint16(offset + 10, true);
+      var compSize = view.getUint32(offset + 20, true);
+      var nameLen = view.getUint16(offset + 28, true);
+      var extraLen = view.getUint16(offset + 30, true);
+      var commentLen = view.getUint16(offset + 32, true);
+      var localOffset = view.getUint32(offset + 42, true);
+      var name = new TextDecoder().decode(bytes.slice(offset + 46, offset + 46 + nameLen));
+      var localNameLen = view.getUint16(localOffset + 26, true);
+      var localExtraLen = view.getUint16(localOffset + 28, true);
+      var dataStart = localOffset + 30 + localNameLen + localExtraLen;
+      var comp = bytes.slice(dataStart, dataStart + compSize);
+      entries[name] = { method: method, comp: comp };
+      offset += 46 + nameLen + extraLen + commentLen;
+    }
+    return entries;
+  }
+  async function entryText(entry) {
+    if (!entry) return "";
+    var data = entry.comp;
+    if (entry.method === 8) {
+      var stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      data = new Uint8Array(await new Response(stream).arrayBuffer());
+    }
+    return new TextDecoder().decode(data);
+  }
+  function xmlDoc(xml) { return new DOMParser().parseFromString(xml, "text/xml"); }
+  function localName(el) { return el.localName || el.tagName.split(":").pop(); }
+  function descendants(el, name) {
+    return Array.prototype.filter.call(el.getElementsByTagName("*"), function (x) {
+      return localName(x) === name;
+    });
+  }
+
+  async function extractDocx(buffer) {
+    var entries = await unzipEntries(buffer);
+    var xml = await entryText(entries["word/document.xml"]);
+    if (!xml) throw new Error("docx-empty");
+    var doc = xmlDoc(xml), lines = [];
+    descendants(doc, "p").forEach(function (p) {
+      var line = "";
+      descendants(p, "r").forEach(function (r) {
+        var bold = descendants(r, "b").length > 0;
+        var text = descendants(r, "t").map(function (t) { return t.textContent; }).join("");
+        if (descendants(r, "tab").length) text += " ";
+        if (text) line += bold ? "**" + text + "**" : text;
+      });
+      if (line.trim()) lines.push(line.trim());
+    });
+    return window.ExamParser.parseTextToQuestions(lines.join("\n"));
+  }
+
+  async function extractXlsx(buffer) {
+    var entries = await unzipEntries(buffer);
+    var shared = [];
+    if (entries["xl/sharedStrings.xml"]) {
+      var sdoc = xmlDoc(await entryText(entries["xl/sharedStrings.xml"]));
+      shared = descendants(sdoc, "si").map(function (si) {
+        return descendants(si, "t").map(function (t) { return t.textContent; }).join("");
+      });
+    }
+    var sheetName = Object.keys(entries).filter(function (k) {
+      return /^xl\/worksheets\/sheet\d+\.xml$/.test(k);
+    }).sort()[0];
+    if (!sheetName) throw new Error("xlsx-empty");
+    var doc = xmlDoc(await entryText(entries[sheetName]));
+    var rows = descendants(doc, "row").map(function (row) {
+      return descendants(row, "c").map(function (c) {
+        var type = c.getAttribute("t");
+        if (type === "inlineStr") {
+          return descendants(c, "t").map(function (t) { return t.textContent; }).join("");
+        }
+        var v = descendants(c, "v")[0];
+        if (!v) return "";
+        return type === "s" ? (shared[parseInt(v.textContent, 10)] || "") : v.textContent;
+      });
+    });
+    return window.ExamParser.rowsToQuestions(rows);
+  }
+
+  /* ---------- PDF بقارئ مضمّن مع التطبيق ---------- */
+  async function ensurePdfLib() {
+    if (window.pdfjsLib) return;
+    await loadScript("vendor/pdf.min.js");
+    await loadScript("vendor/pdf.worker.min.js");
+    if (!window.pdfjsLib) throw new Error("pdf-lib-missing");
+  }
+  async function extractPdf(buffer, onProgress) {
+    await ensurePdfLib();
+    var pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(buffer), isEvalSupported: false }).promise;
+    var pagesText = [];
+    for (var p = 1; p <= pdf.numPages; p++) {
+      var page = await pdf.getPage(p);
+      var content = await page.getTextContent();
+      var lines = {};
+      content.items.forEach(function (item) {
+        var y = Math.round(item.transform[5]);
+        var key = Object.keys(lines).find(function (k) { return Math.abs(+k - y) <= 3; }) || y;
+        lines[key] = lines[key] || [];
+        var bold = /bold/i.test(item.fontName || "");
+        lines[key].push({ x: item.transform[4], text: bold ? "**" + item.str + "**" : item.str });
+      });
+      var pageLines = Object.keys(lines).sort(function (a, b) { return b - a; }).map(function (k) {
+        var parts = lines[k];
+        var arabic = parts.some(function (x) { return /[\u0600-\u06FF]/.test(x.text); });
+        parts.sort(function (a, b) { return arabic ? b.x - a.x : a.x - b.x; });
+        return parts.map(function (x) { return x.text; }).join(" ");
+      });
+      pagesText.push(pageLines.join("\n"));
+      if (onProgress) onProgress(p, pdf.numPages);
+    }
+    var text = pagesText.join("\n");
+    var questions = window.ExamParser.parseTextToQuestions(text);
+    if (questions.length) return questions;
+    if (text.replace(/\s/g, "").length < 40) return extractPdfOcr(pdf, onProgress);
+    return questions;
+  }
+  async function extractPdfOcr(pdf, onProgress) {
+    await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js");
+    var worker = await window.Tesseract.createWorker("ara+eng");
+    try {
+      var texts = [];
+      for (var p = 1; p <= pdf.numPages; p++) {
+        var page = await pdf.getPage(p);
+        var viewport = page.getViewport({ scale: 2 });
+        var canvas = document.createElement("canvas");
+        canvas.width = viewport.width; canvas.height = viewport.height;
+        await page.render({ canvasContext: canvas.getContext("2d"), viewport: viewport }).promise;
+        var res = await worker.recognize(canvas);
+        texts.push((res && res.data && res.data.text) || "");
+        if (onProgress) onProgress(p, pdf.numPages);
+      }
+      return window.ExamParser.parseTextToQuestions(texts.join("\n"));
+    } finally { try { await worker.terminate(); } catch (e) {} }
+  }
+
+  window.extractQuestionsFromFile = async function (file, onProgress) {
+    var ext = (file.name.split(".").pop() || "").toLowerCase();
+    if (ext === "txt") return window.ExamParser.parseTextToQuestions(await file.text());
+    if (ext === "csv" || ext === "tsv") {
+      return window.ExamParser.rowsToQuestions(window.ExamParser.parseDelimited(await file.text()));
+    }
+    if (ext === "json") return window.ExamParser.jsonToQuestions(JSON.parse(await file.text()));
+    var buffer = await file.arrayBuffer();
+    if (ext === "pdf") return extractPdf(buffer, onProgress);
+    if (ext === "docx") return extractDocx(buffer);
+    if (ext === "xlsx") return extractXlsx(buffer);
+    throw new Error("unsupported-format");
+  };
+})();
