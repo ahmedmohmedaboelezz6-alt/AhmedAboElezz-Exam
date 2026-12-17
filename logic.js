@@ -508,6 +508,28 @@
       return mandatoryAppliesTo(ex, student) && examStarted(ex, nowMs) && !done[String(ex.id)];
     }) || null;
   }
+  /* إجابات الامتحان: نسخة جديدة لكل اختيار حتى لا تضيع إجابة سؤال عند التنقل */
+  function normalizeAnswers(questions, saved) {
+    var list = Array.isArray(questions) ? questions : [];
+    var old = Array.isArray(saved) ? saved : [];
+    return list.map(function (q, i) {
+      var choice = old[i] === null || old[i] === undefined || old[i] === "" ? -1 : Number(old[i]);
+      var count = q && Array.isArray(q.choices) ? q.choices.length : 0;
+      return Number.isInteger(choice) && choice >= 0 && choice < count ? choice : -1;
+    });
+  }
+  function setAnswer(answers, questionIndex, choiceIndex, choiceCount) {
+    var next = Array.isArray(answers) ? answers.slice() : [];
+    var qi = Number(questionIndex), ci = Number(choiceIndex), count = Number(choiceCount);
+    if (!Number.isInteger(qi) || qi < 0 || qi >= next.length) return next;
+    if (!Number.isInteger(ci) || ci < 0 || (Number.isInteger(count) && count > 0 && ci >= count)) return next;
+    next[qi] = ci;
+    return next;
+  }
+  function answeredCount(answers) {
+    return (Array.isArray(answers) ? answers : []).filter(function (a) { return Number(a) >= 0; }).length;
+  }
+
   function validateMandatoryExam(title, durationMinutes, questionCount) {
     if (!String(title || "").trim()) return "اكتب عنوان الامتحان الإجباري";
     var d = Number(durationMinutes);
@@ -564,7 +586,10 @@
     validateMandatoryExam: validateMandatoryExam,
     mandatoryAppliesTo: mandatoryAppliesTo,
     examStarted: examStarted,
-    messageDue: messageDue
+    messageDue: messageDue,
+    normalizeAnswers: normalizeAnswers,
+    setAnswer: setAnswer,
+    answeredCount: answeredCount
   };
   root.ExamLogic = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

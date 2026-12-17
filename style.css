@@ -92,7 +92,7 @@ button.ghost{background:transparent;border:1px solid var(--border);color:var(--t
 .badge.live::before{content:"● ";animation:pulseDot 1.6s ease-in-out infinite}
 .choice{display:block;width:100%;text-align:right;background:rgba(9,16,30,.8);border:2px solid var(--border);color:var(--text);margin:8px 0;font-weight:700;box-shadow:none}
 .choice:hover{border-color:var(--accent)}
-.choice.selected{border-color:var(--accent);background:rgba(11,46,42,.9)}
+.choice.selected{border-color:#2ee6a8;background:linear-gradient(135deg,#075e4b,#0b7a5c);color:#fff;box-shadow:0 0 0 2px rgba(46,230,168,.35),0 8px 22px rgba(0,0,0,.25)}
 .choice.correct{border-color:var(--ok);background:#06351c}
 .choice.wrong{border-color:var(--danger);background:#3d0d0d}
 .progress{height:11px;background:rgba(9,16,30,.9);border-radius:999px;overflow:hidden;margin:10px 0}

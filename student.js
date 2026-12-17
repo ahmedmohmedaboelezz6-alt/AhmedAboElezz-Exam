@@ -786,7 +786,7 @@
     if (!L.canTakeExam(settings, me)) return toast("الامتحانات مش متاحة دلوقتي", true);
     durationMinutes = L.mandatoryDuration(currentExam) ||
       Math.min(600, Math.max(1, parseInt($("durationMinutes").value, 10) || 30));
-    answers = currentExam.questions.map(function () { return -1; });
+    answers = L.normalizeAnswers(currentExam.questions, loadAnswerDraft());
     qIndex = 0;
     secondsLeft = durationMinutes * 60;
     inExam = true;
@@ -804,6 +804,20 @@
     renderTimer();
   };
   function stopTimer() { if (timerId) clearInterval(timerId); timerId = null; }
+  function answerDraftKey() {
+    return "examAnswers:" + (me && me.uid ? me.uid : "student") + ":" +
+      (currentExam && currentExam.id ? currentExam.id : "exam");
+  }
+  function loadAnswerDraft() {
+    try { return JSON.parse(localStorage.getItem(answerDraftKey()) || "[]"); }
+    catch (e) { return []; }
+  }
+  function saveAnswerDraft() {
+    try { localStorage.setItem(answerDraftKey(), JSON.stringify(answers)); } catch (e) {}
+  }
+  function clearAnswerDraft() {
+    try { localStorage.removeItem(answerDraftKey()); } catch (e) {}
+  }
   function renderTimer() {
     var m = Math.floor(secondsLeft / 60), s = secondsLeft % 60;
     $("timer").textContent = String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
@@ -812,22 +826,32 @@
   function renderQuestion() {
     var q = currentExam.questions[qIndex];
     $("questionCounter").textContent = "سؤال " + (qIndex + 1) + " من " + currentExam.questions.length +
-      " · جاوبت " + answers.filter(function (a) { return a >= 0; }).length;
+      " · جاوبت " + L.answeredCount(answers) + " من " + currentExam.questions.length;
     $("examProgress").style.width = ((qIndex + 1) / currentExam.questions.length * 100) + "%";
     $("questionText").textContent = q.text;
     $("choicesBox").innerHTML = q.choices.map(function (c, i) {
-      return '<button class="choice' + (answers[qIndex] === i ? " selected" : "") +
-        '" data-choice="' + i + '">' + LETTERS[i] + ") " + esc(c) + "</button>";
+      var picked = answers[qIndex] === i;
+      return '<button type="button" class="choice' + (picked ? " selected" : "") +
+        '" data-choice="' + i + '" aria-pressed="' + picked + '">' +
+        (picked ? "✓ إجابتك · " : "") + LETTERS[i] + ") " + esc(c) + "</button>";
     }).join("");
     $("choicesBox").querySelectorAll("[data-choice]").forEach(function (btn) {
-      btn.onclick = function () { answers[qIndex] = +btn.dataset.choice; renderQuestion(); };
+      btn.onclick = function () {
+        answers = L.setAnswer(answers, qIndex, +btn.dataset.choice, q.choices.length);
+        saveAnswerDraft();
+        renderQuestion();
+      };
     });
     $("prevBtn").disabled = qIndex === 0;
     $("nextBtn").disabled = qIndex === currentExam.questions.length - 1;
   }
-  $("prevBtn").onclick = function () { if (qIndex > 0) { qIndex--; renderQuestion(); } };
+  $("prevBtn").onclick = function () {
+    if (qIndex > 0) { saveAnswerDraft(); qIndex--; renderQuestion(); }
+  };
   $("nextBtn").onclick = function () {
-    if (qIndex < currentExam.questions.length - 1) { qIndex++; renderQuestion(); }
+    if (qIndex < currentExam.questions.length - 1) {
+      saveAnswerDraft(); qIndex++; renderQuestion();
+    }
   };
   $("submitBtn").onclick = function () {
     var unanswered = answers.filter(function (a) { return a < 0; }).length;
@@ -845,7 +869,7 @@
         studentName: me.name,
         universityId: me.universityId,
         level: me.level,
-        answers: answers,
+        answers: L.normalizeAnswers(currentExam.questions, answers),
         totalQuestions: currentExam.questions.length,
         durationMinutes: durationMinutes,
         status: "pending",
@@ -857,6 +881,7 @@
       if (submittedExamIds.map(String).indexOf(String(currentExam.id)) < 0) {
         submittedExamIds.push(currentExam.id);
       }
+      clearAnswerDraft();
       renderExams();
       toast("اتسلّم الاختبار، نتيجتك قيد المراجعة");
       $("examCard").classList.add("hidden");
