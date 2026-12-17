@@ -23,7 +23,7 @@
       $("adminName").textContent = user.displayName || "الأدمن";
       $("adminEmail").textContent = user.email;
       loadSettings(); loadStudents(); loadMessages();
-      loadPending(); loadAll(); loadExams(); loadAudioLinks();
+      loadPending(); loadAll(); loadExams(); loadAudioLinks(); loadIntroLikes();
     } else {
       admin = null;
       $("adminLogin").classList.remove("hidden");
@@ -94,6 +94,24 @@
     $("setWelcomeTitle").value = settings.welcomeTitle;
     $("setWelcomeMessage").value = settings.welcomeMessage;
     $("setDefaultDuration").value = settings.defaultDurationMinutes;
+    $("setBroadcastDelay").value = settings.broadcastStartsAtMs > Date.now()
+      ? Math.ceil((settings.broadcastStartsAtMs - Date.now()) / 60000) : 0;
+    $("setIntroEnabled").checked = settings.introEnabled;
+    $("setIntroTitle").value = settings.introTitle;
+    renderIntroAdminStatus();
+  }
+  async function loadIntroLikes() {
+    try {
+      var snap = await db.collection("examAppIntroLikes").limit(1000).get();
+      $("introLikeAdminCount").textContent = snap.size;
+    } catch (e) { $("introLikeAdminCount").textContent = "–"; }
+  }
+  function renderIntroAdminStatus(extra) {
+    var text = !settings.introEnabled ? "فيديو intro مخفي من الطلبة دلوقتي"
+      : settings.introSource === "none" ? "مفيش فيديو intro حاليًا (اتشال)"
+      : settings.introSource === "custom" ? "الفيديو الحالي: اللي رفعته انت"
+      : "الفيديو الحالي: الافتراضي intro.mp4";
+    $("introAdminStatus").textContent = extra || text;
   }
   function settingsFromForm() {
     return {
@@ -106,7 +124,15 @@
       showResults: $("setShowResults").checked,
       welcomeTitle: $("setWelcomeTitle").value.trim().slice(0, 80),
       welcomeMessage: $("setWelcomeMessage").value.trim().slice(0, 500),
-      defaultDurationMinutes: L.clampDuration($("setDefaultDuration").value)
+      defaultDurationMinutes: L.clampDuration($("setDefaultDuration").value),
+      introEnabled: $("setIntroEnabled").checked,
+      introSource: settings.introSource,
+      introVideoId: settings.introVideoId,
+      introTitle: $("setIntroTitle").value.trim().slice(0, 80) || "قرآن",
+      broadcastStartsAtMs: $("setBroadcast").value.trim() &&
+          Number($("setBroadcastDelay").value) > 0
+        ? Date.now() + Math.min(10080, Number($("setBroadcastDelay").value)) * 60000
+        : 0
     };
   }
   async function saveSettings(next, okMsg) {
@@ -140,6 +166,98 @@
       loadMessages();
     } catch (e) {
       toast("معرفناش نحذف الرسالة العامة. اتأكد إن قواعد Firestore الجديدة منشورة.", true);
+    } finally { this.disabled = false; }
+  };
+
+  /* ---------- التحكم في فيديو intro: إخفاء/حذف/رفع/افتراضي ---------- */
+  function introFileToBase64Chunk(file, start, end) {
+    return file.slice(start, end).arrayBuffer().then(function (buf) {
+      var bytes = new Uint8Array(buf), bin = "";
+      for (var i = 0; i < bytes.length; i += 0x8000) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      }
+      return btoa(bin);
+    });
+  }
+  async function deleteIntroVideo(videoId) {
+    if (!videoId) return;
+    var ref = db.collection("examAppIntroVideo").doc(videoId);
+    var snap = await ref.collection("chunks").get();
+    for (var i = 0; i < snap.docs.length; i++) await snap.docs[i].ref.delete();
+    await ref.delete();
+  }
+  async function applyIntroSettings(source, videoId, okMsg) {
+    var next = settingsFromForm();
+    next.introSource = source;
+    next.introVideoId = videoId || "";
+    if (source !== "none") next.introEnabled = true;
+    await saveSettings(next, okMsg);
+    $("setIntroEnabled").checked = settings.introEnabled;
+    renderIntroAdminStatus();
+  }
+  $("uploadIntroBtn").onclick = async function () {
+    var file = $("introFile").files && $("introFile").files[0];
+    var err = L.validateIntroVideo(file);
+    if (err) return toast(err, true);
+    var oldVideoId = settings.introSource === "custom" ? settings.introVideoId : "";
+    var videoId = "intro-" + Date.now().toString(36) + "-" +
+      Math.random().toString(36).slice(2, 10);
+    var version = videoId;
+    var chunkCount = L.introChunkCount(file.size);
+    var title = $("setIntroTitle").value.trim().slice(0, 80) || "قرآن";
+    this.disabled = true;
+    try {
+      var ref = db.collection("examAppIntroVideo").doc(videoId);
+      await ref.set({
+        title: title,
+        fileName: String(file.name || "intro.mp4").slice(0, 160),
+        mimeType: L.introMimeOf(file),
+        sizeBytes: file.size,
+        chunkCount: chunkCount,
+        chunkBytes: L.INTRO_CHUNK_BYTES,
+        version: version,
+        updatedBy: admin.email,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      for (var i = 0; i < chunkCount; i++) {
+        renderIntroAdminStatus("بنرفع الفيديو… جزء " + (i + 1) + " من " + chunkCount);
+        var data = await introFileToBase64Chunk(
+          file, i * L.INTRO_CHUNK_BYTES, Math.min(file.size, (i + 1) * L.INTRO_CHUNK_BYTES));
+        await ref.collection("chunks").doc(String(i).padStart(3, "0")).set({
+          index: i, data: data, version: version
+        });
+      }
+      /* ما نبدّلش عند الطلبة غير بعد ما كل المقاطع توصل */
+      await applyIntroSettings("custom", videoId, "اترفع الفيديو وبقى هو الـintro عند الطلبة");
+      $("introFile").value = "";
+      if (oldVideoId && oldVideoId !== videoId) {
+        try { await deleteIntroVideo(oldVideoId); } catch (e) { /* القديم يتنضف بعدين */ }
+      }
+    } catch (e) {
+      renderIntroAdminStatus();
+      toast("معرفناش نرفع الفيديو. اتأكد من النت وإن قواعد Firestore الجديدة منشورة، وجرّب تاني.", true);
+      try { await deleteIntroVideo(videoId); } catch (e2) {}
+    } finally { this.disabled = false; }
+  };
+  $("removeIntroBtn").onclick = async function () {
+    if (!confirm("تشيل فيديو الـintro من عند الطلبة خالص؟")) return;
+    var oldVideoId = settings.introSource === "custom" ? settings.introVideoId : "";
+    this.disabled = true;
+    try {
+      await applyIntroSettings("none", "", "اتشال فيديو الـintro من عند الطلبة");
+      if (oldVideoId) { try { await deleteIntroVideo(oldVideoId); } catch (e) {} }
+    } catch (e) {
+      toast("معرفناش نشيل الفيديو. اتأكد إن قواعد Firestore الجديدة منشورة.", true);
+    } finally { this.disabled = false; }
+  };
+  $("restoreIntroBtn").onclick = async function () {
+    var oldVideoId = settings.introSource === "custom" ? settings.introVideoId : "";
+    this.disabled = true;
+    try {
+      await applyIntroSettings("default", "", "رجع فيديو الـintro الافتراضي عند الطلبة");
+      if (oldVideoId) { try { await deleteIntroVideo(oldVideoId); } catch (e) {} }
+    } catch (e) {
+      toast("معرفناش نرجّع الفيديو الافتراضي. اتأكد إن قواعد Firestore الجديدة منشورة.", true);
     } finally { this.disabled = false; }
   };
 
@@ -279,17 +397,42 @@
           L.levelLabel(s.level) + " — ID " + esc(s.universityId || "") + "</option>";
       }).join("");
     if (current) $("msgTarget").value = current;
+    renderMandatoryStudentOptions();
   }
-  async function sendMessage(targetType, student, text) {
+  function renderMandatoryStudentOptions() {
+    var box = $("mandatoryTargetStudents");
+    if (!box) return;
+    var selected = Array.from(box.selectedOptions || []).map(function (o) { return o.value; });
+    var q = ($("mandatoryStudentSearch").value || "").trim();
+    box.innerHTML = students.filter(function (s) {
+      return !q || String(s.name || "").indexOf(q) >= 0 ||
+        String(s.universityId || "").indexOf(q) >= 0;
+    }).map(function (s) {
+      return '<option value="' + s.uid + '"' +
+        (selected.indexOf(s.uid) >= 0 ? " selected" : "") + ">" +
+        esc(s.name || "طالب") + " — " + L.levelLabel(s.level) +
+        " — ID " + esc(s.universityId || "") + "</option>";
+    }).join("");
+  }
+  $("mandatoryStudentSearch").oninput = renderMandatoryStudentOptions;
+  $("mandatoryTargetType").onchange = function () {
+    $("mandatoryLevelRow").classList.toggle("hidden", this.value !== "level");
+    $("mandatoryStudentsRow").classList.toggle("hidden", this.value !== "students");
+    if (this.value === "students") { loadStudents(); }
+  };
+  async function sendMessage(targetType, student, text, delayMinutes) {
+    var delay = Math.min(10080, Math.max(0, Number(delayMinutes) || 0));
     await db.collection("examAppMessages").add({
       targetType: targetType,
       targetUid: targetType === "student" ? student.uid : null,
       targetName: targetType === "student" ? (student.name || "") : "كل الطلبة",
       text: text.slice(0, 1000),
+      scheduledAtMs: delay > 0 ? Date.now() + delay * 60000 : 0,
       createdBy: admin.email,
       createdAt: firebase.firestore.FieldValue.serverTimestamp()
     });
-    toast(targetType === "all" ? "اتبعتت الرسالة لكل الطلبة" : "اتبعتت الرسالة الخاصة");
+    toast(delay > 0 ? "اتجدولت الرسالة تظهر بعد " + delay + " دقيقة"
+      : targetType === "all" ? "اتبعتت الرسالة لكل الطلبة" : "اتبعتت الرسالة الخاصة");
     loadMessages();
   }
   $("sendMsgBtn").onclick = async function () {
@@ -298,13 +441,14 @@
     var target = $("msgTarget").value;
     this.disabled = true;
     try {
-      if (target === "all") await sendMessage("all", null, text);
+      var delay = Number($("msgDelay").value) || 0;
+      if (target === "all") await sendMessage("all", null, text, delay);
       else {
         var s = students.find(function (x) { return x.uid === target; });
         if (!s) return toast("اختار الطالب الأول", true);
-        await sendMessage("student", s, text);
+        await sendMessage("student", s, text, delay);
       }
-      $("msgText").value = "";
+      $("msgText").value = ""; $("msgDelay").value = "0";
     } catch (e) {
       toast("معرفناش نبعت الرسالة. اتأكد إن قواعد Firestore الجديدة منشورة.", true);
     } finally { this.disabled = false; }
@@ -328,7 +472,10 @@
           (m.targetType === "all" ? "level" : "live") + '">' +
           (m.targetType === "all" ? "لكل الطلبة" : "خاصة لـ" + esc(m.targetName || "طالب")) + "</span>" +
           "<div style=\"margin-top:8px\">" + esc(m.text) + "</div>" +
-          '<div class="muted small">' + fmtDate(m.createdAt) + '</div></div>' +
+          '<div class="muted small">' + fmtDate(m.createdAt) +
+          (Number(m.scheduledAtMs) > Date.now()
+            ? " · هتظهر " + fmtDate(new Date(Number(m.scheduledAtMs))) : "") +
+          '</div></div>' +
           '<button class="danger narrow" data-delete-msg="' + m.id + '">حذف</button></div>';
       }).join("") : (broadcastRow ? "" : '<p class="muted">لسه ما بعتش رسائل.</p>'));
       $("adminMessagesList").querySelectorAll("[data-delete-msg]").forEach(function (btn) {
@@ -533,18 +680,120 @@
       };
     });
   }
+  /* ---------- امتحان إجباري: رفع ملف + مدة ثابتة + استهداف + جدولة ---------- */
+  $("publishMandatoryBtn").onclick = async function () {
+    var title = L.clampText($("mandatoryTitle").value, 160, "");
+    var duration = Number($("mandatoryDuration").value);
+    var delay = Math.min(10080, Math.max(0, Number($("mandatoryDelay").value) || 0));
+    var targetType = $("mandatoryTargetType").value;
+    var targetLevel = targetType === "level" ? Number($("mandatoryTargetLevel").value) : null;
+    var targetIds = targetType === "students"
+      ? Array.from($("mandatoryTargetStudents").selectedOptions).map(function (o) { return o.value; })
+      : [];
+    var file = $("mandatoryFile").files && $("mandatoryFile").files[0];
+    if (!file && !$("mandatoryPaste").value.trim()) {
+      return toast("اختار ملف أسئلة أو الصق الأسئلة الأول", true);
+    }
+    if (targetType === "students" && !targetIds.length) {
+      return toast("اختار طالب واحد على الأقل للامتحان الإجباري", true);
+    }
+    var err = L.validateMandatoryExam(title, duration, 1);
+    if (err) return toast(err, true);
+    this.disabled = true;
+    $("mandatoryStatus").textContent = "بنقرأ ملف الأسئلة…";
+    try {
+      var extracted = file
+        ? await extractQuestionsFromFile(file, function (page, total, message) {
+            $("mandatoryStatus").textContent = message ||
+              ("بنقرأ الملف… صفحة " + page + " من " + total);
+          })
+        : ExamParser.parseTextToQuestions($("mandatoryPaste").value);
+      var skippedEssay = (extracted && extracted.skippedEssay) || 0;
+      var sanitized = L.sanitizeReadyQuestions(Array.from(extracted || []));
+      var ready = sanitized.ready;
+      err = L.validateMandatoryExam(title, duration, ready.length);
+      if (err) {
+        $("mandatoryStatus").textContent = "";
+        return toast(err + (skippedEssay ? " (وفيه " + skippedEssay + " سؤال مقالي اتخطى)" : ""), true);
+      }
+      if (L.chunkReadyQuestions(ready, title, admin.displayName || "الأدمن").length > 1) {
+        $("mandatoryStatus").textContent = "";
+        return toast("الملف كبير قوي لامتحان إجباري واحد، قسّمه أو قلّل الأسئلة", true);
+      }
+      /* امتحان إجباري نشط واحد: القديم يتلغي إجباره قبل نشر الجديد */
+      var oldSnap = await db.collection("examAppExams").where("mandatory", "==", true).get();
+      var examRef = db.collection("examAppExams").doc();
+      var batch = db.batch();
+      oldSnap.docs.forEach(function (d) { batch.update(d.ref, { mandatory: false }); });
+      batch.set(examRef, {
+        title: title,
+        questions: ready.map(function (q) { return { text: q.text, choices: q.choices }; }),
+        questionCount: ready.length,
+        createdBy: admin.uid,
+        createdByName: L.clampText(admin.displayName || "المهندس أحمد", 80, "المهندس أحمد"),
+        createdByLevel: 0,
+        mandatory: true,
+        durationMinutes: duration,
+        mandatoryTargetType: targetType,
+        mandatoryTargetLevel: targetLevel,
+        mandatoryTargetStudentIds: targetIds,
+        startsAtMs: delay > 0 ? Date.now() + delay * 60000 : 0,
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      batch.set(db.collection("examAppAnswerKeys").doc(examRef.id), {
+        examId: examRef.id,
+        correct: ready.map(function (q) { return q.correctIndex; }),
+        createdBy: admin.uid,
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      await batch.commit();
+      $("mandatoryStatus").textContent = "اتنشر الامتحان الإجباري: " + ready.length +
+        " سؤال · " + duration + " دقيقة ثابتة" +
+        (delay > 0 ? " · هيظهر بعد " + delay + " دقيقة" : " · ظاهر دلوقتي") +
+        (sanitized.missingAnswer ? " · " + sanitized.missingAnswer + " سؤال بلا إجابة مكتشفة اتخطى" : "") +
+        (skippedEssay ? " · " + skippedEssay + " مقالي اتخطى" : "");
+      toast("اتنشر الامتحان الإجباري");
+      $("mandatoryFile").value = ""; $("mandatoryPaste").value = "";
+      loadExams();
+    } catch (e) {
+      $("mandatoryStatus").textContent = "";
+      toast("معرفناش ننشر الامتحان الإجباري. اتأكد من الملف وإن قواعد Firestore الجديدة منشورة.", true);
+    } finally { this.disabled = false; }
+  };
+  function mandatoryTargetLabel(ex) {
+    if (ex.mandatoryTargetType === "level") return L.levelLabel(ex.mandatoryTargetLevel) + " بس";
+    if (ex.mandatoryTargetType === "students") {
+      return (ex.mandatoryTargetStudentIds || []).length + " طالب محدد";
+    }
+    return "كل الطلبة";
+  }
   async function loadExams() {
     try {
       var snap = await db.collection("examAppExams").orderBy("createdAt", "desc").limit(100).get();
       examsCache = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
       $("adminExamsList").innerHTML = examsCache.length ? examsCache.map(function (ex) {
-        return '<div class="exam-item"><div><strong>' + esc(ex.title) + "</strong>" +
+        return '<div class="exam-item"><div><strong>' + esc(ex.title) + "</strong> " +
+          (ex.mandatory ? '<span class="badge blocked">إجباري · ' + ex.durationMinutes +
+            " دقيقة · " + mandatoryTargetLabel(ex) +
+            (Number(ex.startsAtMs) > Date.now()
+              ? " · هيظهر " + fmtDate(new Date(Number(ex.startsAtMs))) : "") + "</span>" : "") +
           '<div class="muted small">' + ex.questionCount + " سؤال · رفعه " + esc(ex.createdByName || "") +
           (ex.createdByLevel ? " · " + L.levelLabel(ex.createdByLevel) : "") +
           " · " + fmtDate(ex.createdAt) + '</div></div>' +
+          (ex.mandatory ? '<button class="secondary narrow" data-cancel-mandatory="' + ex.id +
+            '">إلغاء الإجباري</button>' : "") +
           '<button class="danger narrow" data-delete-exam="' + ex.id + '">حذف الامتحان</button></div>';
       }).join("") : '<p class="muted">لسه مفيش امتحانات محفوظة.</p>';
       bindDeleteExams($("adminExamsList"));
+      $("adminExamsList").querySelectorAll("[data-cancel-mandatory]").forEach(function (btn) {
+        btn.onclick = async function () {
+          if (!confirm("تلغي إجباري الامتحان ده؟ هيبقى امتحان عادي.")) return;
+          await db.collection("examAppExams").doc(btn.dataset.cancelMandatory)
+            .update({ mandatory: false });
+          toast("اتلغى الإجباري");
+          loadExams();
+        };
+      });
       renderStats();
     } catch (e) {
       $("adminExamsList").innerHTML = '<p class="muted">معرفناش نحمّل الامتحانات.</p>';

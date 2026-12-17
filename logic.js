@@ -28,7 +28,12 @@
       showResults: true,
       welcomeTitle: "",
       welcomeMessage: "",
-      defaultDurationMinutes: 30
+      defaultDurationMinutes: 30,
+      introEnabled: true,
+      introSource: "default",
+      introVideoId: "",
+      introTitle: "قرآن",
+      broadcastStartsAtMs: 0
     };
   }
   function normalizeSettings(data) {
@@ -44,7 +49,15 @@
       showResults: data.showResults !== false,
       welcomeTitle: typeof data.welcomeTitle === "string" ? data.welcomeTitle.slice(0, 80) : "",
       welcomeMessage: typeof data.welcomeMessage === "string" ? data.welcomeMessage.slice(0, 500) : "",
-      defaultDurationMinutes: clampDuration(data.defaultDurationMinutes)
+      defaultDurationMinutes: clampDuration(data.defaultDurationMinutes),
+      introEnabled: data.introEnabled !== false,
+      introSource: ["default", "custom", "none"].indexOf(data.introSource) >= 0
+        ? data.introSource : "default",
+      introVideoId: typeof data.introVideoId === "string" ? data.introVideoId.slice(0, 128) : "",
+      introTitle: typeof data.introTitle === "string" && data.introTitle.trim()
+        ? data.introTitle.slice(0, 80) : "قرآن",
+      broadcastStartsAtMs: Number.isFinite(Number(data.broadcastStartsAtMs))
+        ? Math.max(0, Math.round(Number(data.broadcastStartsAtMs))) : 0
     };
   }
 
@@ -434,6 +447,78 @@
     return "";
   }
 
+  /* ---------- فيديو intro يتحكم فيه الأدمن: مقاطع Firestore ----------
+     المقطع 300KiB ثنائي = 409600 حرف base64، مستند آمن تحت حد 1MiB.
+     الحد الأقصى 10MiB = 35 مقطعًا بالكتير. */
+  var INTRO_MAX_BYTES = 10 * 1024 * 1024;
+  var INTRO_CHUNK_BYTES = 300 * 1024;
+  var INTRO_MIME_TYPES = ["video/mp4", "video/webm", "video/quicktime"];
+  function introChunkCount(sizeBytes) {
+    var n = Number(sizeBytes);
+    return Number.isFinite(n) && n > 0 ? Math.ceil(n / INTRO_CHUNK_BYTES) : 0;
+  }
+  function introMimeOf(file) {
+    var type = String((file && file.type) || "").toLowerCase();
+    if (INTRO_MIME_TYPES.indexOf(type) >= 0) return type;
+    var name = String((file && file.name) || "").toLowerCase();
+    if (/\.mp4$/.test(name)) return "video/mp4";
+    if (/\.webm$/.test(name)) return "video/webm";
+    if (/\.mov$/.test(name)) return "video/quicktime";
+    return "";
+  }
+  function validateIntroVideo(file) {
+    if (!file || !Number(file.size)) return "اختار ملف فيديو الأول";
+    if (!introMimeOf(file)) return "الصيغة دي مش مدعومة: ارفع فيديو MP4 (الأفضل) أو WebM أو MOV";
+    if (Number(file.size) > INTRO_MAX_BYTES) {
+      return "الفيديو كبير قوي (" + (Number(file.size) / 1048576).toFixed(1) +
+        " ميجا)، الحد الأقصى 10 ميجا. قصّره أو اضغطه وارفعه تاني";
+    }
+    return "";
+  }
+
+  /* ---------- امتحان إجباري من الأدمن بمدة ثابتة ---------- */
+  function isMandatoryExam(exam) { return !!(exam && exam.mandatory === true); }
+  function mandatoryDuration(exam) {
+    return isMandatoryExam(exam) ? clampDuration(exam.durationMinutes) : null;
+  }
+  function mandatoryAppliesTo(exam, student) {
+    if (!isMandatoryExam(exam) || !student) return false;
+    var type = exam.mandatoryTargetType || "all";
+    if (type === "level") return Number(student.level) === Number(exam.mandatoryTargetLevel);
+    if (type === "students") {
+      return (Array.isArray(exam.mandatoryTargetStudentIds)
+        ? exam.mandatoryTargetStudentIds : []).map(String).indexOf(String(student.uid)) >= 0;
+    }
+    return true;
+  }
+  function examStarted(exam, nowMs) {
+    var at = Number(exam && exam.startsAtMs) || 0;
+    return at <= (Number(nowMs) || Date.now());
+  }
+  function messageDue(message, nowMs) {
+    var at = Number(message && message.scheduledAtMs) || 0;
+    return at <= (Number(nowMs) || Date.now());
+  }
+  function pendingMandatoryExam(exams, submittedExamIds, student, nowMs) {
+    var done = {};
+    (Array.isArray(submittedExamIds) ? submittedExamIds : []).forEach(function (id) {
+      done[String(id)] = true;
+    });
+    return (Array.isArray(exams) ? exams : []).find(function (ex) {
+      return mandatoryAppliesTo(ex, student) && examStarted(ex, nowMs) && !done[String(ex.id)];
+    }) || null;
+  }
+  function validateMandatoryExam(title, durationMinutes, questionCount) {
+    if (!String(title || "").trim()) return "اكتب عنوان الامتحان الإجباري";
+    var d = Number(durationMinutes);
+    if (!Number.isInteger(d) || d < 1 || d > 600) return "حدد مدة الامتحان بالدقائق من 1 لـ600";
+    if (!Number(questionCount)) return "مفيش أسئلة اختيارات جاهزة في الملف ده";
+    if (Number(questionCount) > MAX_QUESTIONS_PER_EXAM) {
+      return "الامتحان الإجباري حدّه 500 سؤال، قسّم الملف أو قلّل الأسئلة";
+    }
+    return "";
+  }
+
   var api = {
     LEVELS: LEVELS,
     levelLabel: levelLabel,
@@ -466,7 +551,20 @@
     classifyAudioLink: classifyAudioLink,
     audioLinkKey: audioLinkKey,
     mergeAudioLinks: mergeAudioLinks,
-    validateAudioLink: validateAudioLink
+    validateAudioLink: validateAudioLink,
+    INTRO_MAX_BYTES: INTRO_MAX_BYTES,
+    INTRO_CHUNK_BYTES: INTRO_CHUNK_BYTES,
+    INTRO_MIME_TYPES: INTRO_MIME_TYPES,
+    introChunkCount: introChunkCount,
+    introMimeOf: introMimeOf,
+    validateIntroVideo: validateIntroVideo,
+    isMandatoryExam: isMandatoryExam,
+    mandatoryDuration: mandatoryDuration,
+    pendingMandatoryExam: pendingMandatoryExam,
+    validateMandatoryExam: validateMandatoryExam,
+    mandatoryAppliesTo: mandatoryAppliesTo,
+    examStarted: examStarted,
+    messageDue: messageDue
   };
   root.ExamLogic = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

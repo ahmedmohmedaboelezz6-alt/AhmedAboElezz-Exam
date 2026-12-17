@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>لوحة التحكم — المهندس احمد ابو العز</title>
 <meta name="robots" content="noindex, nofollow">
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=16">
 </head>
 <body class="admin-page">
 <header>
@@ -72,6 +72,23 @@
         <div><strong>قسم النتائج ظاهر</strong><div class="muted small">اقفله عشان تخفي «نتائجي» من الطلبة مؤقتًا</div></div>
         <label class="switch"><input type="checkbox" id="setShowResults"><span class="track"></span></label>
       </div>
+      <div class="switch-row">
+        <div><strong>فيديو intro ظاهر</strong><div class="muted small">اقفله عشان تخفي مقدمة الصفحة من الطلبة خالص</div></div>
+        <label class="switch"><input type="checkbox" id="setIntroEnabled"><span class="track"></span></label>
+      </div>
+      <label for="setIntroTitle">اسم فيديو الـintro</label>
+      <input id="setIntroTitle" type="text" maxlength="80" placeholder="مثال: قرآن">
+      <p class="muted small" id="introAdminStatus">الفيديو الحالي: الافتراضي intro.mp4</p>
+      <p class="muted small">❤️ لايكات فيديو الـintro: <strong id="introLikeAdminCount">–</strong></p>
+      <label for="introFile">ارفع فيديو intro تاني من تليفونك (MP4 الأفضل، لحد 10 ميجا)</label>
+      <input id="introFile" type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov">
+      <div style="height:10px"></div>
+      <button id="uploadIntroBtn" class="gold" style="width:100%">ارفع الفيديو وحطه intro</button>
+      <div style="height:10px"></div>
+      <div class="row">
+        <button id="removeIntroBtn" class="danger">شيل الفيديو الحالي</button>
+        <button id="restoreIntroBtn" class="secondary">رجّع الفيديو الافتراضي</button>
+      </div>
       <label for="setWelcomeTitle">اسم/عنوان الترحيب عند الطلبة</label>
       <input id="setWelcomeTitle" type="text" maxlength="80" placeholder="مثال: أهلًا بيكم يا شباب">
       <label for="setWelcomeMessage">رسالة ترحيب عند الطلبة</label>
@@ -80,6 +97,8 @@
       <input id="setDefaultDuration" type="number" min="1" max="600" value="30">
       <label for="setBroadcast">رسالة عامة ثابتة أعلى صفحة الطلبة</label>
       <textarea id="setBroadcast" maxlength="500" placeholder="مثال: الامتحان هيفتح الساعة ٨ بالليل"></textarea>
+      <label for="setBroadcastDelay">الرسالة العامة تظهر بعد كام دقيقة؟ (0 = دلوقتي)</label>
+      <input id="setBroadcastDelay" type="number" min="0" max="10080" value="0">
       <div style="height:12px"></div>
       <button id="saveSettingsBtn" class="gold" style="width:100%">حفظ التحكم</button>
       <div style="height:10px"></div>
@@ -112,6 +131,8 @@
       </select>
       <label for="msgText">نص الرسالة</label>
       <textarea id="msgText" maxlength="1000" placeholder="اكتب رسالتك هنا"></textarea>
+      <label for="msgDelay">الرسالة تظهر بعد كام دقيقة؟ (0 = دلوقتي)</label>
+      <input id="msgDelay" type="number" min="0" max="10080" value="0">
       <div style="height:12px"></div>
       <button id="sendMsgBtn" style="width:100%">ابعت الرسالة</button>
       <h2 style="margin-top:24px">آخر الرسائل</h2>
@@ -145,7 +166,43 @@
     </section>
 
     <section id="tab-exams" class="card hidden">
-      <h2>الامتحانات المحفوظة</h2>
+      <h2>امتحان إجباري على الكل</h2>
+      <p class="muted small">ارفع ملف أسئلة وحدد المدة، وهيتنشر امتحانًا إجباريًا على اللي تحددهم بنفس المدة، والطالب المستهدف ما يقدرش يغيّر الوقت ولا يبدأ امتحان تاني قبله، وتقدر تجدوله يظهر بعد كام دقيقة.</p>
+      <label for="mandatoryTitle">عنوان الامتحان الإجباري</label>
+      <input id="mandatoryTitle" type="text" maxlength="160" placeholder="مثال: امتحان إجباري — مادة …">
+      <label for="mandatoryDuration">مدة الامتحان بالدقائق (ثابتة على المستهدفين)</label>
+      <input id="mandatoryDuration" type="number" min="1" max="600" value="30">
+      <label for="mandatoryTargetType">الامتحان الإجباري على مين؟</label>
+      <select id="mandatoryTargetType">
+        <option value="all">كل الطلبة</option>
+        <option value="level">فرقة معينة</option>
+        <option value="students">طلبة محددين بالاسم أو الرقم الجامعي</option>
+      </select>
+      <div id="mandatoryLevelRow" class="hidden">
+        <label for="mandatoryTargetLevel">الفرقة المستهدفة</label>
+        <select id="mandatoryTargetLevel">
+          <option value="1">الفرقة الأولى</option>
+          <option value="2">الفرقة التانية</option>
+          <option value="3">الفرقة التالتة</option>
+          <option value="4">الفرقة الرابعة</option>
+        </select>
+      </div>
+      <div id="mandatoryStudentsRow" class="hidden">
+        <label for="mandatoryStudentSearch">ابحث بالاسم أو الرقم الجامعي واختار الطلبة</label>
+        <input id="mandatoryStudentSearch" type="search" placeholder="ابحث هنا">
+        <select id="mandatoryTargetStudents" multiple size="6"></select>
+        <p class="muted small">اختار واحد أو أكتر (دوس على الاسم لتحديده).</p>
+      </div>
+      <label for="mandatoryDelay">الامتحان يبدأ/يظهر بعد كام دقيقة؟ (0 = دلوقتي)</label>
+      <input id="mandatoryDelay" type="number" min="0" max="10080" value="0">
+      <label for="mandatoryFile">ملف الأسئلة (PDF أو Word أو Excel أو نص، لحد 500 سؤال)</label>
+      <input id="mandatoryFile" type="file" accept=".pdf,.docx,.xlsx,.txt,.csv,.tsv,.json">
+      <label for="mandatoryPaste">أو الصق الأسئلة كنص</label>
+      <textarea id="mandatoryPaste" placeholder="الصق الأسئلة والاختيارات والإجابات الصح هنا"></textarea>
+      <div style="height:12px"></div>
+      <button id="publishMandatoryBtn" class="gold" style="width:100%">انشر الامتحان الإجباري على الكل</button>
+      <p class="muted small" id="mandatoryStatus"></p>
+      <h2 style="margin-top:24px">الامتحانات المحفوظة</h2>
       <div id="adminExamsList"><p class="muted">بنحمّل…</p></div>
     </section>
   </div>
@@ -155,9 +212,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
-<script src="logic.js?v=13"></script>
+<script src="logic.js?v=16"></script>
 <script src="parser.js?v=7"></script>
 <script src="common.js?v=7"></script>
-<script src="admin.js?v=10"></script>
+<script src="admin.js?v=16"></script>
 </body>
 </html>

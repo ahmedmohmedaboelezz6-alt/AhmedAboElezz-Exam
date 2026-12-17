@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>المهندس احمد ابو العز — الامتحانات</title>
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=16">
 </head>
 <body class="student-page">
 <header>
@@ -15,10 +15,10 @@
 <main>
   <div id="broadcastBanner" class="banner hidden" role="status"></div>
 
-  <!-- مقدمة الصفحة: فيديو قرآن ظاهر دايمًا في أول الصفحة، قبل الدخول وبعده -->
+  <!-- مقدمة الصفحة: فيديو ظاهر في أول الصفحة، والأدمن يقدر يخفيه أو يبدّله من لوحة التحكم -->
   <section id="introAudioCard" class="card intro-audio">
     <div class="audio-body">
-      <h2>🎧 قرآن</h2>
+      <h2 id="introTitle">🎧 قرآن</h2>
       <p class="muted small">مقدمة الصفحة · الفيديو بيحاول يفتح ويشتغل لوحده، ولو المتصفح منعه هيشتغل مع أول لمسة.</p>
       <div class="intro-video-host">
         <video id="introVideo" src="intro.mp4" autoplay playsinline preload="auto"
@@ -27,7 +27,9 @@
       <div class="intro-controls">
         <button type="button" id="introAudioBtn">⏸ إيقاف</button>
         <button type="button" id="introMuteBtn">🔇 كتم</button>
+        <button type="button" id="introLikeBtn" aria-pressed="false">🤍 <span id="introLikeCount">0</span></button>
       </div>
+      <p class="muted small hidden" id="introStatus" role="status"></p>
       <p class="audio-fallback hidden" data-audio-fallback="default-quran-intro">
         لو الصوت ما اشتغلش لوحده، دوس في أي مكان في الصفحة وهيشتغل بصوت.
       </p>
@@ -95,8 +97,8 @@
     <section id="startCard" class="card hidden">
       <h2 id="startTitle"></h2>
       <p class="muted" id="startMeta"></p>
-      <label for="durationMinutes">اختار وقت الاختبار بالدقائق</label>
-      <div class="row">
+      <label for="durationMinutes" id="durationLabel">اختار وقت الاختبار بالدقائق</label>
+      <div class="row" id="durationRow">
         <input id="durationMinutes" type="number" min="1" max="600" value="30">
         <button class="secondary narrow" data-minutes="10">١٠</button>
         <button class="secondary narrow" data-minutes="20">٢٠</button>
@@ -184,9 +186,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
-<script src="logic.js?v=13"></script>
+<script src="logic.js?v=16"></script>
 <script src="parser.js?v=7"></script>
 <script src="common.js?v=7"></script>
-<script src="student.js?v=13"></script>
+<script src="student.js?v=16"></script>
 </body>
 </html>

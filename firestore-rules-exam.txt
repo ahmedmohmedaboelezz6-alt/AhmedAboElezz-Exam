@@ -1,18 +1,13 @@
 // ============================================================
-// قواعد تطبيق الامتحانات v2 + روابط صوتية — تُدمج داخل قواعد al-amair الحالية
-// الصق الكتلة دي جوه:  match /databases/{database}/documents { ... }
+// قواعد تطبيق الامتحانات v2 + روابط صوتية + تحكم في فيديو intro
+// تُدمج داخل قواعد al-amair الحالية جوه:
+//   match /databases/{database}/documents { ... }
 // من غير ما تمس أي مجموعة موجودة (المتجر وغيره).
-// لو فيه قواعد v1 لتطبيق الامتحانات، استبدلها بالكتلة دي كلها.
-// ملحوظة: لو عندك دالة isAdmin() جاهزة، تقدر تستبدل examAppIsAdmin() بيها.
+// لو فيه قواعد قديمة لتطبيق الامتحانات، استبدلها بالكتلة دي كلها.
+// الكتلة دي بتستخدم isAdmin() الموجودة أصلًا في قواعد al-amair
+// (مستند admins/<uid>)، فما تعرّفهاش تاني.
 // ============================================================
 
-function examAppIsAdmin() {
-  return request.auth != null
-    && request.auth.token.email in [
-      'ahmedmohmedaboelezz6@gmail.com',
-      'ahmedmohmedaboelezz77@gmail.com'
-    ];
-}
 function examAppSignedIn() {
   return request.auth != null;
 }
@@ -42,8 +37,8 @@ function examAppNotBlocked() {
 // إعدادات التحكم العامة: الطالب يقرأ، والأدمن فقط يغيّر
 match /examAppSettings/{docId} {
   allow get: if true;
-  allow list: if examAppIsAdmin();
-  allow create, update: if examAppIsAdmin()
+  allow list: if isAdmin();
+  allow create, update: if isAdmin()
     && docId == 'global'
     && request.resource.data.uploadsEnabled is bool
     && request.resource.data.examsEnabled is bool
@@ -60,18 +55,31 @@ match /examAppSettings/{docId} {
         || (request.resource.data.defaultDurationMinutes is int
             && request.resource.data.defaultDurationMinutes >= 1
             && request.resource.data.defaultDurationMinutes <= 600))
+    && (!('introEnabled' in request.resource.data)
+        || request.resource.data.introEnabled is bool)
+    && (!('introSource' in request.resource.data)
+        || request.resource.data.introSource in ['default', 'custom', 'none'])
+    && (!('introVideoId' in request.resource.data)
+        || examAppStr(request.resource.data.introVideoId, 0, 128))
+    && (!('introTitle' in request.resource.data)
+        || examAppStr(request.resource.data.introTitle, 0, 80))
+    && (!('broadcastStartsAtMs' in request.resource.data)
+        || (request.resource.data.broadcastStartsAtMs is int
+            && request.resource.data.broadcastStartsAtMs >= 0
+            && request.resource.data.broadcastStartsAtMs <= 4102444800000))
     && request.resource.data.keys().hasOnly(
       ['uploadsEnabled', 'examsEnabled', 'questionsOnly', 'broadcastMessage',
        'showAudio', 'showMessages', 'showResults', 'welcomeTitle', 'welcomeMessage',
-       'defaultDurationMinutes', 'updatedAt', 'updatedBy']);
-  allow delete: if examAppIsAdmin();
+       'defaultDurationMinutes', 'introEnabled', 'introSource', 'introVideoId',
+       'introTitle', 'broadcastStartsAtMs', 'updatedAt', 'updatedBy']);
+  allow delete: if isAdmin();
 }
 
 // ملف الطالب: الاسم وID الجامعة والفرقة، مربوط بحسابه المجهول
 // الطالب لا يفك حظره ولا يغيّر رقم جلسته؛ الأدمن فقط يحظر ويخرّج ويعدّل
 match /examAppStudents/{uid} {
-  allow get: if examAppIsAdmin() || (examAppSignedIn() && request.auth.uid == uid);
-  allow list: if examAppIsAdmin();
+  allow get: if isAdmin() || (examAppSignedIn() && request.auth.uid == uid);
+  allow list: if isAdmin();
   allow create: if examAppSignedIn() && request.auth.uid == uid
     && request.resource.data.uid == uid
     && examAppStr(request.resource.data.name, 2, 80)
@@ -81,7 +89,7 @@ match /examAppStudents/{uid} {
     && request.resource.data.sessionVersion == 1
     && request.resource.data.keys().hasOnly(
       ['uid', 'name', 'universityId', 'level', 'blocked', 'sessionVersion', 'updatedAt']);
-  allow update: if examAppIsAdmin()
+  allow update: if isAdmin()
       && request.resource.data.uid == uid
       && examAppStr(request.resource.data.name, 2, 80)
       && examAppStr(request.resource.data.universityId, 3, 30)
@@ -100,30 +108,37 @@ match /examAppStudents/{uid} {
       && request.resource.data.sessionVersion == resource.data.get('sessionVersion', 1)
       && request.resource.data.keys().hasOnly(
         ['uid', 'name', 'universityId', 'level', 'blocked', 'sessionVersion', 'updatedAt']));
-  allow delete: if examAppIsAdmin();
+  allow delete: if isAdmin();
 }
 
 // رسائل الأدمن: خاصة لطالب أو جماعية للكل؛ الطالب يقرأ بتاعته بس ولا يبعت
 match /examAppMessages/{messageId} {
-  allow get, list: if examAppIsAdmin()
+  allow get, list: if isAdmin()
     || (examAppSignedIn()
         && (resource.data.targetType == 'all' || resource.data.targetUid == request.auth.uid));
-  allow create: if examAppIsAdmin()
+  allow create: if isAdmin()
     && request.resource.data.targetType in ['all', 'student']
     && (request.resource.data.targetUid == null || examAppStr(request.resource.data.targetUid, 1, 128))
     && (request.resource.data.targetType == 'all' || request.resource.data.targetUid is string)
     && examAppStr(request.resource.data.targetName, 1, 80)
     && examAppStr(request.resource.data.text, 1, 1000)
+    && (!('scheduledAtMs' in request.resource.data)
+        || (request.resource.data.scheduledAtMs is int
+            && request.resource.data.scheduledAtMs >= 0
+            && request.resource.data.scheduledAtMs <= 4102444800000))
     && request.resource.data.keys().hasOnly(
-      ['targetType', 'targetUid', 'targetName', 'text', 'createdBy', 'createdAt']);
-  allow update, delete: if examAppIsAdmin();
+      ['targetType', 'targetUid', 'targetName', 'text', 'scheduledAtMs',
+       'createdBy', 'createdAt']);
+  allow update, delete: if isAdmin();
 }
 
 // الامتحانات المحفوظة: أسئلة واختيارات فقط، بلا إجابات صح
-// الإنشاء مقفول لو الأدمن قفل الرفع أو الطالب محظور
+// الطالب ينشئ امتحانًا عاديًا بس (حقول الإجباري مش في قائمته فما يقدرش
+// يعمل إجباري). الأدمن بس ينشئ امتحانًا إجباريًا بمدة ثابتة واستهداف
+// (الكل/فرقة/طلبة محددين) وجدولة بدء startsAtMs.
 match /examAppExams/{examId} {
   allow get, list: if examAppSignedIn();
-  allow create: if examAppNotBlocked() && examAppUploadsEnabled()
+  allow create: if (examAppNotBlocked() && examAppUploadsEnabled()
     && request.resource.data.createdBy == request.auth.uid
     && examAppStr(request.resource.data.title, 1, 160)
     && examAppStr(request.resource.data.createdByName, 1, 80)
@@ -133,29 +148,62 @@ match /examAppExams/{examId} {
     && request.resource.data.questions.size() <= 500
     && request.resource.data.questionCount == request.resource.data.questions.size()
     && request.resource.data.keys().hasOnly(
-      ['title', 'questions', 'questionCount', 'createdBy', 'createdByName', 'createdByLevel', 'createdAt']);
-  allow update, delete: if examAppIsAdmin();
+      ['title', 'questions', 'questionCount', 'createdBy', 'createdByName', 'createdByLevel', 'createdAt']))
+    || (isAdmin()
+    && request.resource.data.createdBy == request.auth.uid
+    && examAppStr(request.resource.data.title, 1, 160)
+    && examAppStr(request.resource.data.createdByName, 1, 80)
+    && request.resource.data.createdByLevel == 0
+    && request.resource.data.questions is list
+    && request.resource.data.questions.size() >= 1
+    && request.resource.data.questions.size() <= 500
+    && request.resource.data.questionCount == request.resource.data.questions.size()
+    && request.resource.data.mandatory == true
+    && request.resource.data.durationMinutes is int
+    && request.resource.data.durationMinutes >= 1
+    && (!exists(/databases/$(database)/documents/examAppExams/$(request.resource.data.examId))
+        || get(/databases/$(database)/documents/examAppExams/$(request.resource.data.examId)).data.get('mandatory', false) != true
+        || request.resource.data.durationMinutes ==
+           get(/databases/$(database)/documents/examAppExams/$(request.resource.data.examId)).data.durationMinutes)
+    && request.resource.data.durationMinutes <= 600
+    && request.resource.data.mandatoryTargetType in ['all', 'level', 'students']
+    && (request.resource.data.mandatoryTargetLevel == null
+        || examAppLevel(request.resource.data.mandatoryTargetLevel))
+    && (request.resource.data.mandatoryTargetType != 'level'
+        || examAppLevel(request.resource.data.mandatoryTargetLevel))
+    && request.resource.data.mandatoryTargetStudentIds is list
+    && request.resource.data.mandatoryTargetStudentIds.size() <= 500
+    && (request.resource.data.mandatoryTargetType != 'students'
+        || request.resource.data.mandatoryTargetStudentIds.size() >= 1)
+    && request.resource.data.startsAtMs is int
+    && request.resource.data.startsAtMs >= 0
+    && request.resource.data.startsAtMs <= 4102444800000
+    && request.resource.data.keys().hasOnly(
+      ['title', 'questions', 'questionCount', 'createdBy', 'createdByName',
+       'createdByLevel', 'mandatory', 'durationMinutes', 'mandatoryTargetType',
+       'mandatoryTargetLevel', 'mandatoryTargetStudentIds', 'startsAtMs', 'createdAt']));
+  allow update, delete: if isAdmin();
 }
 
 // مفاتيح الإجابات: الطالب ينشئها مع امتحانه، والأدمن فقط يقرأها
 match /examAppAnswerKeys/{examId} {
-  allow get, list: if examAppIsAdmin();
-  allow create: if examAppNotBlocked() && examAppUploadsEnabled()
+  allow get, list: if isAdmin();
+  allow create: if ((examAppNotBlocked() && examAppUploadsEnabled()) || isAdmin())
     && request.resource.data.createdBy == request.auth.uid
     && request.resource.data.examId == examId
     && request.resource.data.correct is list
     && request.resource.data.correct.size() >= 1
     && request.resource.data.correct.size() <= 500
     && request.resource.data.keys().hasOnly(['examId', 'correct', 'createdBy', 'createdAt']);
-  allow update, delete: if examAppIsAdmin();
+  allow update, delete: if isAdmin();
 }
 
 // النتائج: الطالب يسلّم بلا درجة وبلا نشر، والأدمن فقط يوافق وينشر
 // التسليم مقفول لو الامتحانات موقوفة أو وضع عرض الأسئلة بس أو الطالب محظور
 match /examAppResults/{resultId} {
-  allow get: if examAppIsAdmin()
+  allow get: if isAdmin()
     || (examAppSignedIn() && resource.data.studentUid == request.auth.uid);
-  allow list: if examAppIsAdmin()
+  allow list: if isAdmin()
     || (examAppSignedIn() && resource.data.studentUid == request.auth.uid);
   allow create: if examAppNotBlocked() && examAppExamsOpen()
     && request.resource.data.studentUid == request.auth.uid
@@ -178,26 +226,76 @@ match /examAppResults/{resultId} {
       'examId', 'examTitle', 'studentUid', 'studentName', 'universityId', 'level',
       'answers', 'totalQuestions', 'durationMinutes',
       'status', 'grade', 'percent', 'published', 'createdAt']);
-  allow update: if examAppIsAdmin()
+  allow update: if isAdmin()
     && request.resource.data.status == 'published'
     && request.resource.data.published == true
     && request.resource.data.grade is number
     && request.resource.data.percent is number
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
       ['status', 'published', 'grade', 'percent', 'details', 'publishedAt', 'publishedBy']);
-  allow delete: if examAppIsAdmin();
+  allow delete: if isAdmin();
 }
 
 // روابط صوتية ينشرها الأدمن (اسم + رابط): الطالب يقرأ ويسمع صوت بس،
 // والأدمن فقط يضيف ويحذف. لا فيديو يظهر عند الطالب في الواجهة.
 match /examAppAudioLinks/{linkId} {
   allow get, list: if examAppSignedIn();
-  allow create: if examAppIsAdmin()
+  allow create: if isAdmin()
     && examAppStr(request.resource.data.title, 1, 80)
     && examAppStr(request.resource.data.url, 8, 1000)
     && request.resource.data.url.matches('https://.*')
     && request.resource.data.kind in ['audio', 'youtube', 'facebook']
     && request.resource.data.keys().hasOnly(
       ['title', 'url', 'kind', 'createdBy', 'createdAt']);
-  allow update, delete: if examAppIsAdmin();
+  allow update, delete: if isAdmin();
+}
+
+// فيديو intro يتحكم فيه الأدمن: بيانات الفيديو + مقاطع base64 تحته.
+// القراءة للمسجلين بس، والكتابة والحذف للأدمن isAdmin() بس.
+// المقطع 300KiB ثنائي = 409600 حرف base64 بالكتير، والفيديو كله
+// لحد 10MiB = 35 مقطعًا بالكتير. الإعدادات introSource/introVideoId
+// هي اللي بتقول للطالب يشغّل الافتراضي ولا المرفوع ولا مفيش.
+match /examAppIntroVideo/{videoId} {
+  allow get, list: if examAppSignedIn();
+  allow create, update: if isAdmin()
+    && examAppStr(request.resource.data.title, 1, 80)
+    && examAppStr(request.resource.data.fileName, 1, 160)
+    && request.resource.data.mimeType in ['video/mp4', 'video/webm', 'video/quicktime']
+    && request.resource.data.sizeBytes is int
+    && request.resource.data.sizeBytes >= 1
+    && request.resource.data.sizeBytes <= 10485760
+    && request.resource.data.chunkCount is int
+    && request.resource.data.chunkCount >= 1
+    && request.resource.data.chunkCount <= 35
+    && request.resource.data.chunkBytes == 307200
+    && examAppStr(request.resource.data.version, 1, 64)
+    && examAppStr(request.resource.data.updatedBy, 1, 128)
+    && request.resource.data.keys().hasOnly(
+      ['title', 'fileName', 'mimeType', 'sizeBytes', 'chunkCount', 'chunkBytes',
+       'version', 'updatedBy', 'updatedAt']);
+  allow delete: if isAdmin();
+
+  match /chunks/{chunkId} {
+    allow get, list: if examAppSignedIn();
+    allow create, update: if isAdmin()
+      && request.resource.data.index is int
+      && request.resource.data.index >= 0
+      && request.resource.data.index <= 34
+      && examAppStr(request.resource.data.data, 1, 409600)
+      && examAppStr(request.resource.data.version, 1, 64)
+      && request.resource.data.keys().hasOnly(['index', 'data', 'version']);
+    allow delete: if isAdmin();
+  }
+}
+
+// لايك فيديو الـintro بس: مستند لكل طالب بمعرّفه، فاللايك مرة واحدة
+// ويقدر يشيله بحذف مستنده. مفيش تقييمات ولا تعليقات/آراء.
+// القراءة للمسجلين عشان العدّاد يظهر للكل، والكتابة لصاحب اللايك بس.
+match /examAppIntroLikes/{uid} {
+  allow get, list: if examAppSignedIn();
+  allow create: if examAppSignedIn() && request.auth.uid == uid
+    && request.resource.data.uid == uid
+    && request.resource.data.keys().hasOnly(['uid', 'createdAt']);
+  allow update: if false;
+  allow delete: if isAdmin() || (examAppSignedIn() && request.auth.uid == uid);
 }

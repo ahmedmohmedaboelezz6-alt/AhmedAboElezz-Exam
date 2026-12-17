@@ -16,6 +16,8 @@
   var audioLinks = [], playingEmbedId = "", audioFallbackTimer = null;
   var introAudioItem = { id: "default-quran-intro", title: "قرآن" };
   var introGestureStarted = false, introManuallyStopped = false;
+  var submittedExamIds = [];
+  var scheduleWakeTimer = null;
   var sessionAnswerKeys = {}; // مفاتيح امتحانات رفعها الطالب في الجلسة دي، للمراجعة بعد التسليم بس
   var LETTERS = window.ExamParser.LETTERS;
 
@@ -141,8 +143,10 @@
   }
   function applySettings() {
     var banner = $("broadcastBanner");
-    banner.textContent = settings.showMessages ? (settings.broadcastMessage || "") : "";
-    banner.classList.toggle("hidden", !settings.showMessages || !settings.broadcastMessage);
+    var broadcastDue = settings.broadcastStartsAtMs <= Date.now();
+    banner.textContent = settings.showMessages && broadcastDue ? (settings.broadcastMessage || "") : "";
+    banner.classList.toggle("hidden", !settings.showMessages || !broadcastDue || !settings.broadcastMessage);
+    scheduleWake();
     /* إظهار/إخفاء الأقسام من لوحة التحكم، لحظيًا */
     [["audio", settings.showAudio], ["messages", settings.showMessages],
      ["results", settings.showResults]].forEach(function (pair) {
@@ -151,9 +155,9 @@
       if (!pair[1]) $("tab-" + pair[0]).classList.add("hidden");
       if (!pair[1] && btn && btn.classList.contains("active") && me && !inExam) openTab("exams");
     });
-    /* بطاقة intro القرآن ظاهرة دايمًا في أول الصفحة، قبل الدخول وبعده،
-       وإعداد إخفاء الصوتيات بيخفي خانة الصوتيات بس مش المقدمة */
-    $("introAudioCard").classList.remove("hidden");
+    /* intro تحت تحكم الأدمن: إخفاء/حذف/فيديو مرفوع/افتراضي.
+       إعداد إخفاء الصوتيات بيخفي خانة الصوتيات بس مش المقدمة */
+    syncIntroFromSettings();
     if (!settings.showAudio) stopAllAudio("");
     if (!settings.showMessages) hideMessageModal();
     /* اسم ورسالة الترحيب */
@@ -222,9 +226,31 @@
       .onSnapshot(collect("student"), function () { messagesReady.student = true; renderMessages(); }));
   }
 
+  /* جدولة: رسالة/امتحان/رسالة عامة لسه وقتها ما جاش ما تظهرش،
+     ونصحى تلقائيًا عند أقرب وقت عشان تظهر من غير تحديث الصفحة */
+  function scheduleWake() {
+    clearTimeout(scheduleWakeTimer);
+    var now = Date.now(), next = Infinity;
+    Object.keys(messagesById).forEach(function (k) {
+      var at = Number(messagesById[k].scheduledAtMs) || 0;
+      if (at > now) next = Math.min(next, at);
+    });
+    exams.forEach(function (ex) {
+      var at = Number(ex.startsAtMs) || 0;
+      if (at > now) next = Math.min(next, at);
+    });
+    if (settings.broadcastStartsAtMs > now) next = Math.min(next, settings.broadcastStartsAtMs);
+    if (next !== Infinity) {
+      scheduleWakeTimer = setTimeout(function () {
+        applySettings(); renderMessages(); renderExams();
+      }, Math.min(next - now + 250, 2147483647));
+    }
+  }
   function visibleMessages() {
     return Object.keys(messagesById).map(function (k) { return messagesById[k]; })
-      .filter(function (m) { return L.messageVisibleTo(m, me && me.uid); });
+      .filter(function (m) {
+        return L.messageVisibleTo(m, me && me.uid) && L.messageDue(m);
+      });
   }
 
   /* أول مرة بعد التحديث: اللي الطالب شافه قبل كده في «رسائلي» ما يطلعلوش تاني،
@@ -241,6 +267,7 @@
 
   function queueBroadcastMessage() {
     if (!me || !settings.showMessages) return;
+    if (settings.broadcastStartsAtMs > Date.now()) { scheduleWake(); return; }
     var id = L.broadcastMessageId(settings.broadcastMessage);
     messageQueue = messageQueue.filter(function (m) { return !m.broadcast || String(m.id) === id; });
     if (activeMessage && activeMessage.broadcast && String(activeMessage.id) !== id) {
@@ -452,11 +479,16 @@
     startEmbedAudio(id, false);
     toast("بيشتغل الصوت بس، من غير فيديو");
   }
-  /* مقدمة القرآن: فيديو intro.mp4 ظاهر في أول الصفحة دايمًا، وبيحاول
-     يشتغل بصوت لوحده عند الفتح، ولو المتصفح منع الصوت التلقائي يشتغل
-     مكتومًا ثم بصوت مع أول لمسة في أي مكان في الصفحة */
+  /* مقدمة الصفحة تحت تحكم الأدمن: الافتراضي intro.mp4، أو فيديو رفعه
+     الأدمن مخزّن مقاطع base64 في Firestore بنجمّعه Blob هنا، أو مخفي/محذوف.
+     بيحاول يشتغل بصوت لوحده، ولو المتصفح منع الصوت التلقائي يشتغل
+     مكتومًا ثم بصوت مع أول لمسة في أي مكان في الصفحة.
+     قراءة المقاطع للمسجلين بس، فالفيديو المرفوع يظهر بعد تسجيل الدخول
+     (أو لو جلسة الطالب محفوظة من قبل) — قبل الدخول لا نعمل تسجيلًا مجهولًا
+     تلقائيًا عشان ما نخرّجش الأدمن لو فتح صفحة الطلبة من نفس المتصفح. */
   var introVideo = $("introVideo");
   var introPlaying = false;
+  var introObjectUrl = "", introLoadedKey = "", introLoadSeq = 0, introSettingsReady = false;
   function syncIntroButtons() {
     $("introAudioBtn").textContent = introPlaying ? "⏸ إيقاف" : "▶ تشغيل";
     $("introMuteBtn").textContent = introVideo.muted ? "🔊 تشغيل الصوت" : "🔇 كتم";
@@ -465,7 +497,13 @@
     var fb = document.querySelector('[data-audio-fallback="default-quran-intro"]');
     if (fb) fb.classList.toggle("hidden", !show);
   }
+  function setIntroStatus(text) {
+    var el = $("introStatus");
+    el.textContent = text || "";
+    el.classList.toggle("hidden", !text);
+  }
   function startIntroVideo(withSound) {
+    if (!settings.introEnabled || settings.introSource === "none") return;
     stopAllAudio(introAudioItem.id);
     introManuallyStopped = false;
     if (withSound) introVideo.muted = false;
@@ -486,6 +524,81 @@
     showIntroFallback(false);
     syncIntroButtons();
   }
+  function setIntroSrc(src, key) {
+    if (introLoadedKey === key) {
+      if (!introPlaying && !introManuallyStopped) startIntroVideo(true);
+      return;
+    }
+    introLoadedKey = key;
+    if (introObjectUrl && src !== introObjectUrl) {
+      URL.revokeObjectURL(introObjectUrl); introObjectUrl = "";
+    }
+    introVideo.src = src;
+    introVideo.load();
+    if (!introManuallyStopped) startIntroVideo(true);
+  }
+  function base64ToBytes(b64) {
+    var bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+  async function loadCustomIntro(videoId) {
+    var key = "custom:" + videoId;
+    if (introLoadedKey === key) {
+      if (!introPlaying && !introManuallyStopped) startIntroVideo(true);
+      return;
+    }
+    var seq = ++introLoadSeq;
+    setIntroStatus("بنحمّل فيديو المقدمة…");
+    try {
+      var metaDoc = await db.collection("examAppIntroVideo").doc(videoId).get();
+      if (seq !== introLoadSeq) return;
+      if (!metaDoc.exists) throw new Error("intro-missing");
+      var meta = metaDoc.data();
+      var snap = await db.collection("examAppIntroVideo").doc(videoId)
+        .collection("chunks").orderBy("index").get();
+      if (seq !== introLoadSeq) return;
+      var chunks = snap.docs.map(function (d) { return d.data(); })
+        .filter(function (c) { return c.version === meta.version; })
+        .sort(function (a, b) { return a.index - b.index; });
+      if (chunks.length !== Number(meta.chunkCount)) throw new Error("intro-incomplete");
+      var parts = chunks.map(function (c, idx) {
+        if (Number(c.index) !== idx) throw new Error("intro-incomplete");
+        return base64ToBytes(c.data);
+      });
+      var blob = new Blob(parts, { type: meta.mimeType || "video/mp4" });
+      if (blob.size !== Number(meta.sizeBytes)) throw new Error("intro-size");
+      if (introObjectUrl) URL.revokeObjectURL(introObjectUrl);
+      introObjectUrl = URL.createObjectURL(blob);
+      setIntroStatus("");
+      setIntroSrc(introObjectUrl, key);
+    } catch (e) {
+      if (seq !== introLoadSeq) return;
+      setIntroStatus("معرفناش نحمّل فيديو المقدمة المرفوع، شغّلنا الافتراضي مؤقتًا.");
+      setIntroSrc("intro.mp4", "default-fallback:" + videoId);
+    }
+  }
+  function syncIntroFromSettings() {
+    introSettingsReady = true;
+    $("introTitle").textContent = "🎧 " + (settings.introTitle || "قرآن");
+    var visible = settings.introEnabled && settings.introSource !== "none";
+    $("introAudioCard").classList.toggle("hidden", !visible);
+    if (!visible) { introLoadSeq++; stopIntroVideo(); return; }
+    if (settings.introSource === "custom" && settings.introVideoId) {
+      if (auth.currentUser) { loadCustomIntro(settings.introVideoId); }
+      else {
+        introLoadSeq++;
+        stopIntroVideo();
+        setIntroStatus("سجّل دخول عشان يظهر فيديو المقدمة.");
+      }
+      return;
+    }
+    setIntroStatus("");
+    setIntroSrc("intro.mp4", "default");
+  }
+  auth.onAuthStateChanged(function () {
+    if (introSettingsReady) syncIntroFromSettings();
+  });
   introVideo.addEventListener("play", function () {
     introPlaying = true;
     if (!introVideo.muted) showIntroFallback(false);
@@ -505,16 +618,47 @@
     if (!introVideo.muted && !introPlaying && !introManuallyStopped) startIntroVideo(true);
     syncIntroButtons();
   };
+  /* لايك الـintro بس: مرة واحدة لكل طالب ويقدر يشيله، والعدد عند الكل */
+  var introLiked = false, introLikesUnsub = null;
+  function renderIntroLike(count) {
+    $("introLikeCount").textContent = count;
+    $("introLikeBtn").firstChild.textContent = introLiked ? "❤️ " : "🤍 ";
+    $("introLikeBtn").setAttribute("aria-pressed", introLiked ? "true" : "false");
+  }
+  function subscribeIntroLikes() {
+    if (introLikesUnsub) { introLikesUnsub(); introLikesUnsub = null; }
+    if (!auth.currentUser) { introLiked = false; renderIntroLike(0); return; }
+    introLikesUnsub = db.collection("examAppIntroLikes").limit(1000)
+      .onSnapshot(function (snap) {
+        introLiked = snap.docs.some(function (d) { return d.id === auth.currentUser.uid; });
+        renderIntroLike(snap.size);
+      }, function () { /* العدّاد يفضل زي ما هو لو القراءة فشلت */ });
+  }
+  $("introLikeBtn").onclick = async function () {
+    if (!auth.currentUser) return toast("سجّل دخول الأول عشان تعمل لايك", true);
+    var ref = db.collection("examAppIntroLikes").doc(auth.currentUser.uid);
+    this.disabled = true;
+    try {
+      if (introLiked) await ref.delete();
+      else await ref.set({ uid: auth.currentUser.uid,
+        createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+    } catch (e) {
+      toast("معرفناش نسجّل اللايك، جرّب تاني", true);
+    } finally { this.disabled = false; }
+  };
+  auth.onAuthStateChanged(function () { subscribeIntroLikes(); });
   renderAudioLinks();
-  startIntroVideo(true);
+  /* ما نشغّلش قبل أول إعدادات، عشان لو الأدمن مخفي/شايل الفيديو ما يظهرش لحظة */
+  introVideo.pause();
   ["pointerdown", "touchstart", "keydown"].forEach(function (ev) {
     document.addEventListener(ev, function (e) {
       if (introGestureStarted || introManuallyStopped) return;
+      if (!settings.introEnabled || settings.introSource === "none") return;
       if (e.target && e.target.closest &&
-          e.target.closest("#introAudioBtn,#introMuteBtn,#introVideo")) return;
+          e.target.closest("#introAudioBtn,#introMuteBtn,#introVideo,#introLikeBtn")) return;
       introGestureStarted = true;
       startIntroVideo(true);
-      toast("اشتغل فيديو القرآن");
+      toast("اشتغل فيديو المقدمة");
     }, { passive: true });
   });
 
@@ -548,19 +692,39 @@
   }
   function renderExams() {
     if (!me) return;
+    scheduleWake();
     var mode = L.examMode(settings);
-    $("examsList").innerHTML = exams.length ? exams.map(function (ex) {
+    var pending = L.pendingMandatoryExam(exams, submittedExamIds, me);
+    /* الإجباري قبل وقته ما يظهرش خالص، ولغير المستهدفين ما يظهرش أصلًا */
+    var visible = exams.filter(function (ex) {
+      return !L.isMandatoryExam(ex) ||
+        (L.mandatoryAppliesTo(ex, me) && L.examStarted(ex));
+    }).slice().sort(function (a, b) {
+      return (L.isMandatoryExam(b) ? 1 : 0) - (L.isMandatoryExam(a) ? 1 : 0);
+    });
+    var notice = pending && mode === "test"
+      ? '<div class="notice">⚠️ عندك امتحان إجباري: ' + esc(pending.title) +
+        " · مدته ثابتة " + L.mandatoryDuration(pending) +
+        " دقيقة، ولازم تخلّصه قبل أي امتحان تاني.</div>"
+      : "";
+    $("examsList").innerHTML = notice + (visible.length ? visible.map(function (ex) {
+      var mandatory = L.isMandatoryExam(ex);
+      var done = submittedExamIds.map(String).indexOf(String(ex.id)) >= 0;
       var action = mode === "test"
-        ? '<button data-exam="' + ex.id + '">اختبار</button>'
+        ? '<button data-exam="' + ex.id + '">' +
+          (mandatory && !done ? "ابدأ الإجباري" : "اختبار") + "</button>"
         : mode === "view-only"
           ? '<button class="gold" data-view="' + ex.id + '">عرض الأسئلة</button>'
           : '<button disabled>الامتحانات موقوفة</button>';
-      return '<div class="exam-item"><div><strong>' + esc(ex.title) + "</strong>" +
+      return '<div class="exam-item"><div><strong>' + esc(ex.title) + "</strong> " +
+        (mandatory ? '<span class="badge blocked">إجباري · ' + L.mandatoryDuration(ex) +
+          " دقيقة ثابتة</span>" : "") +
+        (mandatory && done ? ' <span class="badge published">اتسلّم</span>' : "") +
         '<div class="muted small">' + ex.questionCount + " سؤال · رفعه " + esc(ex.createdByName || "") +
         (ex.createdByLevel ? " · " + L.levelLabel(ex.createdByLevel) : "") +
         " · " + fmtDate(ex.createdAt) + "</div></div>" + action + "</div>";
     }).join("") : '<p class="muted">لسه مفيش امتحانات محفوظة.' +
-      (L.canUpload(settings, me) ? " ارفع ملف أسئلة من خانة «رفع ملف أسئلة»." : "") + "</p>";
+      (L.canUpload(settings, me) ? " ارفع ملف أسئلة من خانة «رفع ملف أسئلة»." : "") + "</p>");
     $("examsList").querySelectorAll("[data-exam]").forEach(function (btn) {
       btn.onclick = function () { askDuration(btn.dataset.exam); };
     });
@@ -586,11 +750,29 @@
 
   function askDuration(examId) {
     if (!L.canTakeExam(settings, me)) return toast("الامتحانات مش متاحة دلوقتي", true);
+    var pending = L.pendingMandatoryExam(exams, submittedExamIds, me);
+    if (pending && String(pending.id) !== String(examId)) {
+      toast("لازم تخلّص الامتحان الإجباري الأول: " + pending.title, true);
+      examId = pending.id;
+    }
     currentExam = exams.find(function (e) { return e.id === examId; });
     if (!currentExam) return;
+    if (L.isMandatoryExam(currentExam) &&
+        (!L.mandatoryAppliesTo(currentExam, me) || !L.examStarted(currentExam))) {
+      return toast("الامتحان ده مش متاح ليك دلوقتي", true);
+    }
+    var fixed = L.mandatoryDuration(currentExam);
     $("startTitle").textContent = currentExam.title;
-    $("startMeta").textContent = currentExam.questionCount + " سؤال";
-    $("durationMinutes").value = settings.defaultDurationMinutes;
+    $("startMeta").textContent = currentExam.questionCount + " سؤال" +
+      (fixed ? " · امتحان إجباري مدته ثابتة " + fixed + " دقيقة" : "");
+    $("durationLabel").textContent = fixed
+      ? "مدة الامتحان الإجباري ثابتة بالدقائق (ما تقدرش تغيّرها)"
+      : "اختار وقت الاختبار بالدقائق";
+    $("durationMinutes").value = fixed || settings.defaultDurationMinutes;
+    $("durationMinutes").disabled = !!fixed;
+    document.querySelectorAll("[data-minutes]").forEach(function (b) {
+      b.classList.toggle("hidden", !!fixed);
+    });
     $("startCard").classList.remove("hidden");
     $("startCard").scrollIntoView({ behavior: "smooth" });
   }
@@ -602,7 +784,8 @@
   /* ---------- الاختبار ---------- */
   $("beginExamBtn").onclick = function () {
     if (!L.canTakeExam(settings, me)) return toast("الامتحانات مش متاحة دلوقتي", true);
-    durationMinutes = Math.min(600, Math.max(1, parseInt($("durationMinutes").value, 10) || 30));
+    durationMinutes = L.mandatoryDuration(currentExam) ||
+      Math.min(600, Math.max(1, parseInt($("durationMinutes").value, 10) || 30));
     answers = currentExam.questions.map(function () { return -1; });
     qIndex = 0;
     secondsLeft = durationMinutes * 60;
@@ -671,6 +854,10 @@
         published: false,
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
       });
+      if (submittedExamIds.map(String).indexOf(String(currentExam.id)) < 0) {
+        submittedExamIds.push(currentExam.id);
+      }
+      renderExams();
       toast("اتسلّم الاختبار، نتيجتك قيد المراجعة");
       $("examCard").classList.add("hidden");
       openTab("results");
@@ -881,10 +1068,12 @@
     if (!me) return;
     try {
       var snap = await db.collection("examAppResults").where("studentUid", "==", me.uid).get();
-      var results = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); })
-        .sort(function (a, b) {
-          return ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0);
-        });
+      var results = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+      submittedExamIds = results.map(function (r) { return r.examId; }).filter(Boolean);
+      renderExams();
+      results.sort(function (a, b) {
+        return ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0);
+      });
       $("resultsList").innerHTML = results.length ? results.map(function (r) {
         var published = r.published === true;
         return '<div class="result-item"><div><strong>' + esc(r.examTitle) + "</strong>" +
