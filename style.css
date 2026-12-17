@@ -6,9 +6,10 @@
   --gold:#e8c15a;--gold2:#b98a2e;--danger:#ef4444;--ok:#22c55e;--warn:#f59e0b;
   --border:rgba(120,150,200,.28);--shadow:0 18px 45px rgba(0,0,0,.45);
 }
-html{scroll-behavior:smooth}
+html{scroll-behavior:smooth;overflow-x:clip;-webkit-text-size-adjust:100%}
 body{
-  margin:0;font-family:"Segoe UI",Tahoma,Arial,sans-serif;color:var(--text);direction:rtl;min-height:100vh;
+  margin:0;font-family:"Segoe UI",Tahoma,Arial,sans-serif;color:var(--text);direction:rtl;min-height:100vh;min-height:100dvh;
+  overflow-x:clip;overflow-wrap:break-word;-webkit-tap-highlight-color:transparent;
   background:
     radial-gradient(900px 480px at 85% -10%,rgba(20,184,166,.28),transparent 60%),
     radial-gradient(800px 460px at 5% 0%,rgba(232,193,90,.16),transparent 55%),
@@ -36,7 +37,9 @@ header h1{
   animation:shine 7s linear infinite;
 }
 header p{color:var(--muted);margin:7px 0 0;font-size:15px}
-main{max-width:920px;margin:0 auto;padding:14px 14px 100px}
+main{max-width:920px;margin:0 auto;padding:14px 14px 100px;width:100%}
+img,video,canvas,svg{max-width:100%}
+.card,.exam-item,.result-item,.student-item,.message-item,.review-q,.banner,.notice{min-width:0;overflow-wrap:anywhere}
 .card{
   background:linear-gradient(165deg,var(--card2),var(--card));
   border:1px solid var(--border);border-radius:22px;padding:20px;margin:16px 0;
@@ -45,14 +48,15 @@ main{max-width:920px;margin:0 auto;padding:14px 14px 100px}
 .card h2{margin:0 0 12px;font-size:21px}
 label{display:block;margin:13px 0 6px;color:var(--muted);font-weight:700}
 input,textarea,select{
-  width:100%;padding:13px 14px;border-radius:14px;border:1px solid var(--border);
+  width:100%;min-width:0;min-height:54px;padding:14px;border-radius:14px;border:1px solid var(--border);
   background:rgba(9,16,30,.85);color:var(--text);font-size:16px;font-family:inherit;
   transition:border-color .2s,box-shadow .2s;
 }
 input:focus,textarea:focus,select:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px rgba(20,184,166,.25)}
 textarea{min-height:110px;resize:vertical}
 button{
-  cursor:pointer;border:0;border-radius:14px;padding:13px 20px;font-size:16px;font-weight:800;font-family:inherit;
+  cursor:pointer;border:0;border-radius:14px;padding:14px 20px;min-height:52px;font-size:16px;font-weight:800;font-family:inherit;
+  touch-action:manipulation;white-space:normal;overflow-wrap:anywhere;
   background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;
   transition:transform .16s,box-shadow .16s,opacity .16s;box-shadow:0 8px 22px rgba(14,165,233,.25);
 }
@@ -63,7 +67,7 @@ button.secondary{background:linear-gradient(135deg,#26395e,#1b2a47);box-shadow:n
 button.gold{background:linear-gradient(135deg,var(--gold),var(--gold2));color:#231a04}
 button.danger{background:linear-gradient(135deg,#f87171,var(--danger));box-shadow:none}
 button.ghost{background:transparent;border:1px solid var(--border);color:var(--text);box-shadow:none}
-.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:1}.row .narrow{flex:0 0 auto}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:1 1 0;min-width:0}.row .narrow{flex:0 0 auto}
 .tabs{
   display:flex;gap:8px;position:sticky;top:0;z-index:6;overflow-x:auto;scrollbar-width:none;
   background:rgba(7,13,26,.9);backdrop-filter:blur(12px);padding:10px 2px;border-radius:0 0 18px 18px;
@@ -129,9 +133,84 @@ button.ghost{background:transparent;border:1px solid var(--border);color:var(--t
   flex:0 0 auto;width:50px;height:50px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:20px;color:#231a04;
   background:linear-gradient(135deg,var(--gold),#f6e2a3);
 }
-@media(max-width:560px){
-  .exam-item,.result-item,.student-item{flex-direction:column;align-items:stretch;text-align:center}
-  .card{padding:16px}.tabs button{font-size:14px;padding:11px 13px}
+/* ===== التليفون: تنقل سفلي ثابت وبطاقات عمودية بلا فيض أفقي ===== */
+@media(max-width:700px){
+  header{padding:20px 12px 4px}
+  header .crown{font-size:28px}
+  header h1{font-size:clamp(24px,8vw,34px);line-height:1.25}
+  header p{font-size:14px}
+  main{padding:10px 10px calc(150px + env(safe-area-inset-bottom))}
+  .card{padding:16px 14px;margin:12px 0;border-radius:18px}
+  .card h2{font-size:19px;line-height:1.4}
+  label{margin:14px 0 7px}
+  input,textarea,select{font-size:16px;padding:15px 14px}
+  button{padding:14px 16px}
+  /* شريط تنقل سفلي واضح بدل التبويبات العلوية */
+  .tabs{
+    position:fixed;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));right:8px;left:8px;z-index:50;
+    display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;overflow:visible;
+    padding:8px;border:1px solid var(--border);border-radius:20px;
+    background:rgba(10,18,34,.96);box-shadow:0 14px 38px rgba(0,0,0,.55);
+  }
+  .tabs button{
+    flex:none;min-width:0;min-height:56px;padding:8px 3px;border-radius:14px;
+    font-size:12.5px;line-height:1.35;white-space:normal;
+  }
+  .tabs button[data-tab="exams"]::before{content:"📚 ";display:block;font-size:18px}
+  .tabs button[data-tab="upload"]::before{content:"📤 ";display:block;font-size:18px}
+  .tabs button[data-tab="messages"]::before{content:"✉️ ";display:block;font-size:18px}
+  .tabs button[data-tab="results"]::before{content:"🏆 ";display:block;font-size:18px}
+  .tabs button[data-tab="control"]::before{content:"🎛️ ";display:block;font-size:18px}
+  .tabs button[data-tab="students"]::before{content:"🎓 ";display:block;font-size:18px}
+  .tabs button[data-tab="pending"]::before{content:"⏳ ";display:block;font-size:18px}
+  .tabs button[data-tab="all"]::before{content:"📋 ";display:block;font-size:18px}
+  .tabs .badge{font-size:10px;padding:1px 7px}
+  /* لوحة التحكم فيها ٦ تبويبات: صفان من ثلاثة عشان الكلام يفضل مقروء */
+  .admin-page .tabs{grid-auto-flow:row;grid-template-columns:repeat(3,1fr)}
+  .admin-page main{padding-bottom:calc(205px + env(safe-area-inset-bottom))}
+  .admin-page .toast{bottom:calc(158px + env(safe-area-inset-bottom))}
+  /* بطاقات الطلبة والنتائج والامتحانات عمودية قابلة للقراءة */
+  .exam-item,.result-item,.student-item,.message-item{
+    flex-direction:column;align-items:stretch;text-align:right;gap:10px;padding:15px 14px;
+  }
+  .exam-item>div,.result-item>div,.student-item>div,.message-item>div{min-width:0;max-width:100%}
+  .exam-item button,.result-item button,.student-item button,.message-item button{width:100%}
+  .result-item .row{width:100%}
+  .student-item .avatar{margin:0 auto}
+  .badge{white-space:normal;line-height:1.5}
+  /* صفوف الأزرار والبحث تتكدس بدل ما تتزنق */
+  .row{gap:9px}
+  .row>button,.row>input,.row>select{flex:1 1 42%}
+  .row>select{flex-basis:100%!important;width:100%}
+  #studentSearch{flex-basis:100%}
+  #durationMinutes{flex:1 1 100%;text-align:center;font-size:19px;font-weight:800}
+  button[data-minutes]{flex:1 1 20%;padding:12px 4px}
+  #logoutBtn,#adminLogout{flex:1 1 100%;width:100%}
+  .card.row .avatar{margin:0}
+  /* الاختبار */
+  .timer{font-size:32px}
+  #questionText{font-size:20px;line-height:1.65}
+  .choice{min-height:58px;padding:15px 14px;font-size:16px;line-height:1.6}
+  .review-q{padding:14px 12px;line-height:1.65}
+  .review-q .choice{min-height:52px;font-size:15px}
+  .grade{font-size:40px}
+  /* لوحة التحكم */
+  .stat-grid{grid-template-columns:1fr 1fr;gap:9px}
+  .stat{padding:13px 8px;font-size:14px}
+  .stat b{font-size:25px}
+  .switch-row{gap:10px;padding:15px 0}
+  .switch{width:66px;height:38px}
+  .switch .track::after{width:30px;height:30px}
+  .switch input:checked + .track::after{transform:translateX(-28px)}
+  .drop{padding:24px 14px;line-height:1.8}
+  .drop button{display:block;width:100%;margin-top:12px}
+  .banner,.notice{padding:14px;line-height:1.7}
+  .toast{bottom:calc(96px + env(safe-area-inset-bottom));width:max-content;max-width:calc(100vw - 24px)}
+}
+@media(max-width:380px){
+  .tabs button{font-size:11.5px;padding:7px 2px}
+  .stat-grid{grid-template-columns:1fr 1fr}
+  button{font-size:15px}
 }
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
