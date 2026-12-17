@@ -1,9 +1,11 @@
 /* مشترك بين صفحة الطلبة ولوحة التحكم */
 (function () {
   "use strict";
-  firebase.initializeApp(window.FIREBASE_CONFIG);
-  window.db = firebase.firestore();
-  window.auth = firebase.auth();
+  /* لوحة التحكم لها جلسة Firebase منفصلة عن دخول الطالب المجهول على نفس الجهاز */
+  var isAdminPage = /admin\.html$/.test(location.pathname);
+  var app = firebase.initializeApp(window.FIREBASE_CONFIG, isAdminPage ? "exam-admin" : "[DEFAULT]");
+  window.db = app.firestore();
+  window.auth = app.auth();
 
   window.$ = function (id) { return document.getElementById(id); };
   window.esc = function (s) {

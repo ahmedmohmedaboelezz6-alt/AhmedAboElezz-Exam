@@ -9,6 +9,12 @@
   var resultsCache = [];
   var settings = L.defaultSettings();
 
+  /* جلسة الأدمن محفوظة محليًا: يسجّل مرة واحدة بس، ولا يخرج إلا بزر تسجيل الخروج */
+  var adminAuthReady = auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL)
+    .catch(function () { /* لو المتصفح رفض الحفظ المحلي، نكمل بالجلسة الحالية */ });
+  adminAuthReady.then(function () {
+    return auth.getRedirectResult().catch(function () { return null; });
+  }).then(function () {
   auth.onAuthStateChanged(function (user) {
     if (user && !user.isAnonymous && window.ADMIN_EMAILS.indexOf(user.email) >= 0) {
       admin = user;
@@ -28,10 +34,18 @@
       }
     }
   });
+  });
 
   $("googleBtn").onclick = function () {
-    auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())
-      .catch(function () { toast("معرفناش نسجّل الدخول، جرّب تاني", true); });
+    var provider = new firebase.auth.GoogleAuthProvider();
+    adminAuthReady.then(function () {
+      return auth.signInWithPopup(provider);
+    }).catch(function (e) {
+      if (e && (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment")) {
+        return auth.signInWithRedirect(provider);
+      }
+      toast("معرفناش نسجّل الدخول، جرّب تاني", true);
+    });
   };
   $("adminLogout").onclick = function () { auth.signOut(); };
 

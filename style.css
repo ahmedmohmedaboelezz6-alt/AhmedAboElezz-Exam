@@ -133,6 +133,32 @@ button.ghost{background:transparent;border:1px solid var(--border);color:var(--t
   flex:0 0 auto;width:50px;height:50px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:20px;color:#231a04;
   background:linear-gradient(135deg,var(--gold),#f6e2a3);
 }
+/* ===== نافذة رسالة الإدارة الحاجبة ===== */
+body.message-open{overflow:hidden}
+.message-modal{
+  position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:18px;
+  background:rgba(2,6,16,.82);backdrop-filter:blur(8px);
+}
+.message-modal-card{
+  position:relative;width:min(560px,100%);max-height:calc(100dvh - 36px);overflow:auto;
+  background:linear-gradient(165deg,var(--card2),var(--card));border:1px solid rgba(232,193,90,.65);
+  border-radius:24px;padding:30px 24px 24px;box-shadow:var(--shadow);animation:rise .4s ease both;
+  overflow-wrap:anywhere;
+}
+.message-modal-card h2{margin:14px 0 10px;font-size:25px;line-height:1.45}
+.message-modal-card p{margin:0 0 16px;font-size:19px;line-height:1.9;white-space:pre-wrap}
+.message-modal-close{
+  position:absolute;top:12px;left:12px;width:52px;height:52px;min-height:52px;padding:0;
+  border-radius:50%;font-size:34px;line-height:1;background:linear-gradient(135deg,#f87171,var(--danger));
+}
+.message-modal-close:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+#messageModalCount{margin-top:8px;font-weight:800;color:var(--gold)}
+@media(max-width:700px){
+  .message-modal{padding:12px}
+  .message-modal-card{padding:28px 18px 20px;border-radius:20px}
+  .message-modal-card h2{font-size:22px}
+  .message-modal-card p{font-size:18px}
+}
 /* ===== التليفون: تنقل سفلي ثابت وبطاقات عمودية بلا فيض أفقي ===== */
 @media(max-width:700px){
   header{padding:20px 12px 4px}

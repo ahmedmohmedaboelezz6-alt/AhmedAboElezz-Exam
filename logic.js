@@ -71,6 +71,42 @@
     return message.targetType === "student" && !!uid && message.targetUid === uid;
   }
 
+  function messageTime(message) {
+    var at = message && message.createdAt;
+    if (!at) return 0;
+    if (typeof at.seconds === "number") return at.seconds * 1000;
+    if (typeof at.toMillis === "function") return at.toMillis();
+    var parsed = Date.parse(at);
+    return isNaN(parsed) ? 0 : parsed;
+  }
+
+  /* رسائل النافذة الحاجبة: الأقدم أولًا، ومن غير تكرار أو رسائل اتقفلت قبل كده */
+  function unseenMessages(messages, dismissedIds) {
+    var dismissed = {};
+    (Array.isArray(dismissedIds) ? dismissedIds : []).forEach(function (id) {
+      dismissed[String(id)] = true;
+    });
+    var seenInList = {};
+    return (Array.isArray(messages) ? messages : [])
+      .filter(function (message) {
+        if (!message || !message.id || dismissed[String(message.id)] || seenInList[String(message.id)]) return false;
+        seenInList[String(message.id)] = true;
+        return true;
+      })
+      .sort(function (a, b) {
+        return messageTime(a) - messageTime(b) || String(a.id).localeCompare(String(b.id));
+      });
+  }
+
+  /* مفتاح ثابت لرسالة الإعدادات العامة، عشان نفس النص ما يظهرش تاني بعد قفله */
+  function broadcastMessageId(text) {
+    var clean = String(text || "").trim();
+    if (!clean) return "";
+    var hash = 5381;
+    for (var i = 0; i < clean.length; i++) hash = ((hash << 5) + hash + clean.charCodeAt(i)) >>> 0;
+    return "broadcast:" + hash.toString(36) + ":" + clean.length;
+  }
+
   function validateRegistration(name, universityId, level) {
     if (!name || String(name).trim().length < 2) return "اكتب اسمك الأول";
     if (String(name).trim().length > 80) return "الاسم طويل قوي، اختصره شوية";
@@ -298,6 +334,8 @@
     sessionVersionOf: sessionVersionOf,
     sessionState: sessionState,
     messageVisibleTo: messageVisibleTo,
+    unseenMessages: unseenMessages,
+    broadcastMessageId: broadcastMessageId,
     validateRegistration: validateRegistration,
     MAX_QUESTIONS_PER_EXAM: MAX_QUESTIONS_PER_EXAM,
     MAX_EXAM_DOC_BYTES: MAX_EXAM_DOC_BYTES,

@@ -10,6 +10,9 @@
   var inExam = false;
   var unsubs = [];
   var messagesById = {};
+  var allMessagesById = {}, privateMessagesById = {};
+  var messagesReady = { all: false, student: false };
+  var messageQueue = [], activeMessage = null;
   var sessionAnswerKeys = {}; // مفاتيح امتحانات رفعها الطالب في الجلسة دي، للمراجعة بعد التسليم بس
   var LETTERS = window.ExamParser.LETTERS;
 
@@ -88,7 +91,7 @@
   };
 
   async function forceLogout(message) {
-    stopTimer(); inExam = false; clearSubs(); me = null;
+    stopTimer(); inExam = false; clearSubs(); hideMessageModal(); me = null;
     try { await auth.signOut(); } catch (e) {}
     $("app").classList.add("hidden");
     $("examCard").classList.add("hidden");
@@ -103,6 +106,7 @@
     renderWho();
     subscribeProfile();
     subscribeMessages();
+    queueBroadcastMessage();
     loadExams();
     loadResults();
   }
@@ -134,6 +138,7 @@
     var banner = $("broadcastBanner");
     banner.textContent = settings.broadcastMessage || "";
     banner.classList.toggle("hidden", !settings.broadcastMessage);
+    queueBroadcastMessage();
 
     var uploadOk = L.canUpload(settings, me);
     $("uploadBody").classList.toggle("hidden", !uploadOk);
@@ -157,24 +162,139 @@
   }
 
   /* ---------- الرسائل ---------- */
+  function dismissedMessagesKey() { return "examMessagesDismissed:" + me.uid; }
+  function dismissedMessageIds() {
+    try {
+      var ids = JSON.parse(localStorage.getItem(dismissedMessagesKey()) || "null");
+      return Array.isArray(ids) ? ids.map(String) : null;
+    } catch (e) { return null; }
+  }
+  function saveDismissedMessageIds(ids) {
+    try { localStorage.setItem(dismissedMessagesKey(), JSON.stringify(ids.slice(-500))); } catch (e) {}
+  }
+  function markMessageDismissed(id) {
+    var ids = dismissedMessageIds() || [];
+    if (ids.indexOf(String(id)) < 0) ids.push(String(id));
+    saveDismissedMessageIds(ids);
+  }
+
   function subscribeMessages() {
-    messagesById = {};
-    function collect(snap) {
-      snap.docs.forEach(function (d) { messagesById[d.id] = Object.assign({ id: d.id }, d.data()); });
+    messagesById = {}; allMessagesById = {}; privateMessagesById = {};
+    messagesReady = { all: false, student: false };
+    messageQueue = []; activeMessage = null;
+    function collect(kind) {
+      return function (snap) {
+        var next = {};
+        snap.docs.forEach(function (d) { next[d.id] = Object.assign({ id: d.id }, d.data()); });
+        if (kind === "all") allMessagesById = next; else privateMessagesById = next;
+        messagesReady[kind] = true;
+        messagesById = Object.assign({}, allMessagesById, privateMessagesById);
+        renderMessages();
+      };
+    }
+    unsubs.push(db.collection("examAppMessages").where("targetType", "==", "all")
+      .onSnapshot(collect("all"), function () { messagesReady.all = true; renderMessages(); }));
+    unsubs.push(db.collection("examAppMessages").where("targetUid", "==", me.uid)
+      .onSnapshot(collect("student"), function () { messagesReady.student = true; renderMessages(); }));
+  }
+
+  function visibleMessages() {
+    return Object.keys(messagesById).map(function (k) { return messagesById[k]; })
+      .filter(function (m) { return L.messageVisibleTo(m, me && me.uid); });
+  }
+
+  /* أول مرة بعد التحديث: اللي الطالب شافه قبل كده في «رسائلي» ما يطلعلوش تاني،
+     والجديد بس هو اللي يحجب الصفحة. */
+  function initialDismissedIds(list) {
+    var seenCount = Number(localStorage.getItem("examMessagesSeen:" + me.uid) || 0);
+    if (!(seenCount > 0)) return [];
+    var newestFirst = list.slice().sort(function (a, b) {
+      return ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0);
+    });
+    return newestFirst.slice(0, Math.min(seenCount, newestFirst.length))
+      .map(function (m) { return String(m.id); });
+  }
+
+  function queueBroadcastMessage() {
+    if (!me) return;
+    var id = L.broadcastMessageId(settings.broadcastMessage);
+    messageQueue = messageQueue.filter(function (m) { return !m.broadcast || String(m.id) === id; });
+    if (activeMessage && activeMessage.broadcast && String(activeMessage.id) !== id) {
+      activeMessage = null;
+      $("messageModal").classList.add("hidden");
+      document.body.classList.remove("message-open");
+      showNextMessage();
+    }
+    if (!settings.broadcastMessage) return;
+    var dismissed = dismissedMessageIds();
+    if (dismissed === null) return; /* renderMessages هيهيّئ المحفوظ بعد أول قراءة للرسائل */
+    queueMessages([{ id: id, targetType: "all", text: settings.broadcastMessage, broadcast: true }], dismissed);
+  }
+
+  function queueMessages(list, dismissed) {
+    var queuedIds = {};
+    messageQueue.forEach(function (m) { queuedIds[String(m.id)] = true; });
+    if (activeMessage) queuedIds[String(activeMessage.id)] = true;
+    L.unseenMessages(list, dismissed).forEach(function (message) {
+      if (!queuedIds[String(message.id)]) messageQueue.push(message);
+    });
+    messageQueue = L.unseenMessages(messageQueue, dismissed);
+    showNextMessage();
+  }
+
+  function showNextMessage() {
+    if (activeMessage || !me) return;
+    activeMessage = messageQueue.shift() || null;
+    if (!activeMessage) return hideMessageModal();
+    $("messageModalBadge").textContent = activeMessage.broadcast || activeMessage.targetType === "all"
+      ? "رسالة لكل الطلبة" : "رسالة خاصة ليك";
+    $("messageModalText").textContent = activeMessage.text || "";
+    $("messageModalDate").textContent = activeMessage.createdAt ? fmtDate(activeMessage.createdAt) : "";
+    $("messageModalCount").textContent = messageQueue.length
+      ? "لسه فيه " + messageQueue.length + " رسالة بعد دي" : "";
+    $("messageModal").classList.remove("hidden");
+    document.body.classList.add("message-open");
+    $("messageModalClose").focus();
+  }
+
+  function hideMessageModal() {
+    messageQueue = []; activeMessage = null;
+    var modal = $("messageModal");
+    if (modal) modal.classList.add("hidden");
+    document.body.classList.remove("message-open");
+  }
+
+  /* الإغلاق بـ X بس: لا ضغطة بره النافذة ولا Escape يقفلوها */
+  $("messageModalClose").onclick = function () {
+    if (!activeMessage || !me) return;
+    markMessageDismissed(activeMessage.id);
+    activeMessage = null;
+    if (messageQueue.length) showNextMessage();
+    else {
+      hideMessageModal();
       renderMessages();
     }
-    unsubs.push(db.collection("examAppMessages").where("targetType", "==", "all").onSnapshot(collect, function () {}));
-    unsubs.push(db.collection("examAppMessages").where("targetUid", "==", me.uid).onSnapshot(collect, function () {}));
-  }
+  };
+  $("messageModal").addEventListener("keydown", function (event) {
+    if (event.key === "Escape") event.preventDefault();
+    if (event.key === "Tab") {
+      event.preventDefault();
+      $("messageModalClose").focus();
+    }
+  });
+
   function renderMessages() {
-    var list = Object.keys(messagesById).map(function (k) { return messagesById[k]; })
-      .filter(function (m) { return L.messageVisibleTo(m, me && me.uid); })
-      .sort(function (a, b) {
-        return ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0);
-      });
-    var seenKey = "examMessagesSeen:" + me.uid;
-    var seen = Number(localStorage.getItem(seenKey) || 0);
-    $("messagesBadge").classList.toggle("hidden", list.length <= seen);
+    if (!me) return;
+    var list = visibleMessages().sort(function (a, b) {
+      return ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0);
+    });
+    var dismissed = dismissedMessageIds();
+    if (dismissed === null && messagesReady.all && messagesReady.student) {
+      dismissed = initialDismissedIds(list);
+      saveDismissedMessageIds(dismissed);
+    }
+    var unseen = dismissed === null ? [] : L.unseenMessages(list, dismissed);
+    $("messagesBadge").classList.toggle("hidden", unseen.length === 0);
     $("messagesList").innerHTML = list.length ? list.map(function (m) {
       return '<div class="message-item"><div><span class="badge ' +
         (m.targetType === "all" ? "level" : "live") + '">' +
@@ -182,9 +302,21 @@
         "<div style=\"margin-top:8px\">" + esc(m.text) + "</div>" +
         '<div class="muted small">' + fmtDate(m.createdAt) + "</div></div></div>";
     }).join("") : '<p class="muted">لسه مفيش رسائل ليك.</p>';
-    if (!$("tab-messages").classList.contains("hidden")) {
-      localStorage.setItem(seenKey, String(list.length));
-      $("messagesBadge").classList.add("hidden");
+
+    /* رسالة اتحذفت من الإدارة ما تفضلش محجوبة في الطابور */
+    var currentIds = {};
+    list.forEach(function (m) { currentIds[String(m.id)] = true; });
+    messageQueue = messageQueue.filter(function (m) { return m.broadcast || currentIds[String(m.id)]; });
+    if (activeMessage && !activeMessage.broadcast && !currentIds[String(activeMessage.id)]) {
+      activeMessage = null;
+      $("messageModal").classList.add("hidden");
+      document.body.classList.remove("message-open");
+    }
+
+    /* استنى أول قراءة للجماعية والخاصة، وبعدين اعرض الجديد واحدة واحدة */
+    if (messagesReady.all && messagesReady.student && dismissed !== null) {
+      queueMessages(list, dismissed);
+      queueBroadcastMessage();
     }
   }
 
@@ -532,7 +664,7 @@
   function showAnswersAfterFinish(exam, chosen) {
     var key = exam && sessionAnswerKeys[exam.id];
     if (!key) return;
-    var html = '<div class="card"><h2>مراجعة إجاباتك</h2>' +
+    var html = '<div class="card"><div class="grade">الدرجة: —</div><h2>مراجعة إجاباتك</h2>' +
       '<p class="muted small">دي الإجابات الصح بعد ما خلّصت الاختبار. الدرجة الرسمية لسه قيد مراجعة الإدارة.</p>' +
       exam.questions.map(function (q, i) {
         return '<div class="review-q"><strong>' + (i + 1) + "- " + esc(q.text) + "</strong>" +
@@ -562,7 +694,7 @@
           (published
             ? '<span class="badge published">الدرجة: ' + r.grade + " من " + r.totalQuestions +
               " (" + r.percent + '٪)</span><button data-result="' + r.id + '">المراجعة</button>'
-            : '<span class="badge pending">قيد المراجعة</span>') +
+            : '<span class="badge pending">الدرجة: — · قيد المراجعة</span>') +
           "</div>";
       }).join("") : '<p class="muted">لسه مفيش نتائج. ادخل اختبار من خانة «الامتحانات».</p>';
       $("resultsList").querySelectorAll("[data-result]").forEach(function (btn) {
@@ -577,7 +709,7 @@
 
   async function showResultDetail(result) {
     if (!result || !result.published) return;
-    var html = '<div class="card"><div class="grade">' + result.grade + " / " + result.totalQuestions +
+    var html = '<div class="card"><div class="grade">الدرجة: ' + result.grade + " / " + result.totalQuestions +
       '</div><p style="text-align:center" class="muted">' + esc(result.examTitle) + " · " + result.percent + "٪</p>";
     try {
       var examDoc = await db.collection("examAppExams").doc(result.examId).get();
