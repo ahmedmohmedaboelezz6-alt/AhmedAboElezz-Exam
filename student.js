@@ -489,6 +489,40 @@
   var introVideo = $("introVideo");
   var introPlaying = false;
   var introObjectUrl = "", introLoadedKey = "", introLoadSeq = 0, introSettingsReady = false;
+  /* كاش الفيديو المخصص على جهاز الطالب: يظهر فورًا في المرات الجاية،
+     ويتحدّث لو الأدمن بدّله (videoId/version جديد)، ويتمسح لو اتشال. */
+  var INTRO_CACHE = "exam-intro-video-v1", INTRO_CACHE_META = "examIntroCacheMeta";
+  function introCacheMeta() {
+    try { return JSON.parse(localStorage.getItem(INTRO_CACHE_META) || "null"); }
+    catch (e) { return null; }
+  }
+  function introCacheKey(videoId, version) {
+    return location.origin + location.pathname + "__intro__/" +
+      encodeURIComponent(videoId) + "/" + encodeURIComponent(String(version || ""));
+  }
+  async function introCacheGet(videoId, version) {
+    if (!("caches" in window)) return null;
+    try {
+      var cache = await caches.open(INTRO_CACHE);
+      var res = await cache.match(introCacheKey(videoId, version));
+      return res ? await res.blob() : null;
+    } catch (e) { return null; }
+  }
+  async function introCachePut(videoId, version, blob) {
+    if (!("caches" in window)) return;
+    try {
+      var cache = await caches.open(INTRO_CACHE);
+      await cache.put(introCacheKey(videoId, version),
+        new Response(blob, { headers: { "Content-Type": blob.type || "video/mp4" } }));
+      localStorage.setItem(INTRO_CACHE_META,
+        JSON.stringify({ videoId: videoId, version: String(version || "") }));
+    } catch (e) { /* الكاش اختياري، الفيديو يشتغل من غيره */ }
+  }
+  async function introCacheClear() {
+    try { localStorage.removeItem(INTRO_CACHE_META); } catch (e) {}
+    if (!("caches" in window)) return;
+    try { await caches.delete(INTRO_CACHE); } catch (e) {}
+  }
   function syncIntroButtons() {
     $("introAudioBtn").textContent = introPlaying ? "⏸ إيقاف" : "▶ تشغيل";
     $("introMuteBtn").textContent = introVideo.muted ? "🔊 تشغيل الصوت" : "🔇 كتم";
@@ -502,8 +536,31 @@
     el.textContent = text || "";
     el.classList.toggle("hidden", !text);
   }
+  /* مكان تحميل واضح بدل أي فيديو قديم/افتراضي أثناء التبديل */
+  function showIntroLoading(text) {
+    $("introLoadingText").textContent = text || "بنجهّز فيديو المقدمة…";
+    $("introLoading").classList.remove("hidden");
+    introVideo.classList.add("hidden");
+  }
+  function hideIntroLoading() {
+    $("introLoading").classList.add("hidden");
+    introVideo.classList.remove("hidden");
+  }
+  /* شيل الفيديو من الشاشة فورًا: إيقاف + مسح المصدر، من غير ما يفضل فريم قديم */
+  function clearIntroVideo() {
+    introLoadSeq++;
+    introVideo.pause();
+    introPlaying = false;
+    introVideo.removeAttribute("src");
+    introVideo.load();
+    if (introObjectUrl) { URL.revokeObjectURL(introObjectUrl); introObjectUrl = ""; }
+    introLoadedKey = "";
+    showIntroFallback(false);
+    syncIntroButtons();
+  }
   function startIntroVideo(withSound) {
     if (!settings.introEnabled || settings.introSource === "none") return;
+    if (!introVideo.getAttribute("src")) return;
     stopAllAudio(introAudioItem.id);
     introManuallyStopped = false;
     if (withSound) introVideo.muted = false;
@@ -526,6 +583,7 @@
   }
   function setIntroSrc(src, key) {
     if (introLoadedKey === key) {
+      hideIntroLoading();
       if (!introPlaying && !introManuallyStopped) startIntroVideo(true);
       return;
     }
@@ -535,7 +593,14 @@
     }
     introVideo.src = src;
     introVideo.load();
+    hideIntroLoading();
     if (!introManuallyStopped) startIntroVideo(true);
+  }
+  function showIntroBlob(blob, key) {
+    if (introObjectUrl) URL.revokeObjectURL(introObjectUrl);
+    introObjectUrl = URL.createObjectURL(blob);
+    introLoadedKey = "";
+    setIntroSrc(introObjectUrl, key);
   }
   function base64ToBytes(b64) {
     var bin = atob(b64), bytes = new Uint8Array(bin.length);
@@ -543,18 +608,46 @@
     return bytes;
   }
   async function loadCustomIntro(videoId) {
-    var key = "custom:" + videoId;
-    if (introLoadedKey === key) {
+    var cachedMeta = introCacheMeta();
+    var cachedVersion = cachedMeta && cachedMeta.videoId === videoId
+      ? cachedMeta.version : null;
+    var shownKey = cachedVersion !== null
+      ? "custom:" + videoId + ":" + cachedVersion : "";
+    if (shownKey && introLoadedKey === shownKey) {
       if (!introPlaying && !introManuallyStopped) startIntroVideo(true);
       return;
     }
     var seq = ++introLoadSeq;
-    setIntroStatus("بنحمّل فيديو المقدمة…");
+    /* أول حاجة: شيل أي فيديو قديم/افتراضي من الشاشة وحط مكان تحميل */
+    clearIntroVideo(); introLoadSeq = seq;
+    showIntroLoading("بنحمّل فيديو المقدمة…");
+    setIntroStatus("");
+    /* الكاش المحلي يظهر فورًا من غير انتظار Firestore */
+    if (cachedVersion !== null) {
+      var cached = await introCacheGet(videoId, cachedVersion);
+      if (seq !== introLoadSeq) return;
+      if (cached && cached.size) {
+        showIntroBlob(cached, shownKey);
+        if (!auth.currentUser) return;
+        /* نتحقق في الخلفية إن النسخة لسه هي الحالية */
+      }
+    }
+    if (!auth.currentUser) {
+      if (introLoadedKey !== shownKey || !shownKey) {
+        showIntroLoading("سجّل دخول عشان يظهر فيديو المقدمة.");
+      }
+      return;
+    }
     try {
       var metaDoc = await db.collection("examAppIntroVideo").doc(videoId).get();
       if (seq !== introLoadSeq) return;
       if (!metaDoc.exists) throw new Error("intro-missing");
       var meta = metaDoc.data();
+      var key = "custom:" + videoId + ":" + String(meta.version || "");
+      if (introLoadedKey === key) return; /* الكاش هو النسخة الحالية */
+      /* النسخة اتغيرت: شيل المعروض وحط تحميل لحد ما الجديد يجهز */
+      clearIntroVideo(); introLoadSeq = seq;
+      showIntroLoading("بنحمّل فيديو المقدمة الجديد…");
       var snap = await db.collection("examAppIntroVideo").doc(videoId)
         .collection("chunks").orderBy("index").get();
       if (seq !== introLoadSeq) return;
@@ -568,31 +661,30 @@
       });
       var blob = new Blob(parts, { type: meta.mimeType || "video/mp4" });
       if (blob.size !== Number(meta.sizeBytes)) throw new Error("intro-size");
-      if (introObjectUrl) URL.revokeObjectURL(introObjectUrl);
-      introObjectUrl = URL.createObjectURL(blob);
+      introCachePut(videoId, meta.version, blob);
       setIntroStatus("");
-      setIntroSrc(introObjectUrl, key);
+      showIntroBlob(blob, key);
     } catch (e) {
       if (seq !== introLoadSeq) return;
-      setIntroStatus("معرفناش نحمّل فيديو المقدمة المرفوع، شغّلنا الافتراضي مؤقتًا.");
-      setIntroSrc("intro.mp4", "default-fallback:" + videoId);
+      if (introLoadedKey.indexOf("custom:" + videoId + ":") === 0) return;
+      /* ما نعرضش الافتراضي/القديم مكان المخصص: مكان تحميل ورسالة واضحة */
+      clearIntroVideo(); introLoadSeq = seq;
+      showIntroLoading("معرفناش نحمّل فيديو المقدمة دلوقتي.");
+      setIntroStatus("جرّب تحدّث الصفحة، ولو فضلت كده بلّغ الإدارة.");
     }
   }
   function syncIntroFromSettings() {
     introSettingsReady = true;
     $("introTitle").textContent = "🎧 " + (settings.introTitle || "قرآن");
     var visible = settings.introEnabled && settings.introSource !== "none";
+    /* الإخفاء/الشيل يختفي عند الطلبة فورًا ويمسح الكاش */
     $("introAudioCard").classList.toggle("hidden", !visible);
-    if (!visible) { introLoadSeq++; stopIntroVideo(); return; }
+    if (!visible) { clearIntroVideo(); introCacheClear(); setIntroStatus(""); return; }
     if (settings.introSource === "custom" && settings.introVideoId) {
-      if (auth.currentUser) { loadCustomIntro(settings.introVideoId); }
-      else {
-        introLoadSeq++;
-        stopIntroVideo();
-        setIntroStatus("سجّل دخول عشان يظهر فيديو المقدمة.");
-      }
+      loadCustomIntro(settings.introVideoId);
       return;
     }
+    introCacheClear();
     setIntroStatus("");
     setIntroSrc("intro.mp4", "default");
   }
@@ -648,8 +740,9 @@
   };
   auth.onAuthStateChanged(function () { subscribeIntroLikes(); });
   renderAudioLinks();
-  /* ما نشغّلش قبل أول إعدادات، عشان لو الأدمن مخفي/شايل الفيديو ما يظهرش لحظة */
-  introVideo.pause();
+  /* ما فيش مصدر فيديو في HTML أصلًا: ما يظهرش أي فيديو قبل أول إعدادات،
+     عشان لو الأدمن مخفي/شايل/مبدّل الفيديو ما يظهرش القديم لحظة */
+  showIntroLoading("بنجهّز فيديو المقدمة…");
   ["pointerdown", "touchstart", "keydown"].forEach(function (ev) {
     document.addEventListener(ev, function (e) {
       if (introGestureStarted || introManuallyStopped) return;

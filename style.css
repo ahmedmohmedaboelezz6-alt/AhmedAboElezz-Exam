@@ -148,8 +148,14 @@ button.ghost{background:transparent;border:1px solid var(--border);color:var(--t
   border-color:rgba(232,193,90,.6)}
 .intro-audio h2{margin:2px 0 4px;text-align:center}
 .intro-audio p{margin:0;text-align:center}
-.intro-video-host{width:min(100%,380px);margin:14px auto 0;aspect-ratio:9/16;max-height:72vh;
+.intro-video-host{position:relative;width:min(100%,380px);margin:14px auto 0;aspect-ratio:9/16;max-height:72vh;
   border-radius:18px;overflow:hidden;background:#000;border:1px solid var(--border)}
+.intro-loading{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;
+  padding:20px;text-align:center;color:var(--muted);background:linear-gradient(160deg,#0b1220,#111c2e)}
+.intro-spinner{width:44px;height:44px;border-radius:50%;border:4px solid rgba(232,193,90,.25);
+  border-top-color:var(--gold);animation:intro-spin .8s linear infinite}
+@keyframes intro-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.intro-spinner{animation:none}}
 .intro-video-host video{width:100%;height:100%;border:0;display:block;object-fit:cover;background:#000}
 .intro-controls{display:flex;gap:10px;margin-top:12px}
 .intro-controls button{flex:1;margin-top:0}

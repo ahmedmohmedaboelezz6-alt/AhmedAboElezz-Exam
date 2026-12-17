@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>المهندس احمد ابو العز — الامتحانات</title>
-<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="style.css?v=18">
 </head>
 <body class="student-page">
 <header>
@@ -21,7 +21,11 @@
       <h2 id="introTitle">🎧 قرآن</h2>
       <p class="muted small">مقدمة الصفحة · الفيديو بيحاول يفتح ويشتغل لوحده، ولو المتصفح منعه هيشتغل مع أول لمسة.</p>
       <div class="intro-video-host">
-        <video id="introVideo" src="intro.mp4" autoplay playsinline preload="auto"
+        <div id="introLoading" class="intro-loading" role="status">
+          <span class="intro-spinner" aria-hidden="true"></span>
+          <span id="introLoadingText">بنجهّز فيديو المقدمة…</span>
+        </div>
+        <video id="introVideo" class="hidden" autoplay playsinline preload="auto"
           controls aria-label="فيديو قرآن"></video>
       </div>
       <div class="intro-controls">
@@ -186,9 +190,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
-<script src="logic.js?v=17"></script>
+<script src="logic.js?v=18"></script>
 <script src="parser.js?v=7"></script>
 <script src="common.js?v=7"></script>
-<script src="student.js?v=17"></script>
+<script src="student.js?v=18"></script>
 </body>
 </html>
