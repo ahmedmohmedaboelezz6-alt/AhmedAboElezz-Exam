@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>المهندس احمد ابو العز — الامتحانات</title>
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body class="student-page">
 <header>
@@ -14,6 +14,21 @@
 </header>
 <main>
   <div id="broadcastBanner" class="banner hidden" role="status"></div>
+
+  <!-- مقدمة الصفحة: قرآن، صوت بس من غير فيديو، والتشغيل بضغطة الطالب -->
+  <section id="introAudioCard" class="card intro-audio">
+    <div class="audio-icon" aria-hidden="true">🎧</div>
+    <div class="audio-body">
+      <h2>قرآن</h2>
+      <p class="muted small">مقدمة الصفحة · بيشتغل لوحده، ولو المتصفح منعه هيشتغل مع أول لمسة. صوت بس، من غير فيديو.</p>
+      <button type="button" id="introAudioBtn" data-audio-toggle="default-quran-intro">▶ تشغيل الصوت</button>
+      <div class="audio-embed-host" data-embed-host="default-quran-intro" aria-hidden="true"></div>
+      <p class="audio-fallback hidden" data-audio-fallback="default-quran-intro">
+        لو الصوت ما اشتغلش، فيسبوك مانع التشغيل من هنا.
+        <a href="https://www.facebook.com/reel/2059263018092235/" target="_blank" rel="noopener">افتح الرابط واسمعه</a>
+      </p>
+    </div>
+  </section>
 
   <!-- الدخول -->
   <section id="loginCard" class="card">
@@ -165,9 +180,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
-<script src="logic.js?v=10"></script>
+<script src="logic.js?v=11"></script>
 <script src="parser.js?v=7"></script>
 <script src="common.js?v=7"></script>
-<script src="student.js?v=10"></script>
+<script src="student.js?v=11"></script>
 </body>
 </html>

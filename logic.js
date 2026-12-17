@@ -361,6 +361,10 @@
   }
 
   /* ---------- روابط صوتية: صوت بس، من غير أي فيديو ظاهر عند الطالب ---------- */
+  var DEFAULT_AUDIO_LINKS = [{
+    id: "default-quran", title: "قرآن", kind: "facebook", isDefault: true,
+    url: "https://www.facebook.com/reel/2059263018092235/"
+  }];
   function classifyAudioLink(rawUrl) {
     var url;
     try { url = new URL(String(rawUrl || "").trim()); } catch (e) { return null; }
@@ -382,14 +386,46 @@
           "?autoplay=1&controls=0&rel=0&playsinline=1" };
     }
     if (host === "facebook.com" || host === "fb.watch" || host === "fb.com") {
-      return { kind: "facebook", url: url.href,
+      /* رابط مشاركة القرآن اللي بعته أحمد يتحول للرابط الأصلي، لأن التضمين
+         برابط المشاركة لا يشتغل صوتًا في الغالب */
+      var fbUrl = url.href;
+      if (/^\/share\/v\/1FhGL2s2Jm\/?$/.test(path)) {
+        fbUrl = "https://www.facebook.com/reel/2059263018092235/";
+      }
+      return { kind: "facebook", url: fbUrl,
         embedUrl: "https://www.facebook.com/plugins/video.php?href=" +
-          encodeURIComponent(url.href) + "&show_text=false&autoplay=true&mute=false&width=560" };
+          encodeURIComponent(fbUrl) +
+          "&show_text=false&autoplay=true&mute=false&playsinline=true&width=560" };
     }
     if (/\.(mp3|m4a|aac|ogg|oga|opus|wav|flac)(\?|#|$)/i.test(url.href)) {
       return { kind: "audio", url: url.href, embedUrl: "" };
     }
     return null;
+  }
+  function audioLinkKey(rawUrl) {
+    var info = classifyAudioLink(rawUrl);
+    if (!info) return "";
+    if (info.kind === "youtube") return "youtube:" + info.videoId;
+    var url;
+    try { url = new URL(info.url); } catch (e) { return info.kind + ":" + info.url; }
+    if (info.kind === "facebook") {
+      var m = url.pathname.match(/\/(?:reel|videos?)\/(\d+)/) ||
+        (url.searchParams.get("v") ? [null, url.searchParams.get("v")] : null);
+      if (m) return "facebook:" + m[1];
+    }
+    return info.kind + ":" + url.origin + url.pathname.replace(/\/$/, "");
+  }
+  /* الافتراضي «قرآن» أول واحد دايمًا، ولو الأدمن نشره بنفسه ما يتكررش */
+  function mergeAudioLinks(published) {
+    var seen = {}, out = [];
+    DEFAULT_AUDIO_LINKS.concat(Array.isArray(published) ? published : []).forEach(function (item) {
+      if (!item || !classifyAudioLink(item.url)) return;
+      var key = audioLinkKey(item.url);
+      if (key && seen[key]) return;
+      if (key) seen[key] = true;
+      out.push(item);
+    });
+    return out;
   }
   function validateAudioLink(title, rawUrl) {
     if (!String(title || "").trim()) return "اكتب اسم الرابط، مثال: قرآن";
@@ -428,7 +464,10 @@
     runPdfAttempts: runPdfAttempts,
     isDefinitivePdfError: isDefinitivePdfError,
     uploadErrorMessage: uploadErrorMessage,
+    DEFAULT_AUDIO_LINKS: DEFAULT_AUDIO_LINKS,
     classifyAudioLink: classifyAudioLink,
+    audioLinkKey: audioLinkKey,
+    mergeAudioLinks: mergeAudioLinks,
     validateAudioLink: validateAudioLink
   };
   root.ExamLogic = api;

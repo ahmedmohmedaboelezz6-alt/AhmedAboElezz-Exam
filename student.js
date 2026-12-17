@@ -13,7 +13,9 @@
   var allMessagesById = {}, privateMessagesById = {};
   var messagesReady = { all: false, student: false };
   var messageQueue = [], activeMessage = null;
-  var audioLinks = [], playingEmbedId = "";
+  var audioLinks = [], playingEmbedId = "", audioFallbackTimer = null;
+  var introAudioItem = Object.assign({}, L.DEFAULT_AUDIO_LINKS[0], { id: "default-quran-intro" });
+  var introGestureStarted = false, introManuallyStopped = false;
   var sessionAnswerKeys = {}; // مفاتيح امتحانات رفعها الطالب في الجلسة دي، للمراجعة بعد التسليم بس
   var LETTERS = window.ExamParser.LETTERS;
 
@@ -149,6 +151,7 @@
       if (!pair[1]) $("tab-" + pair[0]).classList.add("hidden");
       if (!pair[1] && btn && btn.classList.contains("active") && me && !inExam) openTab("exams");
     });
+    $("introAudioCard").classList.toggle("hidden", !settings.showAudio);
     if (!settings.showAudio) stopAllAudio("");
     if (!settings.showMessages) hideMessageModal();
     /* اسم ورسالة الترحيب */
@@ -359,7 +362,8 @@
         audioLinks = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
         renderAudioLinks();
       }, function () {
-        $("audioList").innerHTML = '<p class="muted">معرفناش نحمّل الصوتيات دلوقتي.</p>';
+        audioLinks = [];
+        renderAudioLinks(); /* الافتراضي «قرآن» يفضل ظاهر حتى لو التحميل فشل */
       }));
   }
   function stopAllAudio(exceptId) {
@@ -368,11 +372,15 @@
     });
     if (playingEmbedId && playingEmbedId !== exceptId) {
       playingEmbedId = "";
-      document.querySelectorAll("#audioList .audio-embed-host").forEach(function (host) {
+      clearTimeout(audioFallbackTimer);
+      document.querySelectorAll(".audio-embed-host").forEach(function (host) {
         host.innerHTML = "";
       });
       document.querySelectorAll("[data-audio-toggle]").forEach(function (btn) {
         btn.textContent = "▶ تشغيل الصوت";
+      });
+      document.querySelectorAll("[data-audio-fallback]").forEach(function (el) {
+        el.classList.add("hidden");
       });
     }
   }
@@ -380,7 +388,8 @@
     var box = $("audioList");
     if (!box) return;
     var keepEmbed = playingEmbedId;
-    box.innerHTML = audioLinks.length ? audioLinks.map(function (item) {
+    var items = L.mergeAudioLinks(audioLinks);
+    box.innerHTML = items.length ? items.map(function (item) {
       var info = L.classifyAudioLink(item.url);
       if (!info) return "";
       var player = info.kind === "audio"
@@ -388,13 +397,18 @@
           '" src="' + esc(info.url) + '"></audio>'
         : '<button type="button" data-audio-toggle="' + esc(item.id) + '">' +
           (keepEmbed === item.id ? "⏸ إيقاف الصوت" : "▶ تشغيل الصوت") + "</button>" +
-          '<div class="audio-embed-host" data-embed-host="' + esc(item.id) + '" aria-hidden="true"></div>';
+          '<div class="audio-embed-host" data-embed-host="' + esc(item.id) + '" aria-hidden="true"></div>' +
+          '<p class="audio-fallback hidden" data-audio-fallback="' + esc(item.id) + '">' +
+          'لو الصوت ما اشتغلش، المتصفح أو فيسبوك مانع التشغيل من هنا. ' +
+          '<a href="' + esc(info.url) + '" target="_blank" rel="noopener">افتح الرابط واسمعه</a></p>';
       return '<div class="audio-item"><div class="audio-icon" aria-hidden="true">🎧</div>' +
         '<div class="audio-body"><strong>' + esc(item.title || "صوتيات") + "</strong>" +
-        '<div class="muted small">صوت بس · ' + fmtDate(item.createdAt) + "</div>" +
+        '<div class="muted small">صوت بس' +
+        (item.createdAt ? " · " + fmtDate(item.createdAt) : "") + "</div>" +
         player + "</div></div>";
     }).join("") : '<p class="muted">لسه مفيش صوتيات منشورة.</p>';
-    if (keepEmbed && !audioLinks.some(function (x) { return x.id === keepEmbed; })) playingEmbedId = "";
+    if (keepEmbed && keepEmbed !== introAudioItem.id &&
+        !items.some(function (x) { return x.id === keepEmbed; })) playingEmbedId = "";
     box.querySelectorAll("audio").forEach(function (el) {
       el.addEventListener("play", function () { stopAllAudio(el.dataset.audioId); });
     });
@@ -405,7 +419,8 @@
     if (playingEmbedId) startEmbedAudio(playingEmbedId, true);
   }
   function startEmbedAudio(id, keepPlaying) {
-    var item = audioLinks.find(function (x) { return x.id === id; });
+    var item = id === introAudioItem.id ? introAudioItem
+      : L.mergeAudioLinks(audioLinks).find(function (x) { return x.id === id; });
     var info = item && L.classifyAudioLink(item.url);
     var host = document.querySelector('[data-embed-host="' + id + '"]');
     if (!info || !host) return;
@@ -415,15 +430,37 @@
       '" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>';
     var btn = document.querySelector('[data-audio-toggle="' + id + '"]');
     if (btn) btn.textContent = "⏸ إيقاف الصوت";
+    /* مفيش إشارة مؤكدة من فيسبوك إن الصوت اشتغل، فبعد ثواني نعرض زر الفتح */
+    clearTimeout(audioFallbackTimer);
+    audioFallbackTimer = setTimeout(function () {
+      if (playingEmbedId !== id) return;
+      var fb = document.querySelector('[data-audio-fallback="' + id + '"]');
+      if (fb) fb.classList.remove("hidden");
+    }, 7000);
   }
   function toggleEmbedAudio(id, btn) {
     if (playingEmbedId === id) {
+      if (id === introAudioItem.id) introManuallyStopped = true;
       stopAllAudio("");
       return;
     }
+    if (id === introAudioItem.id) { introManuallyStopped = false; introGestureStarted = true; }
     startEmbedAudio(id, false);
     toast("بيشتغل الصوت بس، من غير فيديو");
   }
+  /* مقدمة القرآن: محاولة تشغيل تلقائي عند فتح الصفحة، ولو المتصفح منع
+     الصوت التلقائي تشتغل مع أول لمسة في أي مكان في الصفحة */
+  $("introAudioBtn").onclick = function () { toggleEmbedAudio(introAudioItem.id, this); };
+  renderAudioLinks();
+  if (settings.showAudio) startEmbedAudio(introAudioItem.id, false);
+  ["pointerdown", "touchstart", "keydown"].forEach(function (ev) {
+    document.addEventListener(ev, function () {
+      if (introGestureStarted || introManuallyStopped || !settings.showAudio) return;
+      introGestureStarted = true;
+      startEmbedAudio(introAudioItem.id, false);
+      toast("اشتغل صوت القرآن");
+    }, { passive: true });
+  });
 
   /* ---------- التبويبات ---------- */
   document.querySelectorAll(".tabs button").forEach(function (btn) {
