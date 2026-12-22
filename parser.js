@@ -20,20 +20,23 @@
   var HIGHLIGHT_MARK = "\uE001";
   function stripMarks(s) {
     return clean(String(s || "").replace(/\*\*/g, "")
-      .replace(/[\uE001✓✔☑✅️]/g, "").replace(/^\*\s*/, ""));
+      .replace(/[\uE001✓✔☑✅️]/g, "")
+      .replace(/\s+(?:Vv|VV|v\/|√|v|V)\s*$/, "")
+      .replace(/^\*\s*/, ""));
   }
   function isMarked(s) {
     return /\*\*[^*]+\*\*/.test(s) || /[\uE001✓✔☑✅]/.test(s) ||
+      /\s(?:Vv|VV|v\/|√|v|V)\s*$/.test(String(s || "")) ||
       /^\s*\*/.test(s) || /\(\s*صح\s*\)/.test(s);
   }
 
   /* علامة صح أو تظليل قبل حرف الاختيار: «✓ ب) القاهرة» */
   var CHOICE_RE = /^\s*(?:[\uE001✓✔☑✅]|\*\*)?\s*[\(\[]?\s*([أإابجدهوزحa-hA-H])\s*([\)\]\.\-:：])\s*(.+)$/;
-  var QUESTION_RE = /^\s*(?:سؤال|question|q)?\s*[\(\[]?\s*(\d{1,4})\s*[\)\]\.\-:：]\s*(.+)$/i;
+  var QUESTION_RE = /^\s*(?:سؤال|question|q)?\s*[\(\[]?\s*[A-Za-z]?(\d{1,4})\s*[\)\]\.\-:：]\s*(.+)$/i;
   var ANSWER_RE = /^\s*(?:الإجابة\s*الصحيحة|الاجابة\s*الصحيحة|الإجابة\s*النهائية|الإجابة|الاجابة|الجواب|correct\s*answer|final\s*answer|answer|ans)\s*[:：\-]?\s*(.+)$/i;
   var KEY_HEADER_RE = /(مفتاح\s*الإجابات|مفتاح\s*الاجابات|(?:final\s+)?answer\s*key|الإجابات\s*الصحيحة\s*[:：]?$|^Q#\s+Choice\b.*Final\s+Answer)/i;
   var FOOTER_RE = /(?:\bPage\s+\d+\s+of\s+\d+\s*$|صفحة\s+\d+\s+(?:من|\/)\s+\d+\s*$)/i;
-  var SECTION_RE = /^(?:Part|Section|Chapter|الجزء|القسم|الباب)\s+[\dIVXivxأ-ي]+\s*[:：\-]/i;
+  var SECTION_RE = /^\|?\s*(?:Part|Section|Chapter|الجزء|القسم|الباب)\s+[\dIVXivxأ-ي]+\s*[:：\-—]/i;
   /* «Question Bank» عنوان لا سؤال: كلمة سؤال/Question تحتاج رقمًا أو علامة */
   var QUESTION_WORD_RE = /^(?:سؤال|question)(?:\s*(\d{1,4})\b\s*[:：\-\)\.]?|\s*[:：\-\)\.])/i;
 
@@ -45,14 +48,18 @@
       hits.push({ letter: m[2], label: m[2] + m[3], marked: !!m[1], start: m.index, end: re.lastIndex });
     }
     if (hits.length < 2) return null;
-    // لازم الحروف تكون متسلسلة من الأول
-    for (var i = 0; i < hits.length; i++) {
-      if (LETTER_TO_INDEX[String(hits[i].letter).toLowerCase()] !== i) return null;
+    // الحروف متسلسلة (قد تبدأ من c في سطر OCR ثانٍ: «c) ... d) ...»)
+    var indices = hits.map(function (h) {
+      return LETTER_TO_INDEX[String(h.letter).toLowerCase()];
+    });
+    var firstIdx = Math.min.apply(null, indices);
+    for (var i = 0; i < indices.length; i++) {
+      if (indices.indexOf(firstIdx + i) < 0) return null;
     }
     var out = [];
     for (var j = 0; j < hits.length; j++) {
       var text = line.slice(hits[j].end, j + 1 < hits.length ? hits[j + 1].start : line.length);
-      out.push({ index: j, text: clean(text), label: hits[j].label, marked: hits[j].marked || isMarked(text) });
+      out.push({ index: indices[j], text: clean(text), label: hits[j].label, marked: hits[j].marked || isMarked(text) });
     }
     return out;
   }
@@ -132,6 +139,7 @@
     var text = normalizeDigits(String(rawText || "")).replace(/\r\n?/g, "\n");
     var lines = text.split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
     var questions = [], current = null, keyLines = [], inKey = false, skippedEssay = 0, currentSection = "", justSection = false;
+    var sectionKind = "", inEssayAnswer = false, pendingTF = null;
 
     function pushCurrent() {
       if (!current) return;
@@ -142,6 +150,8 @@
            وإلا ربط مفتاح الإجابات الحرف باختيار غلط. */
         var cleanChoice = stripMarks(current.choices[index]) || "—";
         if (current.correctIndex === index) correctIndex = choices.length;
+        /* اختيار ناقص من طبقة النص = المتظلل/المعلّم كصورة، فهو الصح ومكانه معروف */
+        if (cleanChoice === "—" && correctIndex < 0) correctIndex = choices.length;
         choices.push(cleanChoice);
         choiceLabels.push((current.choiceLabels && current.choiceLabels[index]) || "");
       }
@@ -152,18 +162,28 @@
       if (!current.section) delete current.section;
       current.correctIndex = correctIndex;
       var wasExplicit = current.explicit; delete current.explicit;
+      var kind = current.kind; delete current.kind;
       if (current.text && current.choices.length >= 2) {
+        current.type = "objective";
         if (!current.sourceNumber) {
           current.sourceNumber = questions.length + skippedEssay + 1;
         }
         questions.push(current);
-      } else if (current.text && wasExplicit) skippedEssay++; // سؤال مقالي بلا اختيارات: يتخطى
+      } else if (current.text && wasExplicit &&
+          (kind === "essay" || /^(?:define|discuss|describe|explain|list|mention|compare|contrast|differentiate|enumerate|اشرح|ناقش|عرّف|عرف|اذكر|قارن)\b/i.test(current.text))) {
+        /* المقالي يدخل بمجال إجابة بس، من غير إجابة جاهزة ولا درجة اختياري */
+        current.type = "essay"; current.choices = []; current.correctIndex = -1;
+        delete current.choiceLabels;
+        var marks = current.text.match(/\((\d+)\s*marks?\)/i);
+        if (marks) current.marks = parseInt(marks[1], 10);
+        questions.push(current);
+      } else if (current.text && wasExplicit) skippedEssay++;
       current = null;
     }
     function newQuestion(qtext, sourceNumber) {
-      pushCurrent();
+      pushCurrent(); inEssayAnswer = false;
       current = { text: clean(qtext), choices: [], choiceLabels: [], correctIndex: -1,
-                  explicit: true, sourceNumber: sourceNumber || 0, section: currentSection };
+                  explicit: true, sourceNumber: sourceNumber || 0, section: currentSection, kind: sectionKind };
       var inline = splitInlineChoices(qtext);
       if (inline && inline.length >= 2) {
         // السؤال نفسه قبل أول اختيار
@@ -213,12 +233,61 @@
       current.choices[last] = clean((current.choices[last] || "") + " " + line);
     }
 
+    function flushTF() {
+      if (!pendingTF) return;
+      var m = pendingTF.text.match(/\b(True|False)\b/i);
+      if (m) {
+        var stmt = clean(pendingTF.text.replace(/\b(True|False)\b/i, " "));
+        if (stmt.length > 3) {
+          questions.push({ text: stmt, choices: ["True", "False"], type: "objective",
+            correctIndex: /^true$/i.test(m[1]) ? 0 : 1,
+            number: pendingTF.number || 0, section: currentSection });
+        }
+      }
+      pendingTF = null;
+    }
     for (var li = 0; li < lines.length; li++) {
-      var line = lines[li];
+      var line = lines[li].replace(/^\|\s*/, "").replace(/([a-hA-H])¢\)/g, "$1)").replace(/^¢\)/, "c)").replace(/^Al\./, "A1.");
+      if (/^(?:JN\s+)?DELTA\s*UNIVERSITY/i.test(line) || /^VOR SCIENCE/i.test(line)) continue;
+      if (/^Fundamentals of Nursing.*Page \d+ of \d+/i.test(line)) continue;
+      if (/^LECTURE\s+\d+\s+OF\s+\d+/i.test(line)) { pushCurrent(); flushTF(); sectionKind = ""; continue; }
+      if (/^\d+\s*MCQ\b/i.test(line) || /^Lecture\s+\d+\b.*\bMCQ\b/i.test(line)) continue;
+      if (/^Contents\b/i.test(line) || /^Lectures\s+MCQ\b/i.test(line)) continue;
       if (KEY_HEADER_RE.test(line) && line.length < 100) { inKey = true; continue; }
       if (inKey) { keyLines.push(line); continue; }
       if (FOOTER_RE.test(line)) continue;
-      if (SECTION_RE.test(line)) { currentSection = stripMarks(line); justSection = true; continue; }
+      if (SECTION_RE.test(line)) {
+        pushCurrent(); flushTF(); inEssayAnswer = false;
+        currentSection = stripMarks(line); justSection = true;
+        sectionKind = /essay|short answer|مقال/i.test(line) ? "essay"
+          : /true or false|true\s*\/\s*false/i.test(line) ? "tf" : "mcq";
+        continue;
+      }
+      if (/^No\.?\s+Statement\s+Answer/i.test(line)) { sectionKind = "tf"; continue; }
+      if (sectionKind === "tf" && QUESTION_RE.test(line)) {
+        var looksMcq = false;
+        for (var ahead = li + 1; ahead < lines.length && ahead <= li + 3; ahead++) {
+          if (CHOICE_RE.test(lines[ahead]) || splitInlineChoices(lines[ahead])) looksMcq = true;
+        }
+        if (looksMcq) { flushTF(); sectionKind = "mcq"; }
+      }
+      if (sectionKind === "tf") {
+        var tfm = line.match(/^(?:[A-Za-z]?(\d{1,3})|[a-z])\s+(.+)$/);
+        if (tfm && tfm[2].length > 3 && !CHOICE_RE.test(line)) {
+          flushTF();
+          pendingTF = { number: tfm[1] ? parseInt(tfm[1], 10) : 0, text: tfm[2] };
+        } else if (pendingTF) {
+          pendingTF.text = clean(pendingTF.text + " " + line);
+        }
+        continue;
+      }
+      if ((sectionKind === "essay" || (current && !current.choices.length)) && /^Answer\s*:/i.test(line)) { inEssayAnswer = true; continue; }
+      if (inEssayAnswer) {
+        var nextEssay = line.match(QUESTION_RE);
+        var expected = current && current.sourceNumber ? current.sourceNumber + 1 : 0;
+        if (!nextEssay || parseInt(nextEssay[1], 10) !== expected) continue;
+        inEssayAnswer = false;
+      }
       if (justSection && !QUESTION_RE.test(line) && !QUESTION_WORD_RE.test(line) &&
           !CHOICE_RE.test(line)) {
         currentSection = clean(currentSection + " " + stripMarks(line));
@@ -231,7 +300,7 @@
 
       var choice = line.match(CHOICE_RE);
       var inline = splitInlineChoices(line);
-      if (inline && inline.length >= 2 && current && current.choices.length === 0 &&
+      if (inline && inline.length >= 2 && current &&
           !QUESTION_RE.test(line)) {
         inline.forEach(function (c) {
           current.choices[c.index] = c.text;
@@ -285,12 +354,15 @@
         appendToLastChoice(line);
       }
     }
-    pushCurrent();
+    pushCurrent(); flushTF();
 
     if (keyLines.length) parseAnswerKey(keyLines.join("\n"), questions);
     questions.forEach(function (q) { delete q.sourceNumber; });
-    var out = questions.filter(function (q) { return q.text && q.choices.length >= 2; });
+    var out = questions.filter(function (q) {
+      return q.text && (q.type === "essay" || q.choices.length >= 2);
+    });
     out.skippedEssay = skippedEssay;
+    out.essayCount = out.filter(function (q) { return q.type === "essay"; }).length;
     return out;
   }
 
@@ -337,8 +409,8 @@
         var m = answerCell.match(ANSWER_RE);
         applyAnswerText(q, m ? m[1] : answerCell);
       }
-      if (q.text && q.choices.length >= 2) out.push(q);
-      else if (q.text) out.skippedEssay = (out.skippedEssay || 0) + 1;
+      if (q.text && q.choices.length >= 2) { q.type = "objective"; out.push(q); }
+      else if (q.text) { q.type = "essay"; q.choices = []; q.correctIndex = -1; out.push(q); }
     });
     out.skippedEssay = out.skippedEssay || 0;
     return out;
@@ -351,8 +423,10 @@
       var q = {
         text: stripMarks(item.text || item.question || item.title || ""),
         choices: choices.map(function (c) { return stripMarks(typeof c === "string" ? c : (c.text || c.label || "")); }).filter(Boolean),
-        correctIndex: -1
+        correctIndex: -1,
+        type: item.type === "essay" ? "essay" : "objective"
       };
+      if (Number(item.marks) > 0) q.marks = Number(item.marks);
       if (Number(item.number || item.sourceNumber) > 0) q.number = Number(item.number || item.sourceNumber);
       if (Array.isArray(item.choiceLabels)) q.choiceLabels = item.choiceLabels.map(String);
       if (item.section) q.section = stripMarks(item.section);
@@ -363,8 +437,14 @@
       choices.forEach(function (c, i) { if (c && typeof c === "object" && c.correct) q.correctIndex = i; });
       return q;
     });
-    var out = arr2.filter(function (q) { return q.text && q.choices.length >= 2; });
+    arr2.forEach(function (q) {
+      if (q.type === "essay" || q.choices.length < 2) {
+        q.type = "essay"; q.choices = []; q.correctIndex = -1;
+      }
+    });
+    var out = arr2.filter(function (q) { return q.text; });
     out.skippedEssay = arr2.length - out.length;
+    out.essayCount = out.filter(function (q) { return q.type === "essay"; }).length;
     return out;
   }
 
@@ -886,17 +966,54 @@
   }
 
 
+  /* دمج OCR مع طبقة النص: OCR يجيب نص الاختيار الصح والمقالي، وطبقة النص
+     تعرف مكان الاختيار الناقص (المتظلل) فتكمل الإجابة اللي علامتها ضاعت في OCR. */
+  function mergeOcrQuestions(ocrQuestions, textQuestions) {
+    var isMcq = function (q) {
+      return q && q.type !== "essay" &&
+        !(q.choices && q.choices[0] === "True" && q.choices[1] === "False");
+    };
+    var ocrMcq = (ocrQuestions || []).filter(isMcq);
+    var textMcq = (textQuestions || []).filter(isMcq);
+    if (ocrMcq.length === textMcq.length) {
+      ocrMcq.forEach(function (q, i) {
+        var t = textMcq[i];
+        if (q.correctIndex >= 0 || !t) return;
+        if (t.correctIndex >= 0 && t.correctIndex < q.choices.length) {
+          q.correctIndex = t.correctIndex;
+        } else if (Array.isArray(t.choiceLabels)) {
+          var present = t.choiceLabels.map(function (l) {
+            return LETTER_TO_INDEX[String(l || "").charAt(0).toLowerCase()];
+          });
+          for (var k = 0; k < q.choices.length; k++) {
+            if (present.indexOf(k) < 0) { q.correctIndex = k; break; }
+          }
+        }
+      });
+    }
+    return ocrQuestions;
+  }
+
+  /* الدرجة الأساسية للاختياري بس؛ المقالي درجته لوحدها (يدوية من الأدمن)
+     ومفتاحه -2 عشان ما يدخلش في مجموع الاختياري أبدًا. */
   function gradeAnswers(questions, answers, key) {
-    var total = questions.length, correct = 0, details = [];
-    for (var i = 0; i < total; i++) {
-      var chosen = (answers && typeof answers[i] === "number") ? answers[i] : -1;
+    var total = 0, correct = 0, details = [], essayTotal = 0;
+    for (var i = 0; i < questions.length; i++) {
       var right = (key && typeof key[i] === "number") ? key[i] : -1;
+      if ((questions[i] && questions[i].type === "essay") || right === -2) {
+        essayTotal += Number(questions[i] && questions[i].marks) > 0
+          ? Number(questions[i].marks) : 1;
+        details.push({ chosen: -1, correct: -2, ok: false, essay: true });
+        continue;
+      }
+      total++;
+      var chosen = (answers && typeof answers[i] === "number") ? answers[i] : -1;
       var ok = chosen >= 0 && chosen === right;
       if (ok) correct++;
       details.push({ chosen: chosen, correct: right, ok: ok });
     }
     return {
-      score: correct, total: total,
+      score: correct, total: total, essayTotal: essayTotal,
       percent: total ? Math.round((correct / total) * 1000) / 10 : 0,
       details: details
     };
@@ -911,6 +1028,7 @@
     isPdfItemHighlighted: isPdfItemHighlighted, pdfItemsToLines: pdfItemsToLines,
     escapeHtml: escapeHtml, textDirection: textDirection, choiceLabel: choiceLabel,
     normalizeMathText: normalizeMathText, formatMathHtml: formatMathHtml,
+    mergeOcrQuestions: mergeOcrQuestions,
     gradeAnswers: gradeAnswers
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

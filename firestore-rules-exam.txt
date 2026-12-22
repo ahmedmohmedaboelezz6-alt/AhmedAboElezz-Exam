@@ -382,7 +382,8 @@ match /examAppResults/{resultId} {
            && !('attemptNumber' in request.resource.data)))
     && request.resource.data.keys().hasOnly([
       'examId', 'examTitle', 'studentUid', 'studentName', 'universityId', 'level',
-      'answers', 'totalQuestions', 'durationMinutes', 'attemptId', 'attemptNumber',
+      'answers', 'totalQuestions', 'objectiveTotal', 'essayTotal',
+      'durationMinutes', 'attemptId', 'attemptNumber',
       'status', 'grade', 'percent', 'published', 'createdAt']);
   allow update: if isAdmin()
     && request.resource.data.status == 'published'
@@ -390,7 +391,8 @@ match /examAppResults/{resultId} {
     && request.resource.data.grade is number
     && request.resource.data.percent is number
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-      ['status', 'published', 'grade', 'percent', 'details', 'publishedAt', 'publishedBy']);
+      ['status', 'published', 'grade', 'percent', 'objectiveTotal',
+       'essayGrade', 'essayTotal', 'details', 'publishedAt', 'publishedBy']);
   allow delete: if isAdmin();
 }
 

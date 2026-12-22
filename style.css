@@ -439,3 +439,10 @@ body.dulms-in-exam .dulms-shell-top,body.dulms-in-exam .dulms-shell-side{display
 .start-quiz-btn{font-size:20px;padding:16px 54px;border-radius:10px}
 .quiz-prev-title{color:#555;margin:22px 0 6px}
 #quizReview .card{margin-top:14px}
+
+/* المقالي: مجال إجابة بس + بوابة الانتقال بعد الاختياري */
+.essay-answer{width:100%;box-sizing:border-box;min-height:110px;padding:10px;border:1px solid #9db8c6;border-radius:8px;background:#fff;font:inherit;resize:vertical}
+.essay-phase-title{background:#fff7e6;border:1px solid #f0d9a0;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-weight:700}
+.essay-gate{background:#fff7e6;border:1px solid #f0d9a0;border-radius:10px;padding:14px;margin:12px;text-align:center}
+.essay-gate .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.essay-grade-input{width:110px;padding:8px;border:1px solid #bbb;border-radius:8px;font:inherit}

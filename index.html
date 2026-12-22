@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>المهندس احمد ابو العز — الامتحانات</title>
-<link rel="stylesheet" href="style.css?v=29">
+<link rel="stylesheet" href="style.css?v=30">
 <link rel="preload" as="image" href="intro-poster.jpg" fetchpriority="high">
 </head>
 <body class="student-page">
@@ -213,6 +213,13 @@
             <div class="dulms-hd"><div class="dulms-av" id="dulmsAvatar"></div><div><span id="dulmsStudent">المهندس احمد ابو العز</span><small id="questionCounter"></small></div></div>
             <div class="dulms-mobile-bar"><span>⏱ <b id="dulmsMobileTimer">00:00</b></span><span><b id="dulmsMobileAnswered">0</b> answered</span></div>
             <div class="dulms-qs" id="dulmsQuestions"></div>
+            <div id="essayGate" class="essay-gate hidden" dir="rtl">
+              <p>خلّصت الاختياري. فيه جزء مقالي بعد كده، ودرجته لوحدها مش محسوبة في درجة الاختياري.</p>
+              <div class="row">
+                <button id="goEssayBtn" type="button">انتقل إلى المقالي</button>
+                <button id="submitAsIsBtn" type="button" class="gold">تسليم على كده</button>
+              </div>
+            </div>
             <div class="dulms-fin">
               <button id="prevBtn" type="button">‹ Prev</button>
               <button id="nextBtn" type="button">Next ›</button>
@@ -284,9 +291,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
-<script src="logic.js?v=26"></script>
-<script src="parser.js?v=10"></script>
-<script src="common.js?v=9"></script>
-<script src="student.js?v=31"></script>
+<script src="logic.js?v=27"></script>
+<script src="parser.js?v=11"></script>
+<script src="common.js?v=10"></script>
+<script src="student.js?v=32"></script>
 </body>
 </html>
