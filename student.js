@@ -1275,7 +1275,7 @@
       ? (Math.round(durationMinutes / 60 * 10) / 10) + " Hours" : durationMinutes + " Minutes";
     $("dulmsStarted").textContent = fmtDulmsDate(examStartedAtMs || Date.now());
     $("dulmsEnds").textContent = fmtDulmsDate(examDeadlineAtMs || Date.now());
-    $("dulmsStudent").textContent = "المهندس احمد ابراهيم";
+    $("dulmsStudent").textContent = "المهندس احمد ابو العز";
     $("dulmsAvatar").textContent = "ا";
     $("dulmsNav").innerHTML = currentExam.questions.map(function (q, i) {
       return '<b data-dulms-nav="' + i + '">' + (i + 1) + "</b>";
