@@ -246,7 +246,7 @@
      - صفحة تفشل تتعاد مرة بدقة أقل، ولو فشلت تاني تتسجل في
        failedPages واللي بينادي يعرض رسالة واضحة بدل الاختفاء الصامت. */
   function ocrCacheKey(fileKey, lang, page) {
-    return "exam-ocr-v2:" + fileKey + ":" + lang + ":" + page;
+    return "exam-ocr-v3:" + fileKey + ":" + lang + ":" + page;
   }
   function ocrCacheGet(key) {
     try { return sessionStorage.getItem(key); } catch (e) { return null; }
