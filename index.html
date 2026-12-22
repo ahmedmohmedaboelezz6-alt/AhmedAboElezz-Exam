@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>المهندس احمد ابو العز — الامتحانات</title>
-<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="style.css?v=26">
 <link rel="preload" as="image" href="intro-poster.jpg" fetchpriority="high">
 </head>
 <body class="student-page">
@@ -118,22 +118,42 @@
       </div>
     </section>
 
-    <!-- الاختبار -->
-    <section id="examCard" class="card hidden">
-      <div class="exam-timer-bar" id="examTimerBar">
-        <div class="timer" id="timer">00:00</div>
-        <p class="timer-meta" id="timerMeta"></p>
+    <!-- الاختبار: شكل DULMS زي ملف Math3 -->
+    <section id="examCard" class="card hidden dulms-card">
+      <div class="dulms" dir="ltr">
+        <div class="dulms-top"><div>DULMS<small>Delta University Learning Management System</small></div><b id="dulmsTopTitle"></b></div>
+        <div class="dulms-app">
+          <div class="dulms-strip" aria-hidden="true"></div>
+          <aside class="dulms-side">
+            <h6>QUIZ INFO.</h6>
+            <p>Course: <b id="dulmsCourse"></b></p>
+            <p>Quiz: <b id="dulmsQuiz"></b></p>
+            <p>Time Limit: <b id="dulmsLimit"></b></p>
+            <p>Started at: <b id="dulmsStarted"></b></p>
+            <p>Ends at: <b id="dulmsEnds"></b></p>
+            <p>Navigation Method: <b>Free</b></p>
+            <h6 class="dulms-h6-gap">TIMING INFO.</h6>
+            <div class="dulms-rings">
+              <div class="dulms-ring" id="dulmsTimerRing"><div><span id="timer">00:00</span><small>Quiz Timer</small></div></div>
+              <div class="dulms-ring" id="dulmsAnsweredRing"><div><span><span id="dulmsAnswered">0</span> <small>of</small> <span id="dulmsTotal">0</span></span><small>Answered Ques.</small></div></div>
+            </div>
+            <p class="dulms-timer-meta" id="timerMeta"></p>
+            <h6>NAVIGATION INFO.</h6>
+            <div class="dulms-nav" id="dulmsNav"></div>
+          </aside>
+          <div class="dulms-main">
+            <div class="dulms-hd"><div class="dulms-av" id="dulmsAvatar"></div><div><span id="dulmsStudent"></span><small id="questionCounter"></small></div></div>
+            <div class="dulms-mobile-bar"><span>⏱ <b id="dulmsMobileTimer">00:00</b></span><span><b id="dulmsMobileAnswered">0</b> answered</span></div>
+            <div class="dulms-qs" id="dulmsQuestions"></div>
+            <div class="dulms-fin">
+              <button id="prevBtn" type="button">‹ Prev</button>
+              <button id="nextBtn" type="button">Next ›</button>
+              <button id="submitBtn" type="button">Finish ✔</button>
+            </div>
+          </div>
+        </div>
       </div>
-      <div class="progress"><div id="examProgress" style="width:0%"></div></div>
-      <p class="muted small" id="questionCounter"></p>
-      <div id="questionSection"></div>
-      <h2 id="questionText"></h2>
-      <div id="choicesBox"></div>
-      <div class="row" style="margin-top:14px">
-        <button id="prevBtn" class="secondary">السابق</button>
-        <button id="nextBtn">التالي</button>
-      </div>
-      <button id="submitBtn" style="width:100%;margin-top:12px">تسليم الإجابات</button>
+      <div class="hidden"><div id="examProgress"></div><div id="questionSection"></div><h2 id="questionText"></h2><div id="choicesBox"></div></div>
     </section>
 
     <!-- رفع ملف -->
@@ -199,6 +219,6 @@
 <script src="logic.js?v=25"></script>
 <script src="parser.js?v=10"></script>
 <script src="common.js?v=9"></script>
-<script src="student.js?v=25"></script>
+<script src="student.js?v=26"></script>
 </body>
 </html>
