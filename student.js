@@ -117,6 +117,56 @@
     img.src = url;
   };
 
+
+  /* صفحة إجبارية مرة واحدة بس: الاسم + الصورة + GPA + عدد الساعات + الكلية.
+     أول ما تكتمل وتتسجل، ما تتطلبش تاني أبدًا (مش كل يوم). */
+  function extraComplete(ex) {
+    ex = ex || {};
+    return Number.isInteger(Number(ex.profileLevel)) && Number(ex.profileLevel) >= 1 && Number(ex.profileLevel) <= 10 &&
+      ex.cgpa !== undefined && ex.cgpa !== "" && Number(ex.cgpa) >= 0 && Number(ex.cgpa) <= 5 &&
+      ex.tph !== undefined && ex.tph !== "" && Number.isInteger(Number(ex.tph)) && Number(ex.tph) >= 0 &&
+      String(ex.faculty || "").trim().length >= 2 && !!ex.photo;
+  }
+  function profileComplete(p) {
+    if (!p || !String(p.name || "").trim() || !String(p.universityId || "").trim() || !L.validLevel(p.level)) return false;
+    var ex = loadExtraProfile(p.universityId);
+    return extraComplete({
+      profileLevel: p.profileLevel || ex.profileLevel, cgpa: p.cgpa !== undefined ? p.cgpa : ex.cgpa,
+      tph: p.tph !== undefined ? p.tph : ex.tph, faculty: p.faculty || ex.faculty, photo: p.photo || ex.photo
+    });
+  }
+  function refreshProfileGateUI() {
+    var done = extraComplete(loadExtraProfile($("universityId").value.trim()));
+    $("profileOnceFields").classList.toggle("hidden", done);
+    $("profileDoneNotice").classList.toggle("hidden", !done);
+    $("profileOnceNotice").classList.toggle("hidden", done);
+    return done;
+  }
+  function showMandatoryProfile(p) {
+    if (p) {
+      $("studentName").value = p.name || $("studentName").value;
+      $("universityId").value = p.universityId || $("universityId").value;
+      if (L.validLevel(p.level)) $("studentLevel").value = String(p.level);
+      var ex = loadExtraProfile(p.universityId);
+      var pl = p.profileLevel || ex.profileLevel, cg = p.cgpa !== undefined ? p.cgpa : ex.cgpa;
+      var tp = p.tph !== undefined ? p.tph : ex.tph, fa = p.faculty || ex.faculty, ph = p.photo || ex.photo;
+      if (pl) $("profileLevel").value = pl;
+      if (cg !== undefined && cg !== "") $("studentCgpa").value = cg;
+      if (tp !== undefined && tp !== "") $("studentTph").value = tp;
+      if (fa) $("studentFaculty").value = fa;
+      if (ph) { pendingPhotoData = ph; showPhotoPreview(ph); }
+    }
+    $("app").classList.add("hidden");
+    $("loginCard").classList.remove("hidden");
+    $("profileOnceFields").classList.remove("hidden");
+    $("profileDoneNotice").classList.add("hidden");
+    $("profileOnceNotice").classList.remove("hidden");
+    $("loginCard").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  $("universityId").addEventListener("input", refreshProfileGateUI);
+  refreshProfileGateUI();
+
   auth.onAuthStateChanged(async function (user) {
     if (!user || user.isAnonymous === false || me) return;
     try {
@@ -126,10 +176,9 @@
       var state = L.sessionState(p, localSession(user.uid));
       if (state === "blocked") { await auth.signOut(); return toast("حسابك محظور، كلّم الإدارة", true); }
       if (state === "kicked") { await auth.signOut(); return toast("تم إخراجك من حسابك، سجّل دخول تاني", true); }
-      if (!L.validLevel(p.level)) {
-        $("studentName").value = p.name || "";
-        $("universityId").value = p.universityId || "";
-        return toast("اختار الفرقة بتاعتك وكمل الدخول");
+      if (!profileComplete(p)) {
+        showMandatoryProfile(p);
+        return toast("كمّل بياناتك مرة واحدة بس: اسمك وصورتك والـGPA وعدد الساعات وكليتك، وبعدها مش هتتطلب تاني", true);
       }
       localStorage.setItem(sessionKey(user.uid), String(L.sessionVersionOf(p)));
       me = profileOf(user.uid, p);
@@ -161,13 +210,19 @@
       cgpa: Number($("studentCgpa").value),
       tph: Number($("studentTph").value),
       faculty: $("studentFaculty").value.trim(),
-      photo: pendingPhotoData || loadExtraProfile(universityId).photo || ""
+      photo: pendingPhotoData || loadExtraProfile(universityId).photo || "",
+      profileCompleted: true
     };
+    var storedExtra = loadExtraProfile(universityId);
+    if (extraComplete(storedExtra)) {
+      /* البيانات متسجلة من قبل مرة واحدة: ما نطلبهاش تاني، نستخدم المتسجل */
+      extra = Object.assign({}, storedExtra, { profileLevel: Number(storedExtra.profileLevel), cgpa: Number(storedExtra.cgpa), tph: Number(storedExtra.tph), profileCompleted: true });
+    }
     if (!Number.isInteger(extra.profileLevel) || extra.profileLevel < 1 || extra.profileLevel > 10)
       return toast("اكتب الـLEVEL بتاعك", true);
-    if ($("studentCgpa").value === "" || !(extra.cgpa >= 0 && extra.cgpa <= 5))
+    if (extra.cgpa === "" || extra.cgpa === undefined || !(Number(extra.cgpa) >= 0 && Number(extra.cgpa) <= 5))
       return toast("اكتب الـCGPA صح", true);
-    if ($("studentTph").value === "" || !Number.isInteger(extra.tph) || extra.tph < 0)
+    if (extra.tph === "" || extra.tph === undefined || !Number.isInteger(Number(extra.tph)) || Number(extra.tph) < 0)
       return toast("اكتب عدد الساعات TPH صح", true);
     if (extra.faculty.length < 2) return toast("اكتب انت كلية إيه (FACULTY)", true);
     if (!extra.photo) return toast("ابعت صورتك الشخصية الأول", true);
@@ -214,6 +269,7 @@
   $("logoutBtn").onclick = function () { forceLogout(""); };
 
   function showApp() {
+    if (me && !profileComplete(me)) return showMandatoryProfile(me);
     $("loginCard").classList.add("hidden");
     $("app").classList.remove("hidden");
     renderWho();

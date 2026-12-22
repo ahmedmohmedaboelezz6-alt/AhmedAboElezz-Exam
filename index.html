@@ -45,6 +45,8 @@
   <!-- الدخول -->
   <section id="loginCard" class="card">
     <h2>دخول الطالب</h2>
+    <p id="profileOnceNotice" class="banner hidden">📋 دي صفحة إجبارية مرة واحدة بس: اكتب اسمك وحط صورتك واكتب الـGPA وعدد الساعات وكليتك إيه، وبعدها بياناتك هتتسجل ومش هتتطلب منك تاني.</p>
+    <p id="profileDoneNotice" class="muted small hidden">✅ بياناتك متسجلة من قبل، مش لازم تكتبها تاني.</p>
     <label for="studentName">الاسم بالكامل</label>
     <input id="studentName" type="text" placeholder="اكتب اسمك" autocomplete="name">
     <label for="universityId">ID الجامعة</label>
@@ -57,6 +59,7 @@
       <option value="3">الفرقة التالتة</option>
       <option value="4">الفرقة الرابعة</option>
     </select>
+    <div id="profileOnceFields">
     <label for="profileLevel">LEVEL — المستوى</label>
     <input id="profileLevel" type="number" min="1" max="10" step="1" placeholder="مثال: 1" inputmode="numeric">
     <label for="studentCgpa">CGPA — المعدل التراكمي</label>
@@ -68,6 +71,7 @@
     <label for="studentPhoto">صورتك الشخصية</label>
     <input id="studentPhoto" type="file" accept="image/*">
     <img id="studentPhotoPreview" class="photo-preview hidden" alt="معاينة صورتك">
+    </div>
     <div style="height:14px"></div>
     <button id="loginBtn" style="width:100%">دخول</button>
   </section>
@@ -241,6 +245,6 @@
 <script src="logic.js?v=25"></script>
 <script src="parser.js?v=10"></script>
 <script src="common.js?v=9"></script>
-<script src="student.js?v=27"></script>
+<script src="student.js?v=28"></script>
 </body>
 </html>
