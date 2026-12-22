@@ -446,3 +446,11 @@ body.dulms-in-exam .dulms-shell-top,body.dulms-in-exam .dulms-shell-side{display
 .essay-gate{background:#fff7e6;border:1px solid #f0d9a0;border-radius:10px;padding:14px;margin:12px;text-align:center}
 .essay-gate .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
 .essay-grade-input{width:110px;padding:8px;border:1px solid #bbb;border-radius:8px;font:inherit}
+
+/* ترقيم متسلسل + منع قص النص يمين على الموبايل */
+.dulms,.dulms-app,.dulms-main,.dulms-qs,.dulms-q,.dulms-body{min-width:0;max-width:100%}
+.dulms-q{overflow:hidden}
+.dulms-meta{flex:0 1 100px;min-width:0;overflow-wrap:anywhere}
+.dulms-pr,.dulms-section,.dulms-o,.dulms-o .dulms-m{white-space:normal;word-break:break-word;overflow-wrap:anywhere;max-width:100%}
+.dulms-o .dulms-m{flex:1 1 0}
+@media(max-width:700px){.dulms-meta{flex-basis:62px}.dulms-body{flex:1 1 0}}
