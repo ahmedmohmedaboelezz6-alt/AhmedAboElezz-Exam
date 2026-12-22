@@ -30,6 +30,48 @@
       /^\s*\*/.test(s) || /\(\s*صح\s*\)/.test(s);
   }
 
+  /* تنظيف نص اختيار جاي من OCR: شيل حروف الاختيارات المتسربة جواه
+     («b)» / «==) d) -» / «©)») وعلامات الصح وبقايا ترويسة الصفحة،
+     وصلّح غلطات OCR المشهورة في كلمة Illness. */
+  function cleanChoiceText(value) {
+    var t = stripMarks(value);
+    t = t.replace(/\s*(?:J\w*\\?\s*)?DELTA\s+UNIVERSITY[\s\S]*$/i, "")
+         .replace(/\s+\S{0,5}ELTA\s+\S*UNIVERSITY[\s\S]*$/i, "")
+         .replace(/\s+J\w*\\[\s\S]*$/, "")
+         .replace(/\s*FOR\s+SCH\w+\s+AND\s+TECHNOLOGY[\s\S]*$/i, "")
+         .replace(/\s*Fundamentals of Nursing[\s\S]*$/i, "")
+         .replace(/\s*(?:Vv|VV|v')?\s*VOR\s+SCH\w+[\s\S]*$/i, "")
+         .replace(/\s*\|\s*\S{0,4}DELTA[\s\S]*$/i, "");
+    for (var guard = 0; guard < 4; guard++) {
+      var before = t;
+      t = t.replace(/^[\s=\-–—_+|/\\©¢]+(?=[a-hA-H]\s*[\)\]\.\-:：])/, "")
+           .replace(/^==+\s*\)\s*(?:[a-hA-H]\s*[\)\]\.\-:：])?\s*[-–—]?\s*/, "")
+           .replace(/^[\(\[]?\s*[a-hA-H©¢]\s*[\)\]\.\-:：]\s*/, "")
+           .replace(/^[\s=\-–—_+|/\\]+/, "")
+           .trim();
+      if (t === before) break;
+    }
+    t = t.replace(/\s*[✓✔☑✅]\s*/g, " ")
+         .replace(/\s+(?:Vv|VV|v'|v\/|√|\+)\s*$/, "")
+         .replace(/\bl{2,}iness\b/gi, "Illness")
+         .replace(/\b[lI]{2,}ness\b/g, "Illness")
+         .replace(/\bIlness\b/g, "Illness")
+         .replace(/Health\s*[—–-]\s*Illness/g, "Health–Illness")
+         .replace(/Agent\s*-\s*Host\s*[—–-]\s*Environment/g, "Agent–Host–Environment")
+         .replace(/[ \t]+/g, " ").trim();
+    t = t.replace(/\b([A-Z][a-z]+)\s+\1(?=[,\s])/g, "$1");
+    var dupTail = t.match(/^(.+?)\s+((?:\S+\s+){1,3}\S+)\s+\2$/i);
+    if (dupTail) t = dupTail[1] + " " + dupTail[2];
+    if (/^[a-hA-H©¢]?\s*[\)\]\.\-:：]?$/.test(t)) return "";
+    if (/^[=\-–—_+|/\\\s]+$/.test(t)) return "";
+    return t;
+  }
+  function isGarbageChoice(value) {
+    var t = cleanChoiceText(value);
+    return !t || t === "—" || t.length < 2 ||
+      /^(?:[a-hA-H]\s*[\)\]\.\-:：]|==)/.test(String(value || "").trim()) && t.length < 3;
+  }
+
   /* علامة صح أو تظليل قبل حرف الاختيار: «✓ ب) القاهرة» */
   var CHOICE_RE = /^\s*(?:[\uE001✓✔☑✅]|\*\*)?\s*[\(\[]?\s*([أإابجدهوزحa-hA-H])\s*([\)\]\.\-:：])\s*(.+)$/;
   var QUESTION_RE = /^\s*(?:سؤال|question|q)?\s*[\(\[]?\s*[A-Za-z]?(\d{1,4})\s*[\)\]\.\-:：]\s*(.+)$/i;
@@ -42,24 +84,33 @@
 
   function splitInlineChoices(line) {
     // "أ) القاهرة ب) الجيزة ج) الأقصر" في سطر واحد
-    var re = /(?:^|\s)([\uE001✓✔☑✅])?\s*[\(\[]?\s*([أبجدهوزحa-hA-H])\s*([\)\]\.\-:：])\s*/g;
+    var re = /(?:^|\s)([\uE001✓✔☑✅])?\s*[\(\[]?\s*([أبجدهوزحa-hA-H©¢])\s*([\)\]\.\-:：])\s*/g;
     var hits = [], m;
     while ((m = re.exec(line)) !== null) {
       hits.push({ letter: m[2], label: m[2] + m[3], marked: !!m[1], start: m.index, end: re.lastIndex });
     }
     if (hits.length < 2) return null;
-    // الحروف متسلسلة (قد تبدأ من c في سطر OCR ثانٍ: «c) ... d) ...»)
+    // الحروف متسلسلة (قد تبدأ من c في سطر OCR ثانٍ: «c) ... d) ...»).
+    // في عمودين a/c شمال وb/d يمين، OCR قد يقرأ b على أنها d أو العكس؛
+    // زوج في سطر واحد مكانه معروف من أول حرف: الأول واللي بعده.
     var indices = hits.map(function (h) {
-      return LETTER_TO_INDEX[String(h.letter).toLowerCase()];
+      var letter = String(h.letter).toLowerCase();
+      if (letter === "©" || letter === "¢") return 2;
+      return LETTER_TO_INDEX[letter];
     });
-    var firstIdx = Math.min.apply(null, indices);
-    for (var i = 0; i < indices.length; i++) {
-      if (indices.indexOf(firstIdx + i) < 0) return null;
+    var firstIdx = indices[0];
+    var sequential = indices.every(function (idx, i) { return idx === firstIdx + i; });
+    if (!sequential) {
+      if (hits.length === 2 && firstIdx != null && firstIdx <= 2) {
+        indices = [firstIdx, firstIdx + 1];
+      } else if (hits.length >= 3 && firstIdx != null) {
+        indices = hits.map(function (_, i) { return firstIdx + i; });
+      } else return null;
     }
     var out = [];
     for (var j = 0; j < hits.length; j++) {
       var text = line.slice(hits[j].end, j + 1 < hits.length ? hits[j + 1].start : line.length);
-      out.push({ index: indices[j], text: clean(text), label: hits[j].label, marked: hits[j].marked || isMarked(text) });
+      out.push({ index: indices[j], text: cleanChoiceText(text), label: hits[j].label, marked: hits[j].marked || isMarked(text) });
     }
     return out;
   }
@@ -148,7 +199,7 @@
       for (var index = 0; index < current.choices.length; index++) {
         /* حافظ على موضع الحرف: لو ضاع اختيار b وبقي c/d، لا نزيح c إلى موضع b
            وإلا ربط مفتاح الإجابات الحرف باختيار غلط. */
-        var cleanChoice = stripMarks(current.choices[index]) || "—";
+        var cleanChoice = cleanChoiceText(current.choices[index]) || "—";
         if (current.correctIndex === index) correctIndex = choices.length;
         /* اختيار ناقص من طبقة النص = المتظلل/المعلّم كصورة، فهو الصح ومكانه معروف */
         if (cleanChoice === "—" && correctIndex < 0) correctIndex = choices.length;
@@ -233,6 +284,35 @@
       current.choices[last] = clean((current.choices[last] || "") + " " + line);
     }
 
+    /* تكملة اختيار ملفوف في عمودين: شمالها تكملة a/c ويمينها تكملة b/d،
+       وبينهما تاب أو مسافات كبيرة من تخطيط PDF. من غير الفصل ده التكملتين
+       بيتلزقوا في آخر اختيار ويبوّظوه. */
+    function appendColumnWrap(line) {
+      if (!current || current.choices.length < 2) return false;
+      var parts = line.split(/\t|\s{3,}/).map(function (x) { return clean(x); }).filter(Boolean);
+      if (parts.length === 1) {
+        /* تكملة عمود شمال لوحدها (يمينها فاضي): الاختيار قبل الأخير
+           ناقص (بينتهي بـthe/than/فاصلة) والأخير كامل، فهي بتاعته هو */
+        var incomplete = /(?:\b(?:a|an|the|of|to|and|or|than|with|for|by|in|on|at|from|into|over|under|between),?|[,\-])$/i;
+        var prevChoice = current.choices[current.choices.length - 2] || "";
+        var lastChoice = current.choices[current.choices.length - 1] || "";
+        if (incomplete.test(prevChoice) && !incomplete.test(lastChoice) &&
+            !CHOICE_RE.test(line) && !QUESTION_RE.test(line)) {
+          current.choices[current.choices.length - 2] = /-$/.test(prevChoice)
+            ? prevChoice + parts[0] : clean(prevChoice + " " + parts[0]);
+          return true;
+        }
+        return false;
+      }
+      if (parts.length !== 2) return false;
+      var left = current.choices.length - 2, right = current.choices.length - 1;
+      [left, right].forEach(function (idx, k) {
+        var prev = current.choices[idx] || "";
+        current.choices[idx] = /-$/.test(prev)
+          ? prev + parts[k] : clean(prev + " " + parts[k]);
+      });
+      return true;
+    }
     function flushTF() {
       if (!pendingTF) return;
       var m = pendingTF.text.match(/\b(True|False)\b/i);
@@ -247,9 +327,13 @@
       pendingTF = null;
     }
     for (var li = 0; li < lines.length; li++) {
-      var line = lines[li].replace(/^\|\s*/, "").replace(/([a-hA-H])¢\)/g, "$1)").replace(/^¢\)/, "c)").replace(/^Al\./, "A1.");
+      var line = lines[li].replace(/^\|\s*/, "").replace(/([a-hA-H])¢\)/g, "$1)").replace(/(^|\s)[©¢]\)/g, "$1c)").replace(/^Al\./, "A1.");
       if (/^(?:JN\s+)?DELTA\s*UNIVERSITY/i.test(line) || /^VOR SCIENCE/i.test(line)) continue;
       if (/^Fundamentals of Nursing.*Page \d+ of \d+/i.test(line)) continue;
+      if (/DELTA\s+UNIVERSITY|FOR\s+SCIENCE\s+AND\s+TECHNOLOGY|FACULTY OF NURSING/i.test(line) &&
+          line.length < 120 && !QUESTION_RE.test(line)) continue;
+      line = line.replace(/\s*\|?\s*\S{0,4}DELTA\s+UNIVERSITY[\s\S]*$/i, "").trim();
+      if (!line) continue;
       if (/^LECTURE\s+\d+\s+OF\s+\d+/i.test(line)) { pushCurrent(); flushTF(); sectionKind = ""; continue; }
       if (/^\d+\s*MCQ\b/i.test(line) || /^Lecture\s+\d+\b.*\bMCQ\b/i.test(line)) continue;
       if (/^Contents\b/i.test(line) || /^Lectures\s+MCQ\b/i.test(line)) continue;
@@ -313,7 +397,7 @@
           LETTER_TO_INDEX[String(choice[1]).toLowerCase()] <= current.choices.length + 1 &&
           current.choices.length < 8) {
         var idx = LETTER_TO_INDEX[String(choice[1]).toLowerCase()];
-        current.choices[idx] = clean(choice[3]);
+        current.choices[idx] = cleanChoiceText(choice[3]);
         current.choiceLabels[idx] = choice[1] + choice[2];
         if (isMarked(line)) current.correctIndex = idx;
         continue;
@@ -343,6 +427,7 @@
         continue;
       }
       if (current && current.choices.length >= 1 && line.length > 0) {
+        if (appendColumnWrap(line)) continue;
         var nxt = nextChoiceIndex(li);
         if (nxt > 0) { appendToLastChoice(line); continue; }
         if (nxt === 0 && current.choices.length >= 2 &&
@@ -842,12 +927,13 @@
       line.segs.forEach(function (seg) {
         if (prev) {
           var gap = arabic ? prev.x1 - seg.x2 : seg.x1 - prev.x2;
-          if ((gap > 1.4 || /^[+\-−=]/.test(seg.rendered)) && !/\s$/.test(out)) out += " ";
+          if (gap > 28 && !/\s$/.test(out)) out += "\t";
+          else if ((gap > 1.4 || /^[+\-−=]/.test(seg.rendered)) && !/\s$/.test(out)) out += " ";
         }
         out += seg.rendered;
         prev = seg;
       });
-      out = out.replace(/[ \t]+/g, " ").trim();
+      out = out.replace(/ {2,}/g, " ").trim();
       return line.segs.some(function (s) { return s.marked; }) ? HIGHLIGHT_MARK + out : out;
     }).filter(Boolean);
   }
@@ -966,13 +1052,13 @@
   }
 
 
-  /* دمج OCR مع طبقة النص:
-     طبقة النص تعرف مكان الاختيار الصح المتظلل (يظهر «—») بس نصه ضايع،
-     وOCR يجيب نص الاختيار والمقالي. المحاذاة بتشابه نص السؤال وترتيبه،
-     مش بشرط تساوي العدد — اختلاف سؤال واحد كان بيمنع الدمج كله
-     فيضيع الاختياري كله ويفضل الصح/غلط بس.
-     الناتج اتحاد: أسئلة OCR بترتيبها بعد ترقيعها من طبقة النص،
-     زائد أي سؤال في طبقة النص OCR فاته (صح/غلط أو اختياري اكتمل). */
+  /* دمج OCR مع طبقة النص — طبقة النص هي الأساس النظيف:
+     السؤال و٣ اختيارات منها بنصها الصح، وOCR يملأ بس الخانة الناقصة
+     (الاختيار الصح المتظلل بالأصفر بره طبقة النص) بنصه بعد التنظيف.
+     العكس (OCR أساس) كان بيبوّظ الاختيارات: حروف متسربة «b)» و«==) d)»
+     وكلمات ناقصة حرف واختيارات ضايعة في العمودين.
+     المحاذاة برقم ترتيب الاختياري (نفس ترتيب الملف) وبالتشابه معًا،
+     فحتى لو OCR لخبط سؤال، مكانه في التسلسل يربطه بنسخته النظيفة. */
   function mergeOcrQuestions(ocrQuestions, textQuestions) {
     function isTf(q) {
       return q && q.choices && q.choices[0] === "True" && q.choices[1] === "False";
@@ -987,67 +1073,196 @@
       words(b).forEach(function (w) { wb[w] = true; });
       if (!wa.length) return 0;
       var hit = wa.filter(function (w) { return wb[w]; }).length;
-      /* OCR بيقص سطر الصح/غلط عند عمود الإجابة، فالمقارنة بالأقصر */
       return hit / Math.min(wa.length, Object.keys(wb).length || wa.length);
+    }
+    function clone(q) { return JSON.parse(JSON.stringify(q)); }
+    /* اختيار OCR قد يحمل جواه اختيارات تانية بحروفها:
+       «F=Cx9/5+32 V Cc. F=(F-32)x5/9 D. F=C-32» = b وc وd في خانة واحدة */
+    function expandEmbedded(choices) {
+      var out = [];
+      (choices || []).forEach(function (choice) {
+        var t = String(choice || "");
+        var parts = t.split(/\s+(?=[A-Ha-h©¢]\s*[\)\]\.]\s+\S)/);
+        if (parts.length > 1 && parts.every(function (x) { return cleanChoiceText(x); })) {
+          parts.forEach(function (x) { out.push(cleanChoiceText(x)); });
+        } else out.push(cleanChoiceText(t));
+      });
+      return out;
+    }
+    function cleanOcrMcq(q) {
+      var out = clone(q);
+      out.choices = expandEmbedded(q.choices);
+      /* خانات فاضية/زبالة في النص تتشال بس لو بعدها اختيارات حقيقية،
+         عشان ترتيب a-d ما يتلخبطش */
+      while (out.choices.length && isGarbageChoice(out.choices[out.choices.length - 1])) {
+        out.choices.pop();
+      }
+      return out;
     }
     var ocr = (ocrQuestions || []).slice();
     var text = (textQuestions || []).slice();
-    var usedText = {};
-    /* ترقيع اختياري OCR: الإجابة ومكان الاختيار الناقص من طبقة النص */
-    ocr.filter(isMcq).forEach(function (q, qi) {
-      var best = -1, bestScore = 0.35;
-      text.forEach(function (t, ti) {
-        if (!isMcq(t) || usedText[ti]) return;
-        var score = similarity(q, t) - Math.abs(qi - ti) * 0.002;
-        if (score > bestScore) { bestScore = score; best = ti; }
+    var ocrMcq = ocr.filter(isMcq), textMcq = text.filter(isMcq);
+    var ocrTf = ocr.filter(isTf), textTf = text.filter(isTf);
+    var usedText = {}, usedOcrMcq = {}, usedTextTf = {};
+
+    function matchTextMcq(ocrQ, ocrPos) {
+      /* نفس الترتيب في الملف هو أقوى إشارة لما العددين متقاربين */
+      var samePos = textMcq[ocrPos];
+      if (samePos && !usedText[text.indexOf(samePos)] &&
+          (similarity(ocrQ, samePos) > 0.25 ||
+           Math.abs(ocrMcq.length - textMcq.length) <= 2)) {
+        return samePos;
+      }
+      var best = null, bestScore = 0.35;
+      textMcq.forEach(function (t) {
+        if (usedText[text.indexOf(t)]) return;
+        var score = similarity(ocrQ, t);
+        if (score > bestScore) { bestScore = score; best = t; }
       });
-      if (best < 0) return;
-      usedText[best] = true;
-      var t = text[best];
-      if (t.correctIndex >= 0 && t.correctIndex < q.choices.length) {
-        q.correctIndex = t.correctIndex;
-        if ((!q.choices[q.correctIndex] || q.choices[q.correctIndex] === "—") &&
-            t.choices[t.correctIndex] && t.choices[t.correctIndex] !== "—") {
-          q.choices[q.correctIndex] = t.choices[t.correctIndex];
-        }
-      } else if (q.correctIndex < 0 && Array.isArray(t.choiceLabels)) {
-        var present = t.choiceLabels.map(function (l) {
-          return LETTER_TO_INDEX[String(l || "").charAt(0).toLowerCase()];
+      return best;
+    }
+    function buildMcq(textQ, ocrQ) {
+      var donor = ocrQ ? cleanOcrMcq(ocrQ) : null;
+      if (!textQ) return donor;
+      var base = clone(textQ);
+      var labels = Array.isArray(base.choiceLabels) ? base.choiceLabels : [];
+      var labelIdx = labels.map(function (l) {
+        return LETTER_TO_INDEX[String(l || "").charAt(0).toLowerCase()];
+      }).filter(function (i) { return i != null; });
+      var expected = Math.max(base.choices.length,
+        donor ? donor.choices.length : 0,
+        labelIdx.length ? Math.max.apply(null, labelIdx) + 1 : 0);
+      /* ملف العمودين: ٤ اختيارات a-d دايمًا لما أي مصدر شاف ٤ أو
+         الحروف وصلت لـc والرابع هو المتظلل الناقص */
+      if (expected === 3 && donor && donor.choices.length >= 3 &&
+          base.choices.indexOf("—") < 0 && base.correctIndex < 0) expected = 4;
+      var choices = [];
+      for (var i = 0; i < expected; i++) {
+        var fromText = cleanChoiceText(base.choices[i]);
+        var fromOcr = donor ? cleanChoiceText(donor.choices[i]) : "";
+        choices[i] = (!isGarbageChoice(fromText) && fromText !== "—")
+          ? fromText : fromOcr;
+      }
+      /* OCR على الجهاز قد يرجّع اختيارين بس والصح فيهم مزاح:
+         لو الخانة الناقصة لسه فاضية، دور على نص حقيقي في اختيارات
+         OCR مش موجود في اختيارات النص وحطه فيها */
+      if (donor) {
+        var known = choices.map(function (c) { return c.toLowerCase(); });
+        var extras = donor.choices.map(cleanChoiceText).filter(function (c) {
+          return c && !isGarbageChoice(c) && known.indexOf(c.toLowerCase()) < 0 &&
+            !choices.some(function (x) {
+              return x && similarity({ text: x }, { text: c }) > 0.8;
+            });
         });
-        for (var k = 0; k < q.choices.length; k++) {
-          if (present.indexOf(k) < 0) { q.correctIndex = k; break; }
+        for (var j = 0; j < expected && extras.length; j++) {
+          if (isGarbageChoice(choices[j])) choices[j] = extras.shift();
         }
       }
-      if (!q.number && t.number) q.number = t.number;
-      if (!q.section && t.section) q.section = t.section;
+      /* تكملة الاختيار الصح الملفوفة قد تلزق في آخر اختيار OCR:
+         «No additional precautions are needed pressure isolation room…»
+         أولها هو اختيار d النظيف من النص، والباقي تكملة c الناقص. */
+      if (donor) {
+        for (var di = 0; di < expected; di++) {
+          var knownText = cleanChoiceText(textQ.choices[di]);
+          var donorText = cleanChoiceText(donor.choices[di]);
+          if (!knownText || knownText === "—" || !donorText) continue;
+          if (donorText.toLowerCase().indexOf(knownText.toLowerCase()) === 0 &&
+              donorText.length > knownText.length + 3) {
+            var extra = donorText.slice(knownText.length).replace(/^[\s,;:]+/, "");
+            var target = base.correctIndex >= 0 ? base.correctIndex : -1;
+            if (target < 0) {
+              for (var ti2 = 0; ti2 < expected; ti2++) {
+                if (isGarbageChoice(choices[ti2]) || /-$/.test(choices[ti2] || "")) { target = ti2; break; }
+              }
+            }
+            if (target >= 0 && target !== di && extra &&
+                choices[target].toLowerCase().indexOf(extra.toLowerCase()) < 0) {
+              choices[target] = /-$/.test(choices[target])
+                ? choices[target] + extra
+                : clean(choices[target] + " " + extra);
+            }
+          }
+        }
+      }
+      /* اختيار الصح من OCR قد تدخل فيه تكملة اختيار تاني ملفوف
+         («...met to satisfied before lower needs matter some degree...»):
+         شيل أي تسلسل كلمات طويل مشترك مع اختيار نظيف تاني */
+      if (donor && base.correctIndex >= 0 && choices[base.correctIndex]) {
+        var targetWords = choices[base.correctIndex].split(/\s+/);
+        choices.forEach(function (other, oi) {
+          if (oi === base.correctIndex || !other) return;
+          var otherWords = other.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(/\s+/);
+          var norm = targetWords.map(function (w) {
+            return w.toLowerCase().replace(/[^a-z0-9]/g, "");
+          });
+          var bestLen = 0, bestAt = -1;
+          for (var a = 0; a < norm.length; a++) {
+            for (var b = 0; b < otherWords.length; b++) {
+              var len = 0;
+              while (a + len < norm.length && b + len < otherWords.length &&
+                     norm[a + len] && norm[a + len] === otherWords[b + len]) len++;
+              if (len > bestLen) { bestLen = len; bestAt = a; }
+            }
+          }
+          if (bestLen >= 4 && bestAt > 0) {
+            targetWords.splice(bestAt, bestLen);
+            choices[base.correctIndex] = cleanChoiceText(targetWords.join(" "));
+          }
+        });
+      }
+      base.choices = choices;
+      if (base.correctIndex < 0 || base.correctIndex >= expected) {
+        var missing = [];
+        for (var k = 0; k < expected; k++) {
+          if (labelIdx.length && labelIdx.indexOf(k) < 0) missing.push(k);
+          else if (cleanChoiceText(textQ.choices[k]) === "" ||
+                   textQ.choices[k] === "—") missing.push(k);
+        }
+        if (missing.length === 1) base.correctIndex = missing[0];
+        else if (donor && donor.correctIndex >= 0) base.correctIndex = donor.correctIndex;
+      }
+      if (!base.number && donor && donor.number) base.number = donor.number;
+      if (!base.section && donor && donor.section) base.section = donor.section;
+      return base;
+    }
+
+    var out = [], mcqPos = 0, tfPos = 0;
+    ocr.forEach(function (q) {
+      if (isMcq(q)) {
+        var t = matchTextMcq(q, mcqPos);
+        if (t) usedText[text.indexOf(t)] = true;
+        usedOcrMcq[mcqPos] = true;
+        out.push(buildMcq(t, q));
+        mcqPos++;
+      } else if (isTf(q)) {
+        var tt = textTf[tfPos];
+        if (tt && similarity(q, tt) > 0.4) {
+          usedTextTf[tfPos] = true;
+          out.push(clone(tt));
+        } else out.push(clone(q));
+        tfPos++;
+      } else if (q.type === "essay") {
+        var essay = clone(q);
+        essay.text = cleanChoiceText(essay.text) || essay.text;
+        out.push(essay);
+      } else out.push(clone(q));
     });
-    /* أسئلة طبقة النص اللي OCR فاتها: صح/غلط بإجابته، واختياري لو
-       اختيارُه الناقص اتلقى في اختياري OCR مشابه */
+    /* أسئلة طبقة النص اللي OCR فاتها خالص: اختياري يتبني من النص
+       واختياره الناقص يفضل «—» فيترفض في الحفظ بدل ما يدخل غلط،
+       وصح/غلط يدخل بإجابته النظيفة */
     text.forEach(function (t, ti) {
       if (usedText[ti] || t.type === "essay") return;
-      var dup = ocr.some(function (q) {
-        return q.type !== "essay" && similarity(q, t) > 0.8;
-      });
-      if (dup) return;
-      if (isTf(t)) { ocr.push(t); return; }
-      if (isMcq(t) && t.correctIndex >= 0 &&
-          t.choices[t.correctIndex] === "—") {
-        var donor = null, donorScore = 0.35;
-        ocr.filter(isMcq).forEach(function (q) {
-          var score = similarity(q, t);
-          if (score > donorScore) { donorScore = score; donor = q; }
-        });
-        if (donor && donor.choices[t.correctIndex] &&
-            donor.choices[t.correctIndex] !== "—") {
-          var filled = JSON.parse(JSON.stringify(t));
-          filled.choices[t.correctIndex] = donor.choices[t.correctIndex];
-          ocr.push(filled);
-        }
-      } else if (isMcq(t) && t.correctIndex >= 0) {
-        ocr.push(t);
+      if (isTf(t)) {
+        var dupTf = out.some(function (q) { return isTf(q) && similarity(q, t) > 0.8; });
+        if (!dupTf) out.push(clone(t));
+        return;
+      }
+      if (isMcq(t)) {
+        var dup = out.some(function (q) { return isMcq(q) && similarity(q, t) > 0.8; });
+        if (!dup) out.push(buildMcq(t, null));
       }
     });
-    return ocr;
+    return out;
   }
 
   /* الدرجة الأساسية للاختياري بس؛ المقالي درجته لوحدها (يدوية من الأدمن)
@@ -1084,7 +1299,7 @@
     isPdfItemHighlighted: isPdfItemHighlighted, pdfItemsToLines: pdfItemsToLines,
     escapeHtml: escapeHtml, textDirection: textDirection, choiceLabel: choiceLabel,
     normalizeMathText: normalizeMathText, formatMathHtml: formatMathHtml,
-    mergeOcrQuestions: mergeOcrQuestions,
+    mergeOcrQuestions: mergeOcrQuestions, cleanChoiceText: cleanChoiceText,
     gradeAnswers: gradeAnswers
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
