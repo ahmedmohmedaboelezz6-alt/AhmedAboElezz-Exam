@@ -378,6 +378,12 @@
           message.indexOf("missingpdf") >= 0 || message.indexOf("formaterror") >= 0) {
         return "الملف مش PDF سليم أو تالف، ارفع نسخة تانية منه";
       }
+      if (message.indexOf("ocr-incomplete") >= 0 || code.indexOf("ocr-incomplete") >= 0) {
+        return "قراءة التصوير (OCR) ما كمّلتش كل الصفحات، ارفع نفس الملف تاني وهيكمّل من اللي خلص بدل ما يبدأ من الصفر";
+      }
+      if (message.indexOf("ocr-failed") >= 0 || code.indexOf("ocr-failed") >= 0) {
+        return "قراءة التصوير (OCR) وقفت على الجهاز ده، ارفع نفس الملف تاني وهيكمّل من اللي خلص، أو جرّب من كمبيوتر";
+      }
       if (message.indexOf("pdf-read-failed") >= 0) {
         return "معرفناش نقرأ PDF على الجهاز ده لا بالطريقة السريعة ولا البديلة، حدّث الصفحة وجرّب تاني أو الصق الأسئلة كنص";
       }

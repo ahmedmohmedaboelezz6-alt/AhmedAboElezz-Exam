@@ -855,8 +855,10 @@
       $("mandatoryFile").value = ""; $("mandatoryPaste").value = "";
       loadExams();
     } catch (e) {
-      $("mandatoryStatus").textContent = "";
-      toast("معرفناش ننشر الامتحان الإجباري. اتأكد من الملف وإن قواعد Firestore الجديدة منشورة.", true);
+      var mandatoryError = L.uploadErrorMessage("extract", e);
+      $("mandatoryStatus").textContent = mandatoryError +
+        " واتأكد إن قواعد Firestore الجديدة منشورة.";
+      toast(mandatoryError, true);
     } finally { this.disabled = false; }
   };
   /* ---------- تعديل امتحان موجود وهو شغال ---------- */
