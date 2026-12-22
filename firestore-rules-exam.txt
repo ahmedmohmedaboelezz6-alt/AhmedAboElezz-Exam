@@ -146,7 +146,7 @@ match /examAppStudents/{uid} {
     && request.resource.data.blocked == false
     && request.resource.data.sessionVersion == 1
     && request.resource.data.keys().hasOnly(
-      ['uid', 'name', 'universityId', 'level', 'blocked', 'sessionVersion', 'updatedAt']);
+      ['uid', 'name', 'universityId', 'level', 'blocked', 'sessionVersion', 'updatedAt', 'profileLevel', 'cgpa', 'tph', 'faculty', 'photo']);
   allow update: if isAdmin()
       && request.resource.data.uid == uid
       && examAppStr(request.resource.data.name, 2, 80)
@@ -156,7 +156,7 @@ match /examAppStudents/{uid} {
       && (!('sessionVersion' in request.resource.data)
           || (request.resource.data.sessionVersion is int && request.resource.data.sessionVersion >= 1))
       && request.resource.data.keys().hasOnly(
-        ['uid', 'name', 'universityId', 'level', 'blocked', 'sessionVersion', 'updatedAt'])
+        ['uid', 'name', 'universityId', 'level', 'blocked', 'sessionVersion', 'updatedAt', 'profileLevel', 'cgpa', 'tph', 'faculty', 'photo'])
     || (examAppSignedIn() && request.auth.uid == uid
       && request.resource.data.uid == uid
       && examAppStr(request.resource.data.name, 2, 80)
@@ -164,8 +164,13 @@ match /examAppStudents/{uid} {
       && examAppLevel(request.resource.data.level)
       && request.resource.data.blocked == resource.data.get('blocked', false)
       && request.resource.data.sessionVersion == resource.data.get('sessionVersion', 1)
+      && (!('profileLevel' in request.resource.data) || (request.resource.data.profileLevel is int && request.resource.data.profileLevel >= 1 && request.resource.data.profileLevel <= 10))
+      && (!('cgpa' in request.resource.data) || (request.resource.data.cgpa is number && request.resource.data.cgpa >= 0 && request.resource.data.cgpa <= 5))
+      && (!('tph' in request.resource.data) || (request.resource.data.tph is int && request.resource.data.tph >= 0 && request.resource.data.tph <= 1000))
+      && (!('faculty' in request.resource.data) || examAppStr(request.resource.data.faculty, 2, 80))
+      && (!('photo' in request.resource.data) || examAppStr(request.resource.data.photo, 0, 200000))
       && request.resource.data.keys().hasOnly(
-        ['uid', 'name', 'universityId', 'level', 'blocked', 'sessionVersion', 'updatedAt']));
+        ['uid', 'name', 'universityId', 'level', 'blocked', 'sessionVersion', 'updatedAt', 'profileLevel', 'cgpa', 'tph', 'faculty', 'photo']));
   allow delete: if isAdmin();
 }
 

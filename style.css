@@ -376,3 +376,24 @@ body.message-open{overflow:hidden}
   .dulms-fin button{font-size:11px;min-height:34px}
 }
 @media(max-width:380px){.dulms-meta{width:52px}.dulms-body{padding:7px 5px}}
+
+/* بطاقة الطالب زي صورة البروفايل + كارت المحاولة */
+.photo-preview{width:110px;height:110px;object-fit:cover;border-radius:50%;margin:12px auto 0;display:block;border:3px solid var(--accent)}
+.student-profile{background:#f7f7f7;color:#555}
+.profile-head{display:flex;gap:14px;align-items:center}
+.profile-photo,.profile-photo-fallback{width:86px;height:86px;border-radius:50%;object-fit:cover;flex:0 0 auto}
+.profile-photo-fallback{display:flex;align-items:center;justify-content:center;font-size:34px;background:#ddd;color:#666}
+.profile-id{flex:1;min-width:0}.profile-id strong{font-size:20px;color:#666;overflow-wrap:anywhere}
+.profile-stats{display:grid;grid-template-columns:1fr 1fr 1fr;background:#35b6b2;color:#fff;border-radius:6px;margin:18px 0;text-align:center;padding:14px 0}
+.profile-stats div+div{border-left:1px solid rgba(255,255,255,.65)}
+.profile-stats b{display:block;font-size:24px;font-weight:500}.profile-stats small{letter-spacing:1px;color:rgba(255,255,255,.85)}
+.profile-about{color:#999;font-weight:500;letter-spacing:1px;border-bottom:1px solid #ddd;padding-bottom:10px}
+.student-profile p{color:#999}.student-profile p b{color:#777;font-weight:500}
+.status-dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:#7ac74f}
+.attempt-card{display:flex;gap:0;background:#fff;color:#555;border:1px solid #ddd;border-radius:6px;margin:12px 0;overflow:hidden;direction:ltr;text-align:left}
+.attempt-side{width:130px;flex:0 0 auto;background:#fafafa;border-right:1px solid #eee;padding:16px 10px;text-align:center;color:#888}
+.attempt-side .dot{display:inline-block;width:14px;height:14px;border-radius:50%;background:#bbb;vertical-align:-2px;margin-right:6px}
+.attempt-side button{background:none;box-shadow:none;color:#888;padding:8px;min-height:0;font-size:15px}
+.attempt-body{flex:1;padding:14px 18px;min-width:0}.attempt-body h3{margin:0 0 8px;color:#666;font-weight:600}
+.attempt-body p{margin:5px 0;color:#777}.attempt-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+@media(max-width:560px){.attempt-side{width:96px}.profile-head{flex-wrap:wrap}}
