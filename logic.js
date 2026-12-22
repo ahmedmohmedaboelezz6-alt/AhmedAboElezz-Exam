@@ -192,17 +192,26 @@
     (Array.isArray(questions) ? questions : []).forEach(function (q) {
       if (!q) return;
       var text = String(q.text == null ? "" : q.text).trim();
+      if (q.type === "essay") {
+        if (!text) return;
+        var essayQ = { text: text, choices: [], correctIndex: -1, type: "essay" };
+        if (Number(q.number) > 0) essayQ.number = Number(q.number);
+        if (Number(q.marks) > 0) essayQ.marks = Number(q.marks);
+        if (q.section) essayQ.section = String(q.section).slice(0, 220);
+        ready.push(essayQ);
+        return;
+      }
       var rawChoices = Array.isArray(q.choices) ? q.choices : [];
       var choices = [], correctIndex = -1;
       rawChoices.forEach(function (choice, index) {
         var cleanChoice = String(choice == null ? "" : choice).trim();
-        if (!cleanChoice) return;
+        if (!cleanChoice || cleanChoice === "—") return;
         if (Number(q.correctIndex) === index) correctIndex = choices.length;
         choices.push(cleanChoice);
       });
       if (!text || choices.length < 2) return;
       if (correctIndex < 0 || correctIndex >= choices.length) { missingAnswer++; return; }
-      var cleanQ = { text: text, choices: choices, correctIndex: correctIndex };
+      var cleanQ = { text: text, choices: choices, correctIndex: correctIndex, type: "objective" };
       if (Number(q.number) > 0) cleanQ.number = Number(q.number);
       if (Array.isArray(q.choiceLabels) && q.choiceLabels.some(Boolean)) {
         cleanQ.choiceLabels = choices.map(function (_, i) { return String(q.choiceLabels[i] || ""); });
@@ -231,6 +240,8 @@
       title: title || "",
       questions: (questions || []).map(function (q) {
         var out = { text: q.text, choices: q.choices };
+        if (q.type) out.type = q.type;
+        if (q.marks) out.marks = q.marks;
         if (q.number) out.number = q.number;
         if (q.choiceLabels) out.choiceLabels = q.choiceLabels;
         if (q.section) out.section = q.section;
@@ -641,6 +652,9 @@
     var list = Array.isArray(questions) ? questions : [];
     var old = Array.isArray(saved) ? saved : [];
     return list.map(function (q, i) {
+      if (q && q.type === "essay") {
+        return typeof old[i] === "string" ? old[i].slice(0, 5000) : "";
+      }
       var choice = old[i] === null || old[i] === undefined || old[i] === "" ? -1 : Number(old[i]);
       var count = q && Array.isArray(q.choices) ? q.choices.length : 0;
       return Number.isInteger(choice) && choice >= 0 && choice < count ? choice : -1;
@@ -655,7 +669,23 @@
     return next;
   }
   function answeredCount(answers) {
-    return (Array.isArray(answers) ? answers : []).filter(function (a) { return Number(a) >= 0; }).length;
+    return (Array.isArray(answers) ? answers : []).filter(function (a) {
+      return typeof a === "string" ? a.trim().length > 0 : Number(a) >= 0;
+    }).length;
+  }
+  function objectiveCount(questions) {
+    return (Array.isArray(questions) ? questions : [])
+      .filter(function (q) { return !q || q.type !== "essay"; }).length;
+  }
+  function essayCount(questions) {
+    return (Array.isArray(questions) ? questions : [])
+      .filter(function (q) { return q && q.type === "essay"; }).length;
+  }
+  function essayTotalMarks(questions) {
+    return (Array.isArray(questions) ? questions : []).reduce(function (sum, q) {
+      return sum + (q && q.type === "essay"
+        ? (Number(q.marks) > 0 ? Number(q.marks) : 1) : 0);
+    }, 0);
   }
 
   /* تعديل امتحان موجود وهو شغال: الأدمن يغيّر العنوان والمدة ووقت
@@ -797,7 +827,9 @@
     messageDue: messageDue,
     normalizeAnswers: normalizeAnswers,
     setAnswer: setAnswer,
-    answeredCount: answeredCount
+    answeredCount: answeredCount,
+    objectiveCount: objectiveCount, essayCount: essayCount,
+    essayTotalMarks: essayTotalMarks
   };
   root.ExamLogic = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

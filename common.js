@@ -234,6 +234,37 @@
       window.pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl();
     }
   }
+  var TESSERACT_SRC = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+  async function ocrPdfPages(pdf, onProgress, heartbeat) {
+    if (!window.Tesseract) await loadScript(TESSERACT_SRC);
+    if (!window.Tesseract) throw new Error("ocr-lib-missing");
+    var worker = await window.Tesseract.createWorker("eng+ara");
+    try {
+      var pages = [];
+      for (var p = 1; p <= pdf.numPages; p++) {
+        heartbeat();
+        if (onProgress) onProgress(p, pdf.numPages,
+          "بنقرأ الملف بالتصوير (OCR)… صفحة " + p + " من " + pdf.numPages);
+        var page = await pdf.getPage(p);
+        try {
+          var viewport = page.getViewport({ scale: 2 });
+          var canvas = document.createElement("canvas");
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          await page.render({ canvasContext: canvas.getContext("2d"),
+            viewport: viewport }).promise;
+          var result = await worker.recognize(canvas);
+          pages.push(result && result.data ? result.data.text : "");
+        } finally {
+          if (page.cleanup) page.cleanup();
+        }
+        heartbeat();
+      }
+      return pages.join("\n");
+    } finally {
+      try { await worker.terminate(); } catch (e) {}
+    }
+  }
   async function extractPdfOnce(buffer, onProgress, mode, controls) {
     controls = controls || {};
     var heartbeat = controls.heartbeat || function () {};
@@ -285,6 +316,32 @@
       }
       var text = pagesText.join("\n");
       var questions = window.ExamParser.parseTextToQuestions(text);
+      /* ملفات زي بنك الأسئلة: الإجابة الصح والمقالي مرسومين كخطوط/صور
+         بره طبقة النص، فالاختيار الصح يضيع والمقالي ما يظهرش خالص.
+         نكتشف ده (اختيار ناقص «—» أو ذكر Essay من غير مقالي مقروء أو
+         صفحات بلا نص) ونقرأ الصفحات بـOCR، وندمج مع طبقة النص. */
+      var needsOcr = questions.some(function (q) {
+          return q.type !== "essay" && (q.correctIndex < 0 ||
+            (q.choices || []).indexOf("—") >= 0);
+        }) || (/essay|short answer/i.test(text) &&
+          !questions.some(function (q) { return q.type === "essay"; })) ||
+        pagesText.some(function (t) { return t.replace(/\s/g, "").length < 40; }) ||
+        (!questions.length && text.replace(/\s/g, "").length >= 40);
+      if (needsOcr) {
+        try {
+          var ocrText = await ocrPdfPages(pdf, onProgress, heartbeat);
+          var ocrQuestions = window.ExamParser.parseTextToQuestions(ocrText);
+          window.ExamParser.mergeOcrQuestions(ocrQuestions, questions);
+          var scoreOf = function (list) {
+            return list.length * 2 + list.filter(function (q) {
+              return q.type === "essay" || q.correctIndex >= 0;
+            }).length;
+          };
+          if (ocrQuestions.length && scoreOf(ocrQuestions) >= scoreOf(questions)) {
+            questions = ocrQuestions;
+          }
+        } catch (ocrError) { /* نكمّل بطبقة النص بدل ما القراءة كلها تقع */ }
+      }
       if (!questions.length && text.replace(/\s/g, "").length < 40) {
         var scanned = new Error("pdf-scanned-no-text");
         scanned.code = "pdf-scanned-no-text";

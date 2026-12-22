@@ -522,11 +522,35 @@
     keyCache[examId] = doc.exists ? doc.data().correct : null;
     return keyCache[examId];
   }
+  var examCacheById = {};
+  async function getExam(examId) {
+    if (examCacheById[examId]) return examCacheById[examId];
+    var doc = await db.collection("examAppExams").doc(examId).get();
+    examCacheById[examId] = doc.exists ? doc.data() : null;
+    return examCacheById[examId];
+  }
   async function graded(result) {
     var key = await getKey(result.examId);
     if (!key) return null;
-    var fakeQuestions = key.map(function () { return {}; });
-    return ExamParser.gradeAnswers(fakeQuestions, result.answers, key);
+    var exam = await getExam(result.examId);
+    var questions = exam && Array.isArray(exam.questions)
+      ? exam.questions : key.map(function () { return {}; });
+    return ExamParser.gradeAnswers(questions, result.answers, key);
+  }
+  function essayBlockHtml(result, exam) {
+    if (!exam || !L.essayCount(exam.questions)) return "";
+    var items = exam.questions.map(function (q, i) {
+      if (q.type !== "essay") return "";
+      return '<div class="muted small" style="margin-top:8px"><strong>مقالي ' +
+        (q.number || i + 1) + ":</strong> " + esc(q.text) +
+        '<div style="white-space:pre-wrap;background:#fff;border:1px solid #ddd;border-radius:8px;padding:8px;margin-top:4px">' +
+        esc((result.answers || [])[i] || "— ما جاوبش —") + "</div></div>";
+    }).join("");
+    return items + '<label style="display:block;margin-top:10px">درجة المقال لوحدها ' +
+      "(من " + L.essayTotalMarks(exam.questions) + ')</label>' +
+      '<input class="essay-grade-input" type="number" min="0" step="0.5" max="' +
+      L.essayTotalMarks(exam.questions) + '" data-essay-grade="' + result.id +
+      '" placeholder="درجة المقال">';
   }
   function studentMeta(r) {
     return "ID الجامعة: " + esc(r.universityId) +
@@ -544,10 +568,12 @@
       var rows = [];
       for (var i = 0; i < results.length; i++) {
         var r = results[i], g = await graded(r);
+        var examForEssay = await getExam(r.examId);
         rows.push('<div class="result-item"><div><strong>' + esc(r.studentName) + "</strong>" +
           '<div class="muted small">' + studentMeta(r) + "</div>" +
           (g ? '<div>الدرجة عندك: <strong>' + g.score + " من " + g.total + " (" + g.percent + "٪)</strong></div>"
              : '<div class="muted">مفتاح إجابات الامتحان مش موجود</div>') +
+          essayBlockHtml(r, examForEssay) +
           '</div><div class="row" style="flex:0 0 auto">' +
           '<button data-approve="' + r.id + '"' + (g ? "" : " disabled") + ">موافقة ونشر الدرجة</button>" +
           '<button class="danger narrow" data-delete-result="' + r.id + '">حذف</button></div></div>');
@@ -570,11 +596,23 @@
     try {
       var g = await graded(result);
       if (!g) throw new Error("no-key");
+      var essayGrade = null;
+      if (g.essayTotal > 0) {
+        var input = document.querySelector('[data-essay-grade="' + result.id + '"]');
+        essayGrade = input && input.value !== "" ? Number(input.value) : NaN;
+        if (!Number.isFinite(essayGrade) || essayGrade < 0 || essayGrade > g.essayTotal) {
+          btn.disabled = false;
+          return toast("اكتب درجة المقال لوحدها من 0 لـ " + g.essayTotal + " قبل النشر", true);
+        }
+      }
       await db.collection("examAppResults").doc(result.id).update({
         status: "published",
         published: true,
         grade: g.score,
         percent: g.percent,
+        objectiveTotal: g.total,
+        essayGrade: essayGrade,
+        essayTotal: g.essayTotal,
         details: g.details,
         publishedAt: firebase.firestore.FieldValue.serverTimestamp(),
         publishedBy: admin.email
@@ -606,7 +644,10 @@
         return '<div class="result-item"><div><strong>' + esc(r.studentName) + "</strong>" +
           '<div class="muted small">' + studentMeta(r) + "</div></div>" +
           (r.published
-            ? '<span class="badge published">' + r.grade + " من " + r.totalQuestions + " (" + r.percent + "٪)</span>"
+            ? '<span class="badge published">' + r.grade + " من " +
+              (r.objectiveTotal || r.totalQuestions) + " (" + r.percent + "٪)</span>" +
+              (r.essayTotal ? ' <span class="badge">درجة المقال: ' +
+                (r.essayGrade != null ? r.essayGrade : "—") + " من " + r.essayTotal + "</span>" : "")
             : '<span class="badge pending">قيد المراجعة</span>') +
           '<button class="danger narrow" data-delete-result="' + r.id + '">حذف</button></div>';
       }).join("") : '<p class="muted">لسه مفيش نتائج.</p>';
@@ -736,7 +777,9 @@
       batch.set(examRef, {
         title: title,
         questions: ready.map(function (q) {
-          var out = { text: q.text, choices: q.choices };
+          var out = { text: q.text, choices: q.choices || [] };
+          if (q.type) out.type = q.type;
+          if (q.marks) out.marks = q.marks;
           if (q.number) out.number = q.number;
           if (q.choiceLabels) out.choiceLabels = q.choiceLabels;
           if (q.section) out.section = q.section;
@@ -760,7 +803,7 @@
       });
       batch.set(db.collection("examAppAnswerKeys").doc(examRef.id), {
         examId: examRef.id,
-        correct: ready.map(function (q) { return q.correctIndex; }),
+        correct: ready.map(function (q) { return q.type === "essay" ? -2 : q.correctIndex; }),
         createdBy: admin.uid,
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
       });
@@ -771,7 +814,8 @@
           : delay > 0 ? " · هيظهر بعد " + delay + " دقيقة" : " · ظاهر دلوقتي") +
         (closesAtMs ? " · هيقفل " + fmtDate(new Date(closesAtMs)) : "") +
         (sanitized.missingAnswer ? " · " + sanitized.missingAnswer + " سؤال بلا إجابة مكتشفة اتخطى" : "") +
-        (skippedEssay ? " · " + skippedEssay + " مقالي اتخطى" : "");
+        (ready.some(function (q) { return q.type === "essay"; })
+          ? " · فيه مقالي بمجال إجابة ودرجته لوحدها" : "");
       toast("اتنشر الامتحان الإجباري");
       $("mandatoryFile").value = ""; $("mandatoryPaste").value = "";
       loadExams();

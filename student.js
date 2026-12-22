@@ -7,7 +7,7 @@
   var exams = [];
   var myResults = [];
   var pickedFile = null;
-  var currentExam = null, answers = [], qIndex = 0, flaggedQuestions = {}, timerId = null, secondsLeft = 0, durationMinutes = 30;
+  var currentExam = null, answers = [], qIndex = 0, examPhase = "objective", flaggedQuestions = {}, timerId = null, secondsLeft = 0, durationMinutes = 30;
   var examDeadlineAtMs = 0, examStartedAtMs = 0;
   var examLocked = false, examSubmitting = false, examSubmitted = false;
   var examsSubscribed = false;
@@ -30,7 +30,9 @@
   var sessionAnswerKeys = {}; // مفاتيح امتحانات رفعها الطالب في الجلسة دي، للمراجعة بعد التسليم بس
   var LETTERS = window.ExamParser.LETTERS;
   function storedQuestion(q) {
-    var out = { text: q.text, choices: q.choices };
+    var out = { text: q.text, choices: q.choices || [] };
+    if (q.type) out.type = q.type;
+    if (q.marks) out.marks = q.marks;
     if (q.number) out.number = q.number;
     if (q.choiceLabels) out.choiceLabels = q.choiceLabels;
     if (q.section) out.section = q.section;
@@ -58,7 +60,7 @@
         : '<span>⚐ Flag Question</span><br>🗑 Report Question') +
       '</div><div class="dulms-body" dir="' + dir + '">' + section +
       '<div class="dulms-pr">' + window.ExamParser.formatMathHtml(q.text) + "</div>" +
-      '<div class="dulms-pl">Select only one</div>' + choicesHtml + "</div></div>";
+      '<div class="dulms-pl">' + (q.type === "essay" ? "اكتب إجابتك في المجال اللي تحت" : "Select only one") + '</div>' + choicesHtml + "</div></div>";
   }
   function reviewQuestionHtml(q, i, prev, choicesHtml) {
     return dulmsCardHtml(q, i, prev, choicesHtml, "Answered", false);
@@ -71,6 +73,24 @@
       '<span class="dulms-m">' + window.ExamParser.formatMathHtml(c) + (suffix || "") + "</span></div>";
   }
 
+  function essayAnswerHtml(q, i, value, disabled) {
+    return '<textarea class="essay-answer" data-essay="' + i + '" rows="5" ' +
+      'placeholder="اكتب إجابتك هنا…" dir="auto"' + (disabled ? " disabled" : "") + ">" +
+      esc(value || "") + "</textarea>";
+  }
+  function phaseIndices() {
+    if (!currentExam) return [];
+    return currentExam.questions.map(function (q, i) { return i; })
+      .filter(function (i) {
+        return examPhase === "essay"
+          ? currentExam.questions[i].type === "essay"
+          : currentExam.questions[i].type !== "essay";
+      });
+  }
+  function isAnswered(i) {
+    return typeof answers[i] === "string"
+      ? answers[i].trim().length > 0 : answers[i] >= 0;
+  }
   function sessionKey(uid) { return "examSessionVersion:" + uid; }
   function localSession(uid) {
     var v = localStorage.getItem(sessionKey(uid));
@@ -1223,7 +1243,8 @@
     $("viewTitle").textContent = ex.title;
     $("viewList").innerHTML = ex.questions.map(function (q, i) {
       return reviewQuestionHtml(q, i, ex.questions[i - 1],
-        q.choices.map(function (c, ci) { return choiceHtml(q, c, ci, "", ""); }).join(""));
+        q.type === "essay" ? essayAnswerHtml(q, i, "", true)
+        : q.choices.map(function (c, ci) { return choiceHtml(q, c, ci, "", ""); }).join(""));
     }).join("");
     $("viewCard").classList.remove("hidden");
     $("viewCard").scrollIntoView({ behavior: "smooth" });
@@ -1259,7 +1280,11 @@
       '<p><b>Attempt Number ' + r.attemptNumber + '</b></p>' +
       '<p>Start Time: ' + fmtAttemptTime(startMs) + '</p>' +
       '<p>End Time: ' + fmtAttemptTime(endMs) + '</p>' +
-      '<p>Grade: ' + (published ? r.grade + " / " + r.totalQuestions + " (" + r.percent + "%)" : "— قيد المراجعة") + '</p>' +
+      '<p>Grade: ' + (published ? r.grade + " / " + (r.objectiveTotal || r.totalQuestions) + " (" + r.percent + "%)" : "— قيد المراجعة") + '</p>' +
+      ((r.essayTotal || (ex && L.essayCount(ex.questions)))
+        ? '<p>درجة المقال: ' + (published && r.essayGrade != null
+            ? r.essayGrade + " / " + (r.essayTotal || L.essayTotalMarks(ex.questions))
+            : "— قيد المراجعة") + '</p>' : "") +
       '<div class="attempt-actions">' +
       (canRetake ? '<button data-retake="' + r.examId + '">يعيد الامتحان (محاولة جديدة)</button>'
         : '<span class="badge blocked">ما ينفعش يعيده تاني — خلصت محاولاتك</span>') +
@@ -1285,7 +1310,7 @@
     var published = list.filter(function (r) { return r.published && r.grade !== null && r.grade !== undefined; });
     $("qiStudentGrade").textContent = published.length
       ? Math.max.apply(null, published.map(function (r) { return Number(r.grade) || 0; })) +
-        " / " + (published[0].totalQuestions || "")
+        " / " + (published[0].objectiveTotal || published[0].totalQuestions || "")
       : (list.length ? "— قيد المراجعة" : "—");
   }
 
@@ -1326,7 +1351,7 @@
       (reason ? " · " + reason : "");
     $("qiCourse").textContent = (me && me.faculty) || currentExam.title;
     $("qiQuiz").textContent = currentExam.title;
-    $("qiMaxGrade").textContent = currentExam.questionCount;
+    $("qiMaxGrade").textContent = L.objectiveCount(currentExam.questions);
     $("qiTimeLimit").textContent = (fixed || settings.defaultDurationMinutes) + " Minutes";
     $("qiAllowed").textContent = startAttemptState.limit;
     $("qiReviewState").textContent = L.reviewEnabled(currentExam) ? "مفتوحة" : "مقفولة من الإدارة";
@@ -1396,6 +1421,8 @@
       }
     }
     answers = L.normalizeAnswers(currentExam.questions, loadAnswerDraft());
+    examPhase = L.objectiveCount(currentExam.questions) ? "objective" : "essay";
+    var gate = $("essayGate"); if (gate) gate.classList.add("hidden");
     flaggedQuestions = {};
     qIndex = 0;
     inExam = true;
@@ -1439,7 +1466,7 @@
   function lockExam() {
     examLocked = true;
     $("examCard").classList.add("locked");
-    $("examCard").querySelectorAll("[data-choice]").forEach(function (b) { b.disabled = true; });
+    $("examCard").querySelectorAll("[data-choice],[data-essay]").forEach(function (b) { b.disabled = true; });
     $("prevBtn").disabled = true;
     $("nextBtn").disabled = true;
     $("submitBtn").disabled = true;
@@ -1499,20 +1526,23 @@
       (total ? answered / total * 360 : 0) + "deg,#e6e6e6 0)";
     $("questionCounter").textContent = answered + " of " + total + " answered";
     currentExam.questions.forEach(function (q, i) {
-      var nav = $("dulmsNav").children[i];
+      var nav = $("dulmsNav").querySelector('[data-dulms-nav="' + i + '"]');
       if (nav) {
-        nav.classList.toggle("a", answers[i] >= 0);
+        nav.classList.toggle("a", isAnswered(i));
         nav.classList.toggle("f", !!flaggedQuestions[i]);
         nav.classList.toggle("cur", i === qIndex);
       }
       var status = document.querySelector('[data-dulms-status="' + i + '"]');
-      if (status) status.textContent = answers[i] >= 0 ? "Answered" : "Not Answered";
+      if (status) status.textContent = isAnswered(i) ? "Answered" : "Not Answered";
     });
-    $("prevBtn").disabled = examLocked || qIndex === 0;
-    $("nextBtn").disabled = examLocked || qIndex === total - 1;
+    var phaseList = phaseIndices(), pos = phaseList.indexOf(qIndex);
+    $("prevBtn").disabled = examLocked || pos <= 0;
+    $("nextBtn").disabled = examLocked || pos < 0 || pos === phaseList.length - 1;
   }
   function scrollToQuestion(i) {
-    qIndex = Math.max(0, Math.min(currentExam.questions.length - 1, i));
+    var list = phaseIndices();
+    if (list.indexOf(i) < 0) i = list[0] || 0;
+    qIndex = i;
     var card = $("dulms-q-" + qIndex);
     if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
     updateDulmsAnswered();
@@ -1528,14 +1558,23 @@
     $("dulmsEnds").textContent = fmtDulmsDate(examDeadlineAtMs || Date.now());
     $("dulmsStudent").textContent = "المهندس احمد ابو العز";
     $("dulmsAvatar").textContent = "ا";
-    $("dulmsNav").innerHTML = currentExam.questions.map(function (q, i) {
+    var indices = phaseIndices();
+    if (indices.indexOf(qIndex) < 0) qIndex = indices[0] || 0;
+    $("dulmsNav").innerHTML = indices.map(function (i) {
       return '<b data-dulms-nav="' + i + '">' + (i + 1) + "</b>";
     }).join("");
     $("dulmsNav").querySelectorAll("[data-dulms-nav]").forEach(function (b) {
       b.onclick = function () { scrollToQuestion(+b.dataset.dulmsNav); };
     });
-    $("dulmsQuestions").innerHTML = currentExam.questions.map(function (q, i) {
-      var choices = q.choices.map(function (c, ci) {
+    $("dulmsQuestions").innerHTML =
+      (examPhase === "essay"
+        ? '<div class="essay-phase-title">جزء المقالي — اكتب إجابتك في المجال تحت كل سؤال، ودرجته لوحدها مش محسوبة في درجة الاختياري</div>'
+        : "") +
+      indices.map(function (i) {
+      var q = currentExam.questions[i];
+      var choices = q.type === "essay"
+        ? essayAnswerHtml(q, i, answers[i], examLocked)
+        : q.choices.map(function (c, ci) {
         var picked = answers[i] === ci;
         var dir = window.ExamParser.textDirection(q.text + " " + c);
         return '<button type="button" class="dulms-o' + (picked ? " selected" : "") +
@@ -1545,8 +1584,15 @@
           '<span class="dulms-m">' + window.ExamParser.formatMathHtml(c) + "</span></button>";
       }).join("");
       return dulmsCardHtml(q, i, currentExam.questions[i - 1], choices,
-        answers[i] >= 0 ? "Answered" : "Not Answered", true);
+        isAnswered(i) ? "Answered" : "Not Answered", true);
     }).join("");
+    $("dulmsQuestions").querySelectorAll("[data-essay]").forEach(function (box) {
+      box.oninput = function () {
+        answers[+box.dataset.essay] = box.value.slice(0, 5000);
+        qIndex = +box.dataset.essay;
+        saveAnswerDraft(); updateDulmsAnswered();
+      };
+    });
     $("dulmsQuestions").querySelectorAll("[data-choice]").forEach(function (btn) {
       btn.onclick = function () {
         if (examLocked) return;
@@ -1577,14 +1623,44 @@
     });
     updateDulmsAnswered();
   }
-  $("prevBtn").onclick = function () { if (!examLocked) scrollToQuestion(qIndex - 1); };
-  $("nextBtn").onclick = function () { if (!examLocked) scrollToQuestion(qIndex + 1); };
+  $("prevBtn").onclick = function () {
+    if (examLocked) return;
+    var list = phaseIndices(), pos = list.indexOf(qIndex);
+    if (pos > 0) scrollToQuestion(list[pos - 1]);
+  };
+  $("nextBtn").onclick = function () {
+    if (examLocked) return;
+    var list = phaseIndices(), pos = list.indexOf(qIndex);
+    if (pos >= 0 && pos < list.length - 1) scrollToQuestion(list[pos + 1]);
+  };
   $("submitBtn").onclick = function () {
     if (examSubmitting || examSubmitted) return;
-    if (!examLocked) {
-      var unanswered = answers.filter(function (a) { return a < 0; }).length;
-      if (unanswered && !confirm("لسه فيه " + unanswered + " سؤال من غير إجابة. تسلّم كده؟")) return;
+    if (!examLocked && examPhase === "objective" &&
+        L.essayCount(currentExam.questions) > 0) {
+      var gate = $("essayGate");
+      if (gate) {
+        gate.classList.remove("hidden");
+        gate.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
     }
+    if (!examLocked) {
+      var unanswered = currentExam.questions.filter(function (q, i) {
+        return q.type !== "essay" && !isAnswered(i);
+      }).length;
+      if (unanswered && !confirm("لسه فيه " + unanswered + " سؤال اختياري من غير إجابة. تسلّم كده؟")) return;
+    }
+    submitExam(false);
+  };
+  if ($("goEssayBtn")) $("goEssayBtn").onclick = function () {
+    examPhase = "essay";
+    $("essayGate").classList.add("hidden");
+    renderQuestion();
+    var first = $("dulms-q-" + qIndex);
+    if (first) first.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  if ($("submitAsIsBtn")) $("submitAsIsBtn").onclick = function () {
+    $("essayGate").classList.add("hidden");
     submitExam(false);
   };
   async function submitExam(auto) {
@@ -1603,6 +1679,8 @@
         level: me.level,
         answers: L.normalizeAnswers(currentExam.questions, answers),
         totalQuestions: currentExam.questions.length,
+        objectiveTotal: L.objectiveCount(currentExam.questions),
+        essayTotal: L.essayTotalMarks(currentExam.questions),
         durationMinutes: durationMinutes,
         status: "pending",
         grade: null,
@@ -1727,7 +1805,7 @@
       });
       batch.set(db.collection("examAppAnswerKeys").doc(examRef.id), {
         examId: examRef.id,
-        correct: questions.map(function (q) { return q.correctIndex; }),
+        correct: questions.map(function (q) { return q.type === "essay" ? -2 : q.correctIndex; }),
         createdBy: me.uid,
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
       });
@@ -1755,7 +1833,7 @@
       questions: questions.map(storedQuestion),
       questionCount: questions.length,
       createdBy: me.uid, createdByName: createdByName, createdByLevel: Number(me.level),
-      correct: questions.map(function (q) { return q.correctIndex; })
+      correct: questions.map(function (q) { return q.type === "essay" ? -2 : q.correctIndex; })
     };
   }
 
@@ -1778,9 +1856,7 @@
       extracted = Array.from(extracted || []);
       extracted.skippedEssay = extractedSkippedEssay;
       if (!extracted.length) {
-        toast(extracted.skippedEssay
-          ? "الأسئلة اللي في الملف مقالية من غير اختيارات، والامتحان للاختيارات بس"
-          : "معرفناش نطلّع أسئلة من الملف ده", true);
+        toast("معرفناش نطلّع أسئلة من الملف ده", true);
         return;
       }
       /* الأسئلة اللي ما اتكشفتش إجابتها ما تدخلش الاختبار، وننبّه بالعدد بس */
@@ -1819,7 +1895,8 @@
       }));
       var notes = [];
       if (missing) notes.push(missing + " سؤال من غير إجابة مكتشفة ما دخلش الاختبار");
-      if (skippedEssay) notes.push("اتخطى " + skippedEssay + " سؤال مقالي");
+      var essayIn = ready.filter(function (q) { return q.type === "essay"; }).length;
+      if (essayIn) notes.push(essayIn + " سؤال مقالي بمجال إجابة ودرجته لوحدها");
       if (savedExams.length > 1) notes.push("اتقسم على " + savedExams.length + " أجزاء عشان الحجم");
       toast("اتعملك اختبار " + savedExams.reduce(function (sum, exam) {
         return sum + exam.questionCount;
@@ -1840,11 +1917,15 @@
   function showAnswersAfterFinish(exam, chosen) {
     var reviewAllowed = L.reviewEnabled(exam);
     var key = reviewAllowed && exam ? sessionAnswerKeys[exam.id] : null;
-    var total = exam.questions.length;
-    var answered = chosen.filter(function (a) { return a >= 0; }).length;
+    var total = L.objectiveCount(exam.questions);
+    var answered = exam.questions.filter(function (q, i) {
+      return q.type !== "essay" && chosen[i] >= 0;
+    }).length;
     var summary;
     if (key) {
-      var correct = chosen.filter(function (a, i) { return a === key[i]; }).length;
+      var correct = chosen.filter(function (a, i) {
+        return exam.questions[i].type !== "essay" && a === key[i];
+      }).length;
       summary = "النتيجة: صح " + correct + " · غلط " + (answered - correct) +
         " · من غير إجابة " + (total - answered) + " من " + total;
     } else {
@@ -1859,7 +1940,13 @@
         : key
         ? "دي الإجابات الصح بعد ما خلّصت الاختبار. الدرجة الرسمية لسه قيد مراجعة الإدارة."
         : "الدرجة الرسمية والمراجعة يظهروا بعد موافقة الإدارة.") + "</p>" +
+      (L.essayCount(exam.questions)
+        ? '<p style="text-align:center;font-weight:900">درجة المقال: قيد المراجعة (لوحدها، مش محسوبة في درجة الاختياري)</p>' : "") +
       (key ? exam.questions.map(function (q, i) {
+        if (q.type === "essay") {
+          return reviewQuestionHtml(q, i, exam.questions[i - 1],
+            essayAnswerHtml(q, i, chosen[i], true));
+        }
         return reviewQuestionHtml(q, i, exam.questions[i - 1],
           q.choices.map(function (c, ci) {
             var cls = ci === key[i] ? " correct" : (ci === chosen[i] ? " wrong" : "");
@@ -1929,6 +2016,10 @@
         ' · Attempt Number ' + (result.attemptNumber || 1) + '</h2>' +
         '<p class="muted small">دي إجاباتك، والدرجة لسه قيد المراجعة.</p>' +
         qs.map(function (q, i) {
+          if (q.type === "essay") {
+            return reviewQuestionHtml(q, i, qs[i - 1],
+              essayAnswerHtml(q, i, (result.answers || [])[i], true));
+          }
           return reviewQuestionHtml(q, i, qs[i - 1], q.choices.map(function (c, ci) {
             var chosen = (result.answers || [])[i] === ci;
             return choiceHtml(q, c, ci, chosen ? " selected" : "", chosen ? " ✓ إجابتك" : "");
@@ -1940,12 +2031,22 @@
   async function showResultDetail(result) {
     if (!result || !result.published) return;
     var details = Array.isArray(result.details) ? result.details : [];
-    var correctCount = details.filter(function (d) { return d && d.chosen === d.correct; }).length;
-    var answeredCount = details.filter(function (d) { return d && d.chosen >= 0; }).length;
-    var html = '<div class="card"><div class="grade">الدرجة: ' + result.grade + " / " + result.totalQuestions +
-      '</div><p style="text-align:center;font-weight:900">النتيجة: صح ' + correctCount +
+    var objectiveTotal = result.objectiveTotal ||
+      details.filter(function (d) { return d && !d.essay; }).length || result.totalQuestions;
+    var correctCount = details.filter(function (d) {
+      return d && !d.essay && d.chosen === d.correct;
+    }).length;
+    var answeredCount = details.filter(function (d) {
+      return d && !d.essay && d.chosen >= 0;
+    }).length;
+    var html = '<div class="card"><div class="grade">الدرجة: ' + result.grade + " / " + objectiveTotal +
+      '</div>' + (result.essayTotal
+        ? '<div class="grade">درجة المقال: ' +
+          (result.essayGrade != null ? result.essayGrade : "—") +
+          " / " + result.essayTotal + "</div>" : "") +
+      '<p style="text-align:center;font-weight:900">النتيجة: صح ' + correctCount +
       " · غلط " + (answeredCount - correctCount) + " · من غير إجابة " +
-      (result.totalQuestions - answeredCount) + " من " + result.totalQuestions + "</p>" +
+      (objectiveTotal - answeredCount) + " من " + objectiveTotal + "</p>" +
       '<p style="text-align:center" class="muted">' + esc(result.examTitle) + " · " + result.percent + "٪</p>";
     try {
       var examDoc = await db.collection("examAppExams").doc(result.examId).get();
@@ -1955,6 +2056,10 @@
         var examQuestions = examDoc.data().questions;
         html += examQuestions.map(function (q, i) {
           var d = result.details[i] || {};
+          if (q.type === "essay") {
+            return reviewQuestionHtml(q, i, examQuestions[i - 1],
+              essayAnswerHtml(q, i, (result.answers || [])[i], true));
+          }
           return reviewQuestionHtml(q, i, examQuestions[i - 1],
             q.choices.map(function (c, ci) {
               var cls = ci === d.correct ? " correct" : (ci === d.chosen ? " wrong" : "");
