@@ -904,8 +904,9 @@
       examsCache = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
       $("adminExamsList").innerHTML = examsCache.length ? examsCache.map(function (ex) {
         return '<div class="exam-item"><div><strong>' + esc(ex.title) + "</strong> " +
+          '<span class="badge level">' + L.mandatoryAttemptsLimit(ex) + " محاولة لكل طالب</span> " +
           (ex.mandatory ? '<span class="badge blocked">إجباري · ' + ex.durationMinutes +
-            " دقيقة · " + L.mandatoryAttemptsLimit(ex) + " محاولة · " + mandatoryTargetLabel(ex) +
+            " دقيقة · " + mandatoryTargetLabel(ex) +
             (L.mandatoryWindowState(ex) === "closed" ? " · قفل " +
                 fmtDate(new Date(L.mandatoryClosesAt(ex)))
               : L.mandatoryWindowState(ex) === "before" ? " · هيفتح " +

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>المهندس احمد ابو العز — الامتحانات</title>
-<link rel="stylesheet" href="style.css?v=27">
+<link rel="stylesheet" href="style.css?v=28">
 <link rel="preload" as="image" href="intro-poster.jpg" fetchpriority="high">
 </head>
 <body class="student-page">
@@ -57,19 +57,41 @@
       <option value="3">الفرقة التالتة</option>
       <option value="4">الفرقة الرابعة</option>
     </select>
+    <label for="profileLevel">LEVEL — المستوى</label>
+    <input id="profileLevel" type="number" min="1" max="10" step="1" placeholder="مثال: 1" inputmode="numeric">
+    <label for="studentCgpa">CGPA — المعدل التراكمي</label>
+    <input id="studentCgpa" type="number" min="0" max="5" step="0.001" placeholder="مثال: 3.024" inputmode="decimal">
+    <label for="studentTph">TPH — عدد الساعات</label>
+    <input id="studentTph" type="number" min="0" max="1000" step="1" placeholder="مثال: 33" inputmode="numeric">
+    <label for="studentFaculty">FACULTY — كلية إيه؟</label>
+    <input id="studentFaculty" type="text" placeholder="مثال: Engineering" maxlength="80">
+    <label for="studentPhoto">صورتك الشخصية</label>
+    <input id="studentPhoto" type="file" accept="image/*">
+    <img id="studentPhotoPreview" class="photo-preview hidden" alt="معاينة صورتك">
     <div style="height:14px"></div>
     <button id="loginBtn" style="width:100%">دخول</button>
   </section>
 
   <div id="app" class="hidden">
-    <div class="card row">
-      <div class="avatar" id="whoAvatar" aria-hidden="true">ط</div>
-      <div><strong id="whoName"></strong>
-        <div class="muted small" id="whoId"></div>
-        <span class="badge level" id="whoLevel"></span>
+    <section class="card student-profile" dir="ltr">
+      <div class="profile-head">
+        <img id="whoPhoto" class="profile-photo hidden" alt="">
+        <div class="avatar profile-photo-fallback" id="whoAvatar" aria-hidden="true">ط</div>
+        <div class="profile-id"><strong id="whoName"></strong>
+          <div class="muted small">🪪 <span id="whoId"></span></div>
+          <span class="badge level" id="whoLevel"></span>
+        </div>
+        <button id="logoutBtn" class="ghost narrow">تسجيل خروج</button>
       </div>
-      <button id="logoutBtn" class="ghost narrow">تسجيل خروج</button>
-    </div>
+      <div class="profile-stats">
+        <div><b id="whoProfileLevel">—</b><small>LEVEL</small></div>
+        <div><b id="whoCgpa">—</b><small>CGPA</small></div>
+        <div><b id="whoTph">—</b><small>TPH</small></div>
+      </div>
+      <h3 class="profile-about">ABOUT ME</h3>
+      <p>FACULTY: <b id="whoFaculty">—</b></p>
+      <p>STATUS: <span class="status-dot"></span> Regular</p>
+    </section>
 
     <section id="welcomeCard" class="card hidden">
       <h2 id="welcomeTitle"></h2>
@@ -219,6 +241,6 @@
 <script src="logic.js?v=25"></script>
 <script src="parser.js?v=10"></script>
 <script src="common.js?v=9"></script>
-<script src="student.js?v=26"></script>
+<script src="student.js?v=27"></script>
 </body>
 </html>
