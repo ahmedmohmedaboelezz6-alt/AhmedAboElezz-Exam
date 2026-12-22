@@ -6,7 +6,7 @@
   var settings = L.defaultSettings();
   var exams = [];
   var pickedFile = null;
-  var currentExam = null, answers = [], qIndex = 0, timerId = null, secondsLeft = 0, durationMinutes = 30;
+  var currentExam = null, answers = [], qIndex = 0, flaggedQuestions = {}, timerId = null, secondsLeft = 0, durationMinutes = 30;
   var examDeadlineAtMs = 0, examStartedAtMs = 0;
   var examLocked = false, examSubmitting = false, examSubmitted = false;
   var examsSubscribed = false;
@@ -42,18 +42,32 @@
       ? '<div class="question-section" dir="' + window.ExamParser.textDirection(q.section) +
         '">' + window.ExamParser.formatMathHtml(q.section) + "</div>" : "";
   }
-  function reviewQuestionHtml(q, i, prev, choicesHtml) {
+  /* عرض الأسئلة بشكل DULMS زي ملف Math3: كارت أزرق فاتح + عمود بيانات */
+  function dulmsCardHtml(q, i, prev, choicesHtml, statusText, interactive) {
     var dir = questionDir(q);
-    return sectionHtml(q, prev) + '<div class="review-q question-' + dir + '" dir="' + dir +
-      '"><strong>' + questionNumber(q, i) + (dir === "ltr" ? ". " : "- ") +
-      window.ExamParser.formatMathHtml(q.text) + "</strong>" + choicesHtml + "</div>";
+    var section = q && q.section && q.section !== (prev && prev.section)
+      ? '<div class="dulms-section" dir="' + window.ExamParser.textDirection(q.section) + '">' +
+        window.ExamParser.formatMathHtml(q.section) + "</div>" : "";
+    return '<div class="dulms-q" id="dulms-q-' + i + '">' +
+      '<div class="dulms-meta">Question: <b>' + questionNumber(q, i) + "</b><br>" +
+      'Staus: <b data-dulms-status="' + i + '">' + esc(statusText || "Not Answered") + "</b>" +
+      (interactive
+        ? '<button type="button" class="dulms-flag" data-dulms-flag="' + i + '">⚐ Flag Question</button>' +
+          '<button type="button" class="dulms-report" data-dulms-report="' + i + '">🗑 Report Question</button>'
+        : '<span>⚐ Flag Question</span><br>🗑 Report Question') +
+      '</div><div class="dulms-body" dir="' + dir + '">' + section +
+      '<div class="dulms-pr">' + window.ExamParser.formatMathHtml(q.text) + "</div>" +
+      '<div class="dulms-pl">Select only one</div>' + choicesHtml + "</div></div>";
+  }
+  function reviewQuestionHtml(q, i, prev, choicesHtml) {
+    return dulmsCardHtml(q, i, prev, choicesHtml, "Answered", false);
   }
   function choiceHtml(q, c, ci, cls, suffix) {
     var dir = window.ExamParser.textDirection((q && q.text || "") + " " + c);
-    return '<div class="choice choice-' + dir + (cls || "") + '" dir="' + dir +
-      '" style="cursor:default"><span class="choice-label">' +
-      esc(window.ExamParser.choiceLabel(ci, q, c)) + "</span> " +
-      window.ExamParser.formatMathHtml(c) + (suffix || "") + "</div>";
+    var picked = /correct|wrong/.test(cls || "");
+    return '<div class="dulms-o' + (cls || "") + (picked ? " selected" : "") + '" dir="' + dir + '">' +
+      '<span class="dulms-letter">' + "abcdefgh"[ci] + '.</span><span class="dulms-radio"></span>' +
+      '<span class="dulms-m">' + window.ExamParser.formatMathHtml(c) + (suffix || "") + "</span></div>";
   }
 
   function sessionKey(uid) { return "examSessionVersion:" + uid; }
@@ -1132,6 +1146,7 @@
       }
     }
     answers = L.normalizeAnswers(currentExam.questions, loadAnswerDraft());
+    flaggedQuestions = {};
     qIndex = 0;
     inExam = true;
     examLocked = false; examSubmitting = false; examSubmitted = false;
@@ -1144,7 +1159,7 @@
     }
     $("examCard").classList.remove("locked");
     $("submitBtn").disabled = false;
-    $("submitBtn").textContent = "تسليم الإجابات";
+    $("submitBtn").textContent = "Finish ✔";
     $("startCard").classList.add("hidden");
     $("viewCard").classList.add("hidden");
     $("tab-exams").classList.add("hidden");
@@ -1173,7 +1188,7 @@
   function lockExam() {
     examLocked = true;
     $("examCard").classList.add("locked");
-    $("choicesBox").querySelectorAll("[data-choice]").forEach(function (b) { b.disabled = true; });
+    $("examCard").querySelectorAll("[data-choice]").forEach(function (b) { b.disabled = true; });
     $("prevBtn").disabled = true;
     $("nextBtn").disabled = true;
     $("submitBtn").disabled = true;
@@ -1199,6 +1214,12 @@
     if (leftMs === undefined) leftMs = L.examTimeLeftMs(examDeadlineAtMs);
     $("timer").textContent = L.formatCountdown(leftMs);
     $("timer").classList.toggle("low", leftMs <= 60000);
+    var mobileTimer = $("dulmsMobileTimer");
+    if (mobileTimer) mobileTimer.textContent = L.formatCountdown(leftMs);
+    var totalMs = Math.max(1, examDeadlineAtMs - (examStartedAtMs || examDeadlineAtMs));
+    var timerRing = $("dulmsTimerRing");
+    if (timerRing) timerRing.style.background = "conic-gradient(#f5b335 " +
+      (Math.max(0, Math.min(1, leftMs / totalMs)) * 360) + "deg,#e6e6e6 0)";
     var closes = L.mandatoryClosesAt(currentExam);
     var mins = Math.ceil(leftMs / 60000);
     if (leftMs <= 0) {
@@ -1214,46 +1235,99 @@
         fmtClock(examDeadlineAtMs) + " · كمان " + mins + " دقيقة";
     }
   }
-  function renderQuestion() {
-    var q = currentExam.questions[qIndex];
-    $("questionCounter").textContent = "سؤال " + (qIndex + 1) + " من " + currentExam.questions.length +
-      " · جاوبت " + L.answeredCount(answers) + " من " + currentExam.questions.length;
-    $("examProgress").style.width = ((qIndex + 1) / currentExam.questions.length * 100) + "%";
-    var qDir = questionDir(q);
-    $("questionSection").innerHTML = sectionHtml(q, currentExam.questions[qIndex - 1]);
-    $("questionText").dir = qDir;
-    $("questionText").className = "question-" + qDir;
-    $("questionText").innerHTML = questionNumber(q, qIndex) +
-      (qDir === "ltr" ? ". " : "- ") + window.ExamParser.formatMathHtml(q.text);
-    $("choicesBox").innerHTML = q.choices.map(function (c, i) {
-      var picked = answers[qIndex] === i;
-      var dir = window.ExamParser.textDirection(q.text + " " + c);
-      return '<button type="button" class="choice choice-' + dir + (picked ? " selected" : "") +
-        '" dir="' + dir + '" data-choice="' + i + '" aria-pressed="' + picked + '"' +
-        (examLocked ? " disabled" : "") + '>' +
-        (picked ? '<span class="picked-label">تم اختيارها · </span>' : "") +
-        '<span class="choice-label">' + esc(window.ExamParser.choiceLabel(i, q, c)) + "</span> " +
-        window.ExamParser.formatMathHtml(c) + "</button>";
-    }).join("");
-    $("choicesBox").querySelectorAll("[data-choice]").forEach(function (btn) {
-      btn.onclick = function () {
-        if (examLocked) return;
-        answers = L.setAnswer(answers, qIndex, +btn.dataset.choice, q.choices.length);
-        saveAnswerDraft();
-        renderQuestion();
-      };
+  function fmtDulmsDate(ms) {
+    return new Date(ms).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric",
+      hour: "numeric", minute: "2-digit", second: "2-digit" });
+  }
+  function updateDulmsAnswered() {
+    var answered = L.answeredCount(answers), total = currentExam.questions.length;
+    $("dulmsAnswered").textContent = answered;
+    $("dulmsTotal").textContent = total;
+    $("dulmsMobileAnswered").textContent = answered;
+    $("dulmsAnsweredRing").style.background = "conic-gradient(#8bc34a " +
+      (total ? answered / total * 360 : 0) + "deg,#e6e6e6 0)";
+    $("questionCounter").textContent = answered + " of " + total + " answered";
+    currentExam.questions.forEach(function (q, i) {
+      var nav = $("dulmsNav").children[i];
+      if (nav) {
+        nav.classList.toggle("a", answers[i] >= 0);
+        nav.classList.toggle("f", !!flaggedQuestions[i]);
+        nav.classList.toggle("cur", i === qIndex);
+      }
+      var status = document.querySelector('[data-dulms-status="' + i + '"]');
+      if (status) status.textContent = answers[i] >= 0 ? "Answered" : "Not Answered";
     });
     $("prevBtn").disabled = examLocked || qIndex === 0;
-    $("nextBtn").disabled = examLocked || qIndex === currentExam.questions.length - 1;
+    $("nextBtn").disabled = examLocked || qIndex === total - 1;
   }
-  $("prevBtn").onclick = function () {
-    if (!examLocked && qIndex > 0) { saveAnswerDraft(); qIndex--; renderQuestion(); }
-  };
-  $("nextBtn").onclick = function () {
-    if (!examLocked && qIndex < currentExam.questions.length - 1) {
-      saveAnswerDraft(); qIndex++; renderQuestion();
-    }
-  };
+  function scrollToQuestion(i) {
+    qIndex = Math.max(0, Math.min(currentExam.questions.length - 1, i));
+    var card = $("dulms-q-" + qIndex);
+    if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+    updateDulmsAnswered();
+  }
+  function renderQuestion() {
+    var total = currentExam.questions.length;
+    $("dulmsTopTitle").textContent = currentExam.title;
+    $("dulmsCourse").textContent = currentExam.title;
+    $("dulmsQuiz").textContent = currentExam.title;
+    $("dulmsLimit").textContent = durationMinutes >= 60
+      ? (Math.round(durationMinutes / 60 * 10) / 10) + " Hours" : durationMinutes + " Minutes";
+    $("dulmsStarted").textContent = fmtDulmsDate(examStartedAtMs || Date.now());
+    $("dulmsEnds").textContent = fmtDulmsDate(examDeadlineAtMs || Date.now());
+    $("dulmsStudent").textContent = "المهندس احمد ابو العز";
+    $("dulmsAvatar").textContent = "ا";
+    $("dulmsNav").innerHTML = currentExam.questions.map(function (q, i) {
+      return '<b data-dulms-nav="' + i + '">' + (i + 1) + "</b>";
+    }).join("");
+    $("dulmsNav").querySelectorAll("[data-dulms-nav]").forEach(function (b) {
+      b.onclick = function () { scrollToQuestion(+b.dataset.dulmsNav); };
+    });
+    $("dulmsQuestions").innerHTML = currentExam.questions.map(function (q, i) {
+      var choices = q.choices.map(function (c, ci) {
+        var picked = answers[i] === ci;
+        var dir = window.ExamParser.textDirection(q.text + " " + c);
+        return '<button type="button" class="dulms-o' + (picked ? " selected" : "") +
+          '" dir="' + dir + '" data-choice="' + ci + '" data-question="' + i +
+          '" aria-pressed="' + picked + '"' + (examLocked ? " disabled" : "") + ">" +
+          '<span class="dulms-letter">' + "abcdefgh"[ci] + '.</span><span class="dulms-radio"></span>' +
+          '<span class="dulms-m">' + window.ExamParser.formatMathHtml(c) + "</span></button>";
+      }).join("");
+      return dulmsCardHtml(q, i, currentExam.questions[i - 1], choices,
+        answers[i] >= 0 ? "Answered" : "Not Answered", true);
+    }).join("");
+    $("dulmsQuestions").querySelectorAll("[data-choice]").forEach(function (btn) {
+      btn.onclick = function () {
+        if (examLocked) return;
+        var qi = +btn.dataset.question;
+        qIndex = qi;
+        answers = L.setAnswer(answers, qi, +btn.dataset.choice,
+          currentExam.questions[qi].choices.length);
+        saveAnswerDraft();
+        $("dulmsQuestions").querySelectorAll('[data-question="' + qi + '"]').forEach(function (b) {
+          var on = +b.dataset.choice === answers[qi];
+          b.classList.toggle("selected", on);
+          b.setAttribute("aria-pressed", on);
+        });
+        updateDulmsAnswered();
+      };
+    });
+    $("dulmsQuestions").querySelectorAll("[data-dulms-flag]").forEach(function (btn) {
+      var i = +btn.dataset.dulmsFlag;
+      btn.classList.toggle("on", !!flaggedQuestions[i]);
+      btn.onclick = function () {
+        flaggedQuestions[i] = !flaggedQuestions[i];
+        btn.classList.toggle("on", !!flaggedQuestions[i]);
+        updateDulmsAnswered();
+      };
+    });
+    $("dulmsQuestions").querySelectorAll("[data-dulms-report]").forEach(function (btn) {
+      btn.onclick = function () { toast("لو فيه مشكلة في السؤال ده كلّم الإدارة"); };
+    });
+    updateDulmsAnswered();
+  }
+  $("prevBtn").onclick = function () { if (!examLocked) scrollToQuestion(qIndex - 1); };
+  $("nextBtn").onclick = function () { if (!examLocked) scrollToQuestion(qIndex + 1); };
   $("submitBtn").onclick = function () {
     if (examSubmitting || examSubmitted) return;
     if (!examLocked) {
@@ -1322,7 +1396,7 @@
       /* الأسئلة تفضل مقفولة، والتسليم نفسه بس اللي يتعاد */
       toast("معرفناش نسلّم، اضغط تسليم الإجابات تاني", true);
       $("submitBtn").disabled = false;
-      $("submitBtn").textContent = "تسليم الإجابات";
+      $("submitBtn").textContent = "Finish ✔";
     } finally { examSubmitting = false; }
   }
 
