@@ -749,6 +749,7 @@
         mandatory: true,
         durationMinutes: duration,
         mandatoryAttempts: attempts,
+        reviewEnabled: $("mandatoryReview").checked,
         mandatoryTargetType: targetType,
         mandatoryTargetLevel: targetLevel,
         mandatoryTargetStudentIds: targetIds,
@@ -818,6 +819,7 @@
     $("editExamMandatory").checked = ex.mandatory === true;
     $("editExamDuration").value = L.clampDuration(ex.durationMinutes || settings.defaultDurationMinutes);
     $("editExamAttempts").value = L.mandatoryAttemptsLimit(ex);
+    $("editExamReview").checked = L.reviewEnabled(ex);
     $("editExamTargetType").value = ex.mandatoryTargetType || "all";
     $("editExamTargetLevel").value = String(ex.mandatoryTargetLevel || 1);
     $("editExamStudentSearch").value = "";
@@ -853,6 +855,7 @@
       mandatory: $("editExamMandatory").checked,
       durationMinutes: Number($("editExamDuration").value),
       mandatoryAttempts: Number($("editExamAttempts").value),
+      reviewEnabled: $("editExamReview").checked,
       mandatoryTargetType: $("editExamTargetType").value,
       mandatoryTargetLevel: Number($("editExamTargetLevel").value),
       mandatoryTargetStudentIds: editExamSelectedStudentIds,
@@ -905,6 +908,8 @@
       $("adminExamsList").innerHTML = examsCache.length ? examsCache.map(function (ex) {
         return '<div class="exam-item"><div><strong>' + esc(ex.title) + "</strong> " +
           '<span class="badge level">' + L.mandatoryAttemptsLimit(ex) + " محاولة لكل طالب</span> " +
+          '<span class="badge' + (L.reviewEnabled(ex) ? " published" : " blocked") + '">المراجعة ' +
+          (L.reviewEnabled(ex) ? "مفتوحة" : "مقفولة") + "</span> " +
           (ex.mandatory ? '<span class="badge blocked">إجباري · ' + ex.durationMinutes +
             " دقيقة · " + mandatoryTargetLabel(ex) +
             (L.mandatoryWindowState(ex) === "closed" ? " · قفل " +

@@ -663,6 +663,13 @@
      وقت الفتح المختار في نموذج التعديل هو الفتح الفعلي، فبنصفّر جدولة
      «بعد كام دقيقة» القديمة startsAtMs. القفل في الماضي مسموح في التعديل
      عشان الأدمن يقدر يقفل الامتحان فورًا. */
+  /* مراجعة الطالب لإجاباته (Preview): شغالة افتراضيًا، والأدمن يقفلها
+     لكل امتحان لوحده بـ reviewEnabled=false. الامتحانات القديمة بلا
+     الحقل تعتبر المراجعة مفتوحة زي ما كانت. */
+  function reviewEnabled(exam) {
+    return !exam || exam.reviewEnabled !== false;
+  }
+
   function examEditFields(edit) {
     edit = edit || {};
     var title = clampText(edit.title, 160, "");
@@ -703,6 +710,7 @@
       mandatory: mandatory,
       durationMinutes: duration,
       mandatoryAttempts: attempts,
+      reviewEnabled: edit.reviewEnabled !== false,
       mandatoryTargetType: targetType,
       mandatoryTargetLevel: targetLevel,
       mandatoryTargetStudentIds: targetType === "students" ? targetIds : [],
@@ -776,6 +784,7 @@
     pendingMandatoryExam: pendingMandatoryExam,
     validateMandatoryExam: validateMandatoryExam,
     examEditFields: examEditFields,
+    reviewEnabled: reviewEnabled,
     mandatoryAppliesTo: mandatoryAppliesTo,
     examStarted: examStarted,
     mandatoryOpensAt: mandatoryOpensAt,
