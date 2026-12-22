@@ -1732,7 +1732,8 @@
 
   /* الإجابات الصح تظهر بعد ما يخلّص ويسلّم بس، من غير درجة رسمية قبل موافقة الأدمن */
   function showAnswersAfterFinish(exam, chosen) {
-    var key = exam && sessionAnswerKeys[exam.id];
+    var reviewAllowed = L.reviewEnabled(exam);
+    var key = reviewAllowed && exam ? sessionAnswerKeys[exam.id] : null;
     var total = exam.questions.length;
     var answered = chosen.filter(function (a) { return a >= 0; }).length;
     var summary;
@@ -1745,8 +1746,11 @@
         " من " + total + "، والصح والغلط يظهروا بعد موافقة الإدارة";
     }
     var html = '<div class="card"><div class="grade">الدرجة: —</div>' +
-      '<p style="text-align:center;font-weight:900">' + summary + "</p><h2>مراجعة إجاباتك</h2>" +
-      '<p class="muted small">' + (key
+      '<p style="text-align:center;font-weight:900">' + summary + "</p>" +
+      (reviewAllowed ? "<h2>مراجعة إجاباتك</h2>" : "") +
+      '<p class="muted small">' + (!reviewAllowed
+        ? "مراجعة الإجابات مقفولة من الإدارة في الامتحان ده، والدرجة بس اللي هتظهر لك."
+        : key
         ? "دي الإجابات الصح بعد ما خلّصت الاختبار. الدرجة الرسمية لسه قيد مراجعة الإدارة."
         : "الدرجة الرسمية والمراجعة يظهروا بعد موافقة الإدارة.") + "</p>" +
       (key ? exam.questions.map(function (q, i) {
@@ -1804,9 +1808,12 @@
           (r.createdAt && r.createdAt.seconds ? r.createdAt.seconds * 1000 : 0);
         var ex = exams.find(function (e) { return String(e.id) === String(r.examId); });
         var canRetake = ex && !generalAttemptState(ex).exhausted && L.canTakeExam(settings, me, ex);
+        var reviewAllowed = L.reviewEnabled(ex);
         return '<div class="attempt-card"><div class="attempt-side">' +
           '<div><span class="dot"></span>Finished</div>' +
-          '<button data-preview="' + r.id + '">👁 Preview</button></div>' +
+          (reviewAllowed
+            ? '<button data-preview="' + r.id + '">👁 Preview</button>'
+            : '<span class="badge blocked">المراجعة مقفولة من الإدارة</span>') + '</div>' +
           '<div class="attempt-body"><h3>' + esc(r.examTitle) + '</h3>' +
           '<p><b>Attempt Number ' + r.attemptNumber + '</b></p>' +
           '<p>Start Time: ' + fmtAttemptTime(startMs) + '</p>' +
@@ -1831,10 +1838,18 @@
     }
   }
 
+  function reviewClosedNote(result) {
+    $("resultDetail").innerHTML = '<div class="card"><h2>' + esc(result.examTitle) +
+      '</h2><p class="muted">مراجعة الإجابات مقفولة من الإدارة في الامتحان ده، ' +
+      'والدرجة بس اللي ظاهرة لك في كارت المحاولة.</p></div>';
+    $("resultDetail").scrollIntoView({ behavior: "smooth" });
+    toast("المراجعة مقفولة من الإدارة", true);
+  }
   async function previewOwnAnswers(result) {
     try {
       var examDoc = await db.collection("examAppExams").doc(result.examId).get();
       if (!examDoc.exists) return toast("الامتحان ده اتشال", true);
+      if (!L.reviewEnabled(examDoc.data())) return reviewClosedNote(result);
       var qs = examDoc.data().questions || [];
       $("resultDetail").innerHTML = '<div class="card"><h2>Preview — ' + esc(result.examTitle) +
         ' · Attempt Number ' + (result.attemptNumber || 1) + '</h2>' +
@@ -1860,7 +1875,9 @@
       '<p style="text-align:center" class="muted">' + esc(result.examTitle) + " · " + result.percent + "٪</p>";
     try {
       var examDoc = await db.collection("examAppExams").doc(result.examId).get();
-      if (examDoc.exists && Array.isArray(result.details)) {
+      if (examDoc.exists && !L.reviewEnabled(examDoc.data())) {
+        html += '<p class="muted" style="text-align:center">مراجعة الإجابات مقفولة من الإدارة في الامتحان ده.</p>';
+      } else if (examDoc.exists && Array.isArray(result.details)) {
         var examQuestions = examDoc.data().questions;
         html += examQuestions.map(function (q, i) {
           var d = result.details[i] || {};
