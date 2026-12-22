@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>المهندس احمد ابو العز — الامتحانات</title>
-<link rel="stylesheet" href="style.css?v=28">
+<link rel="stylesheet" href="style.css?v=29">
 <link rel="preload" as="image" href="intro-poster.jpg" fetchpriority="high">
 </head>
 <body class="student-page">
@@ -77,7 +77,29 @@
   </section>
 
   <div id="app" class="hidden">
-    <section class="card student-profile" dir="ltr">
+    <!-- هيكل DULMS: شريط علوي + قائمة جنب فيها أقسام الموقع -->
+    <div class="dulms-shell-top" dir="ltr">
+      <div class="dulms-shell-logo">DULMS<small>Delta University Learning Management System</small></div>
+      <div class="dulms-shell-user">
+        <span class="dulms-shell-eng">المهندس احمد ابو العز</span>
+        <span id="shellName"></span>
+        <span class="dulms-shell-id">🪪 <span id="shellId"></span></span>
+        <img id="shellPhoto" class="dulms-shell-photo hidden" alt="">
+        <span id="shellAvatar" class="dulms-shell-photo dulms-shell-fallback">ط</span>
+      </div>
+    </div>
+    <aside class="dulms-shell-side" dir="ltr">
+      <div class="dulms-shell-semester">Current Semester<small>الترم الحالي</small></div>
+      <nav>
+        <button type="button" data-shell-tab="exams" class="active">📝 Quiz <small>الامتحانات</small></button>
+        <button type="button" data-shell-tab="upload">📤 رفع الأسئلة <small>Upload Questions</small></button>
+        <button type="button" data-shell-tab="results">🏆 نتايج <small>Exams &amp; Grades</small></button>
+        <button type="button" data-shell-tab="messages">✉️ رسائلي <small>Messages</small></button>
+        <button type="button" data-shell-tab="audio">🎧 صوتيات <small>Audio</small></button>
+        <button type="button" data-shell-tab="profile">👤 بياناتي <small>Personal Information</small></button>
+      </nav>
+    </aside>
+    <section class="card student-profile" id="studentProfileCard" dir="ltr">
       <div class="profile-head">
         <img id="whoPhoto" class="profile-photo hidden" alt="">
         <div class="avatar profile-photo-fallback" id="whoAvatar" aria-hidden="true">ط</div>
@@ -125,23 +147,43 @@
       <button id="closeViewBtn" class="ghost" style="width:100%">رجوع للامتحانات</button>
     </section>
 
-    <!-- بدء اختبار -->
-    <section id="startCard" class="card hidden">
-      <h2 id="startTitle"></h2>
-      <p class="muted" id="startMeta"></p>
-      <label for="durationMinutes" id="durationLabel">اختار وقت الاختبار بالدقائق</label>
-      <div class="row" id="durationRow">
-        <input id="durationMinutes" type="number" min="1" max="600" value="30">
-        <button class="secondary narrow" data-minutes="10">١٠</button>
-        <button class="secondary narrow" data-minutes="20">٢٠</button>
-        <button class="secondary narrow" data-minutes="30">٣٠</button>
-        <button class="secondary narrow" data-minutes="60">٦٠</button>
+    <!-- صفحة Quiz Info بشكل DULMS: Start Quiz في النص، وبعد ما يخلّص
+         يرجع لنفس الصفحة ويلاقي Previous Attempts تحت -->
+    <section id="startCard" class="card hidden quiz-info" dir="ltr">
+      <div class="quiz-crumb">🏠 Home <span>›</span> Quiz</div>
+      <h2>Quiz Info.</h2>
+      <p class="quiz-sub" id="startTitle"></p>
+      <p class="muted small" id="startMeta"></p>
+      <div class="quiz-info-card">
+        <p>Course Name: <b id="qiCourse"></b></p>
+        <p>Quiz Name: <b id="qiQuiz"></b></p>
+        <h3>GRADING INFORMATION</h3>
+        <p>Grading Method: <b>Highest Grade</b></p>
+        <p>Grade to Pass: <b>—</b></p>
+        <p>Max. Grade: <b id="qiMaxGrade"></b></p>
+        <h3>TIMING INFORMATION</h3>
+        <p>Time Limit: <b id="qiTimeLimit"></b></p>
+        <p>Allowed Attempts: <b id="qiAllowed"></b></p>
+        <p>Student Grade: <b id="qiStudentGrade">—</b></p>
+        <p>Review (Preview): <b id="qiReviewState"></b></p>
       </div>
-      <div style="height:14px"></div>
-      <div class="row">
-        <button id="beginExamBtn">ابدأ الاختبار</button>
-        <button id="cancelStartBtn" class="ghost narrow">إلغاء</button>
+      <div dir="rtl">
+        <label for="durationMinutes" id="durationLabel">اختار وقت الاختبار بالدقائق</label>
+        <div class="row" id="durationRow">
+          <input id="durationMinutes" type="number" min="1" max="600" value="30">
+          <button class="secondary narrow" data-minutes="10">١٠</button>
+          <button class="secondary narrow" data-minutes="20">٢٠</button>
+          <button class="secondary narrow" data-minutes="30">٣٠</button>
+          <button class="secondary narrow" data-minutes="60">٦٠</button>
+        </div>
       </div>
+      <div class="start-quiz-wrap">
+        <button id="beginExamBtn" class="start-quiz-btn">Start Quiz</button>
+        <button id="cancelStartBtn" class="ghost narrow">رجوع</button>
+      </div>
+      <h3 class="quiz-prev-title">Previous Attempts</h3>
+      <div id="previousAttempts"><p class="muted small">لسه ما فيش محاولات سابقة في الامتحان ده.</p></div>
+      <div id="quizReview"></div>
     </section>
 
     <!-- الاختبار: شكل DULMS زي ملف Math3 -->
@@ -245,6 +287,6 @@
 <script src="logic.js?v=26"></script>
 <script src="parser.js?v=10"></script>
 <script src="common.js?v=9"></script>
-<script src="student.js?v=29"></script>
+<script src="student.js?v=30"></script>
 </body>
 </html>
