@@ -1846,16 +1846,20 @@
     var stage = "extract";
     button.disabled = true;
     button.textContent = "بنجهّز اختبارك…";
+    $("uploadStatus").textContent = "بنجهّز اختبارك…";
     try {
       var extracted = pickedFile
         ? await extractQuestionsFromFile(pickedFile, function (page, total, message) {
-            button.textContent = message || ("بنقرأ الملف… صفحة " + page + " من " + total);
+            var progress = message || ("بنقرأ الملف… صفحة " + page + " من " + total);
+            button.textContent = progress;
+            $("uploadStatus").textContent = progress;
           })
         : ExamParser.parseTextToQuestions($("pasteText").value);
       var extractedSkippedEssay = (extracted && extracted.skippedEssay) || 0;
       extracted = Array.from(extracted || []);
       extracted.skippedEssay = extractedSkippedEssay;
       if (!extracted.length) {
+        $("uploadStatus").textContent = "معرفناش نطلّع أسئلة من الملف ده، جرّب ترفعه تاني";
         toast("معرفناش نطلّع أسئلة من الملف ده", true);
         return;
       }
@@ -1865,6 +1869,8 @@
       var missing = sanitized.missingAnswer;
       var skippedEssay = extracted.skippedEssay || 0;
       if (!ready.length) {
+        $("uploadStatus").textContent = "فيه " + missing +
+          " سؤال من غير إجابة مكتشفة، فمعرفناش نعمل الاختبار. ارفع نفس الملف تاني وهيكمّل قراءته من اللي خلص";
         toast("فيه " + missing + " سؤال من غير إجابة مكتشفة، فمعرفناش نعمل الاختبار", true);
         return;
       }
@@ -1898,6 +1904,7 @@
       var essayIn = ready.filter(function (q) { return q.type === "essay"; }).length;
       if (essayIn) notes.push(essayIn + " سؤال مقالي بمجال إجابة ودرجته لوحدها");
       if (savedExams.length > 1) notes.push("اتقسم على " + savedExams.length + " أجزاء عشان الحجم");
+      $("uploadStatus").textContent = "اتعمل الاختبار بنجاح ✅";
       toast("اتعملك اختبار " + savedExams.reduce(function (sum, exam) {
         return sum + exam.questionCount;
       }, 0) + " سؤال" + (notes.length ? " · " + notes.join(" · ") : ""));
@@ -1906,7 +1913,9 @@
       if (mode === "test") askDuration(savedExam.id);
       else if (mode === "view-only") viewQuestions(savedExam.id);
     } catch (e) {
-      toast(L.uploadErrorMessage(stage, e), true);
+      var uploadError = L.uploadErrorMessage(stage, e);
+      $("uploadStatus").textContent = uploadError;
+      toast(uploadError, true);
     } finally {
       button.disabled = false;
       button.textContent = "ارفع وابدأ الاختبار";

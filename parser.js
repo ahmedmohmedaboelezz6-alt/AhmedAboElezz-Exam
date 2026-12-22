@@ -966,32 +966,88 @@
   }
 
 
-  /* دمج OCR مع طبقة النص: OCR يجيب نص الاختيار الصح والمقالي، وطبقة النص
-     تعرف مكان الاختيار الناقص (المتظلل) فتكمل الإجابة اللي علامتها ضاعت في OCR. */
+  /* دمج OCR مع طبقة النص:
+     طبقة النص تعرف مكان الاختيار الصح المتظلل (يظهر «—») بس نصه ضايع،
+     وOCR يجيب نص الاختيار والمقالي. المحاذاة بتشابه نص السؤال وترتيبه،
+     مش بشرط تساوي العدد — اختلاف سؤال واحد كان بيمنع الدمج كله
+     فيضيع الاختياري كله ويفضل الصح/غلط بس.
+     الناتج اتحاد: أسئلة OCR بترتيبها بعد ترقيعها من طبقة النص،
+     زائد أي سؤال في طبقة النص OCR فاته (صح/غلط أو اختياري اكتمل). */
   function mergeOcrQuestions(ocrQuestions, textQuestions) {
-    var isMcq = function (q) {
-      return q && q.type !== "essay" &&
-        !(q.choices && q.choices[0] === "True" && q.choices[1] === "False");
-    };
-    var ocrMcq = (ocrQuestions || []).filter(isMcq);
-    var textMcq = (textQuestions || []).filter(isMcq);
-    if (ocrMcq.length === textMcq.length) {
-      ocrMcq.forEach(function (q, i) {
-        var t = textMcq[i];
-        if (q.correctIndex >= 0 || !t) return;
-        if (t.correctIndex >= 0 && t.correctIndex < q.choices.length) {
-          q.correctIndex = t.correctIndex;
-        } else if (Array.isArray(t.choiceLabels)) {
-          var present = t.choiceLabels.map(function (l) {
-            return LETTER_TO_INDEX[String(l || "").charAt(0).toLowerCase()];
-          });
-          for (var k = 0; k < q.choices.length; k++) {
-            if (present.indexOf(k) < 0) { q.correctIndex = k; break; }
-          }
-        }
-      });
+    function isTf(q) {
+      return q && q.choices && q.choices[0] === "True" && q.choices[1] === "False";
     }
-    return ocrQuestions;
+    function isMcq(q) { return q && q.type !== "essay" && !isTf(q); }
+    function words(q) {
+      return clean(q && q.text).toLowerCase().replace(/[^a-z0-9\u0600-\u06FF ]/g, " ")
+        .split(/\s+/).filter(function (w) { return w.length > 2; });
+    }
+    function similarity(a, b) {
+      var wa = words(a), wb = {};
+      words(b).forEach(function (w) { wb[w] = true; });
+      if (!wa.length) return 0;
+      var hit = wa.filter(function (w) { return wb[w]; }).length;
+      /* OCR بيقص سطر الصح/غلط عند عمود الإجابة، فالمقارنة بالأقصر */
+      return hit / Math.min(wa.length, Object.keys(wb).length || wa.length);
+    }
+    var ocr = (ocrQuestions || []).slice();
+    var text = (textQuestions || []).slice();
+    var usedText = {};
+    /* ترقيع اختياري OCR: الإجابة ومكان الاختيار الناقص من طبقة النص */
+    ocr.filter(isMcq).forEach(function (q, qi) {
+      var best = -1, bestScore = 0.35;
+      text.forEach(function (t, ti) {
+        if (!isMcq(t) || usedText[ti]) return;
+        var score = similarity(q, t) - Math.abs(qi - ti) * 0.002;
+        if (score > bestScore) { bestScore = score; best = ti; }
+      });
+      if (best < 0) return;
+      usedText[best] = true;
+      var t = text[best];
+      if (t.correctIndex >= 0 && t.correctIndex < q.choices.length) {
+        q.correctIndex = t.correctIndex;
+        if ((!q.choices[q.correctIndex] || q.choices[q.correctIndex] === "—") &&
+            t.choices[t.correctIndex] && t.choices[t.correctIndex] !== "—") {
+          q.choices[q.correctIndex] = t.choices[t.correctIndex];
+        }
+      } else if (q.correctIndex < 0 && Array.isArray(t.choiceLabels)) {
+        var present = t.choiceLabels.map(function (l) {
+          return LETTER_TO_INDEX[String(l || "").charAt(0).toLowerCase()];
+        });
+        for (var k = 0; k < q.choices.length; k++) {
+          if (present.indexOf(k) < 0) { q.correctIndex = k; break; }
+        }
+      }
+      if (!q.number && t.number) q.number = t.number;
+      if (!q.section && t.section) q.section = t.section;
+    });
+    /* أسئلة طبقة النص اللي OCR فاتها: صح/غلط بإجابته، واختياري لو
+       اختيارُه الناقص اتلقى في اختياري OCR مشابه */
+    text.forEach(function (t, ti) {
+      if (usedText[ti] || t.type === "essay") return;
+      var dup = ocr.some(function (q) {
+        return q.type !== "essay" && similarity(q, t) > 0.8;
+      });
+      if (dup) return;
+      if (isTf(t)) { ocr.push(t); return; }
+      if (isMcq(t) && t.correctIndex >= 0 &&
+          t.choices[t.correctIndex] === "—") {
+        var donor = null, donorScore = 0.35;
+        ocr.filter(isMcq).forEach(function (q) {
+          var score = similarity(q, t);
+          if (score > donorScore) { donorScore = score; donor = q; }
+        });
+        if (donor && donor.choices[t.correctIndex] &&
+            donor.choices[t.correctIndex] !== "—") {
+          var filled = JSON.parse(JSON.stringify(t));
+          filled.choices[t.correctIndex] = donor.choices[t.correctIndex];
+          ocr.push(filled);
+        }
+      } else if (isMcq(t) && t.correctIndex >= 0) {
+        ocr.push(t);
+      }
+    });
+    return ocr;
   }
 
   /* الدرجة الأساسية للاختياري بس؛ المقالي درجته لوحدها (يدوية من الأدمن)

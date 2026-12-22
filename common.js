@@ -235,41 +235,142 @@
     }
   }
   var TESSERACT_SRC = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
-  async function ocrPdfPages(pdf, onProgress, heartbeat) {
-    if (!window.Tesseract) await loadScript(TESSERACT_SRC);
-    if (!window.Tesseract) throw new Error("ocr-lib-missing");
-    var worker = await window.Tesseract.createWorker("eng+ara");
-    try {
-      var pages = [];
-      for (var p = 1; p <= pdf.numPages; p++) {
-        heartbeat();
-        if (onProgress) onProgress(p, pdf.numPages,
-          "بنقرأ الملف بالتصوير (OCR)… صفحة " + p + " من " + pdf.numPages);
-        var page = await pdf.getPage(p);
-        try {
-          var viewport = page.getViewport({ scale: 2 });
-          var canvas = document.createElement("canvas");
-          canvas.width = Math.ceil(viewport.width);
-          canvas.height = Math.ceil(viewport.height);
-          await page.render({ canvasContext: canvas.getContext("2d"),
-            viewport: viewport }).promise;
-          var result = await worker.recognize(canvas);
-          pages.push(result && result.data ? result.data.text : "");
-        } finally {
-          if (page.cleanup) page.cleanup();
-        }
-        heartbeat();
-      }
-      return pages.join("\n");
-    } finally {
-      try { await worker.terminate(); } catch (e) {}
+  /* OCR سريع وثابت على التليفون:
+     - لغة واحدة على قد الملف (إنجليزي بس لو مافيش عربي) بدل eng+ara دايمًا،
+       لأن تحميل العربي مع الإنجليزي بيبطّأ ويلخبط قراءة الإنجليزي.
+     - عرض صورة مستهدف ~1350px (أدق من scale=2 على A4 ولسه خفيف).
+     - عاملان بالتوازي على الأجهزة متعددة الأنوية، وكل صفحة تتحرر
+       صورتها فورًا عشان الذاكرة ما تفرقعش في ملف 31 صفحة.
+     - نتيجة كل صفحة تتخزن في sessionStorage: لو الصفحة وقعت أو
+       اتقفلت، إعادة رفع نفس الملف تكمّل من اللي خلص مش من الصفر.
+     - صفحة تفشل تتعاد مرة بدقة أقل، ولو فشلت تاني تتسجل في
+       failedPages واللي بينادي يعرض رسالة واضحة بدل الاختفاء الصامت. */
+  function ocrCacheKey(fileKey, lang, page) {
+    return "exam-ocr-v2:" + fileKey + ":" + lang + ":" + page;
+  }
+  function ocrCacheGet(key) {
+    try { return sessionStorage.getItem(key); } catch (e) { return null; }
+  }
+  function ocrCacheSet(key, value) {
+    try { sessionStorage.setItem(key, value); }
+    catch (e) {
+      try {
+        Object.keys(sessionStorage).filter(function (k) {
+          return k.indexOf("exam-ocr-") === 0 && k !== key;
+        }).forEach(function (k) { sessionStorage.removeItem(k); });
+        sessionStorage.setItem(key, value);
+      } catch (e2) { /* الكاش اختياري */ }
     }
   }
-  async function extractPdfOnce(buffer, onProgress, mode, controls) {
+  async function ocrPdfPages(pdf, onProgress, heartbeat, opts) {
+    opts = opts || {};
+    if (!window.Tesseract) await loadScript(TESSERACT_SRC);
+    if (!window.Tesseract) throw new Error("ocr-lib-missing");
+    var sample = String(opts.textSample || "");
+    var arabic = (sample.match(/[\u0600-\u06FF]/g) || []).length;
+    var letters = (sample.match(/[A-Za-z\u0600-\u06FF]/g) || []).length;
+    var lang = (!letters || arabic > 20 && arabic / letters > 0.02)
+      ? "eng+ara" : "eng";
+    var total = pdf.numPages;
+    var pages = new Array(total);
+    var done = 0, failedPages = [];
+    var queue = [];
+    for (var p = 1; p <= total; p++) {
+      var cached = opts.fileKey ? ocrCacheGet(ocrCacheKey(opts.fileKey, lang, p)) : null;
+      if (cached != null) { pages[p - 1] = cached; done++; }
+      else queue.push(p);
+    }
+    function report() {
+      heartbeat();
+      if (onProgress) onProgress(done, total,
+        "بنقرأ الملف بالتصوير (OCR)… خلّصنا " + done + " من " + total + " صفحة");
+    }
+    report();
+    if (!queue.length) return { text: pages.join("\n"), failedPages: [] };
+    var cores = Number(navigator.hardwareConcurrency) || 2;
+    var workerCount = Math.min(queue.length, cores >= 4 ? 2 : 1);
+    var workers = [];
+    var heartbeatTimer = setInterval(heartbeat, 5000);
+    async function makeWorker() {
+      return window.Tesseract.createWorker(lang);
+    }
+    async function recognizePage(worker, pageNo, scaleFactor) {
+      var page = await pdf.getPage(pageNo);
+      var canvas = document.createElement("canvas");
+      try {
+        var base = page.getViewport({ scale: 1 });
+        var scale = Math.min(2.6, Math.max(1.5, 1350 / base.width)) * scaleFactor;
+        var viewport = page.getViewport({ scale: scale });
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        await page.render({ canvasContext: canvas.getContext("2d"),
+          viewport: viewport }).promise;
+        var timer = null;
+        var result = await Promise.race([
+          worker.recognize(canvas),
+          new Promise(function (_, reject) {
+            timer = setTimeout(function () {
+              var err = new Error("ocr-page-timeout");
+              err.code = "ocr-page-timeout";
+              reject(err);
+            }, 120000);
+          })
+        ]).finally(function () { clearTimeout(timer); });
+        return result && result.data ? result.data.text : "";
+      } finally {
+        canvas.width = 0; canvas.height = 0;
+        if (page.cleanup) page.cleanup();
+      }
+    }
+    try {
+      for (var w = 0; w < workerCount; w++) workers.push(await makeWorker());
+      var next = 0;
+      await Promise.all(workers.map(async function (worker, wi) {
+        while (next < queue.length) {
+          var pageNo = queue[next++];
+          try {
+            pages[pageNo - 1] = await recognizePage(worker, pageNo, 1);
+          } catch (firstError) {
+            /* عامل ممكن يكون مات من الذاكرة: نبدّله ونعيد الصفحة أخف */
+            try { await worker.terminate(); } catch (e) {}
+            try {
+              worker = workers[wi] = await makeWorker();
+              pages[pageNo - 1] = await recognizePage(worker, pageNo, 0.8);
+            } catch (secondError) {
+              pages[pageNo - 1] = "";
+              failedPages.push(pageNo);
+            }
+          }
+          if (pages[pageNo - 1] && opts.fileKey) {
+            ocrCacheSet(ocrCacheKey(opts.fileKey, lang, pageNo), pages[pageNo - 1]);
+          }
+          done++;
+          report();
+          /* نفَس للواجهة والذاكرة بين الصفحات */
+          await new Promise(function (resolve) { setTimeout(resolve, 0); });
+        }
+      }));
+    } finally {
+      clearInterval(heartbeatTimer);
+      await Promise.all(workers.map(async function (worker) {
+        try { await worker.terminate(); } catch (e) {}
+      }));
+    }
+    if (failedPages.length >= total) {
+      var err = new Error("ocr-failed");
+      err.code = "ocr-failed";
+      err.failedPages = failedPages;
+      throw err;
+    }
+    return { text: pages.join("\n"), failedPages: failedPages };
+  }
+  async function extractPdfOnce(buffer, onProgress, mode, controls, fileKey) {
     controls = controls || {};
     var heartbeat = controls.heartbeat || function () {};
     await ensurePdfLib(mode);
     heartbeat();
+    /* تحميل مكتبة OCR بدري بالتوازي مع قراءة طبقة النص */
+    loadScript(TESSERACT_SRC).catch(function () {});
     /* نسخة جديدة لكل محاولة: الـworker قد ينقل/يفصل الـbuffer الأصلي */
     var data = new Uint8Array(buffer.slice(0));
     var loadingTask = window.pdfjsLib.getDocument({
@@ -328,19 +429,36 @@
         pagesText.some(function (t) { return t.replace(/\s/g, "").length < 40; }) ||
         (!questions.length && text.replace(/\s/g, "").length >= 40);
       if (needsOcr) {
+        var ocrResult;
         try {
-          var ocrText = await ocrPdfPages(pdf, onProgress, heartbeat);
-          var ocrQuestions = window.ExamParser.parseTextToQuestions(ocrText);
-          window.ExamParser.mergeOcrQuestions(ocrQuestions, questions);
-          var scoreOf = function (list) {
-            return list.length * 2 + list.filter(function (q) {
-              return q.type === "essay" || q.correctIndex >= 0;
-            }).length;
-          };
-          if (ocrQuestions.length && scoreOf(ocrQuestions) >= scoreOf(questions)) {
-            questions = ocrQuestions;
-          }
-        } catch (ocrError) { /* نكمّل بطبقة النص بدل ما القراءة كلها تقع */ }
+          ocrResult = await ocrPdfPages(pdf, onProgress, heartbeat,
+            { textSample: text, fileKey: fileKey });
+        } catch (ocrError) {
+          /* ممنوع الاختفاء الصامت أو عمل امتحان صح/غلط بس: الاختياري
+             إجابته المتظللة بره طبقة النص، فمن غير OCR هيضيع كله.
+             نرمي خطأ واضح والمستخدم يعيد الرفع فيكمّل من الكاش. */
+          var failed = new Error("ocr-failed");
+          failed.code = "ocr-failed";
+          throw failed;
+        }
+        if (ocrResult.failedPages && ocrResult.failedPages.length) {
+          var incomplete = new Error("ocr-incomplete:" +
+            ocrResult.failedPages.join(","));
+          incomplete.code = "ocr-incomplete";
+          incomplete.failedPages = ocrResult.failedPages;
+          throw incomplete;
+        }
+        var ocrQuestions = window.ExamParser.parseTextToQuestions(ocrResult.text);
+        var merged = window.ExamParser.mergeOcrQuestions(ocrQuestions, questions);
+        var scoreOf = function (list) {
+          return list.length * 2 + list.filter(function (q) {
+            return q.type === "essay" ||
+              (q.correctIndex >= 0 && (q.choices || []).indexOf("—") < 0);
+          }).length;
+        };
+        if (merged.length && scoreOf(merged) >= scoreOf(questions)) {
+          questions = merged;
+        }
       }
       if (!questions.length && text.replace(/\s/g, "").length < 40) {
         var scanned = new Error("pdf-scanned-no-text");
@@ -352,16 +470,16 @@
       try { await loadingTask.destroy(); } catch (e) {}
     }
   }
-  async function extractPdf(buffer, onProgress) {
+  async function extractPdf(buffer, onProgress, fileKey) {
     var pageReaderLoaded = !!(window.pdfjsWorker && window.pdfjsWorker.WorkerMessageHandler);
     var attempts = pageReaderLoaded
       ? [{ name: "page", timeoutMs: 60000,
-           run: function (controls) { return extractPdfOnce(buffer, onProgress, "page", controls); } }]
+           run: function (controls) { return extractPdfOnce(buffer, onProgress, "page", controls, fileKey); } }]
       : [
           { name: "worker", timeoutMs: 30000,
-            run: function (controls) { return extractPdfOnce(buffer, onProgress, "worker", controls); } },
+            run: function (controls) { return extractPdfOnce(buffer, onProgress, "worker", controls, fileKey); } },
           { name: "page", timeoutMs: 60000,
-            run: function (controls) { return extractPdfOnce(buffer, onProgress, "page", controls); } }
+            run: function (controls) { return extractPdfOnce(buffer, onProgress, "page", controls, fileKey); } }
         ];
     return window.ExamLogic.runPdfAttempts(attempts, {
       onFallback: function () {
@@ -378,7 +496,8 @@
     }
     if (ext === "json") return window.ExamParser.jsonToQuestions(JSON.parse(await file.text()));
     var buffer = await file.arrayBuffer();
-    if (ext === "pdf") return extractPdf(buffer, onProgress);
+    if (ext === "pdf") return extractPdf(buffer, onProgress,
+      [file.name, file.size, file.lastModified || 0].join("|"));
     if (ext === "docx") return extractDocx(buffer);
     if (ext === "xlsx") return extractXlsx(buffer);
     throw new Error("unsupported-format");
