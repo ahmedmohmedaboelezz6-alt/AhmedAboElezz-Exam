@@ -276,6 +276,22 @@
       $("studentsList").innerHTML = '<p class="muted">معرفناش نحمّل الطلبة. اتأكد إن قواعد Firestore منشورة.</p>';
     }
   }
+  function studentPhoto(s) {
+    return (typeof s.photo === "string" && s.photo.indexOf("data:image/") === 0) ? s.photo : "";
+  }
+  function studentAvatarHtml(s, cls) {
+    var ph = studentPhoto(s);
+    return ph
+      ? '<img class="avatar ' + (cls || "") + '" src="' + ph + '" alt="صورة ' + esc(s.name || "الطالب") + '" style="object-fit:cover">'
+      : '<div class="avatar ' + (cls || "") + '" aria-hidden="true">' + esc((s.name || "ط").trim().charAt(0)) + "</div>";
+  }
+  function studentInfoLine(s) {
+    return "ID الجامعة: " + esc(s.universityId || "—") +
+      " · LEVEL: " + esc(s.profileLevel || s.level || "—") +
+      " · CGPA: " + esc(s.cgpa === undefined || s.cgpa === "" ? "—" : s.cgpa) +
+      " · TPH: " + esc(s.tph === undefined || s.tph === "" ? "—" : s.tph) +
+      " · FACULTY: " + esc(s.faculty || "—");
+  }
   function renderStudents() {
     var q = $("studentSearch").value.trim();
     var level = $("studentLevelFilter").value;
@@ -285,13 +301,12 @@
       return true;
     });
     $("studentsList").innerHTML = list.length ? list.map(function (s) {
-      return '<div class="student-item"><div class="avatar" aria-hidden="true">' +
-        esc((s.name || "ط").trim().charAt(0)) + "</div>" +
+      return '<div class="student-item">' + studentAvatarHtml(s) +
         "<div style=\"flex:1;text-align:right\"><strong>" + esc(s.name || "بدون اسم") + "</strong> " +
         '<span class="badge level">' + L.levelLabel(s.level) + "</span> " +
         (s.blocked ? '<span class="badge blocked">محظور</span>' : '<span class="badge published">شغال</span>') +
-        '<div class="muted small">ID الجامعة: ' + esc(s.universityId || "") + "</div></div>" +
-        '<button data-student="' + s.uid + '">حسابه</button></div>';
+        '<div class="muted small">' + studentInfoLine(s) + "</div></div>" +
+        '<button data-student="' + s.uid + '">كل معلوماته</button></div>';
     }).join("") : '<p class="muted">مفيش طلبة مطابقين.</p>';
     $("studentsList").querySelectorAll("[data-student]").forEach(function (btn) {
       btn.onclick = function () { showStudent(btn.dataset.student); };
@@ -314,6 +329,23 @@
 
     $("studentDetail").innerHTML =
       '<div class="card"><h2>حساب ' + esc(s.name || "") + "</h2>" +
+      '<section class="card student-profile" dir="ltr" style="margin:12px 0">' +
+      '<div class="profile-head">' + studentAvatarHtml(s, "profile-photo") +
+      '<div class="profile-id"><strong>' + esc(s.name || "بدون اسم") + "</strong>" +
+      '<div class="muted small">🪪 ' + esc(s.universityId || "—") + "</div>" +
+      '<span class="badge level">' + L.levelLabel(s.level) + "</span> " +
+      (s.blocked ? '<span class="badge blocked">محظور</span>' : '<span class="badge published">شغال</span>') +
+      "</div></div>" +
+      '<div class="profile-stats">' +
+      "<div><b>" + esc(s.profileLevel || s.level || "—") + "</b><small>LEVEL</small></div>" +
+      "<div><b>" + esc(s.cgpa === undefined || s.cgpa === "" ? "—" : s.cgpa) + "</b><small>CGPA</small></div>" +
+      "<div><b>" + esc(s.tph === undefined || s.tph === "" ? "—" : s.tph) + "</b><small>TPH</small></div></div>" +
+      '<h3 class="profile-about">ABOUT ME</h3>' +
+      "<p>FACULTY: <b>" + esc(s.faculty || "—") + "</b></p>" +
+      "<p>YEAR: <b>" + L.levelLabel(s.level) + "</b></p>" +
+      '<p>STATUS: <span class="status-dot"></span> ' + (s.blocked ? "Blocked" : "Regular") + "</p>" +
+      (studentPhoto(s) ? "" : '<p class="muted small" dir="rtl">لسه ما حطش صورة، أو صورته محفوظة على جهازه بس ولسه ما اتزامنتش.</p>') +
+      "</section>" +
       '<label>الاسم</label><input id="editName" value="' + esc(s.name || "") + '">' +
       '<label>ID الجامعة</label><input id="editUniversityId" value="' + esc(s.universityId || "") + '">' +
       '<label>الفرقة</label><select id="editLevel">' +
@@ -343,8 +375,11 @@
         return '<div class="result-item"><div><strong>' + esc(r.examTitle) + "</strong>" +
           '<div class="muted small">' + fmtDate(r.createdAt) + "</div></div>" +
           (r.published
-            ? '<span class="badge published">' + r.grade + " من " + r.totalQuestions + " (" + r.percent + "٪)</span>"
-            : '<span class="badge pending">قيد المراجعة</span>') + "</div>";
+            ? '<span class="badge published">' + r.grade + " من " + r.totalQuestions + " (" + r.percent + "٪)</span>" +
+              (r.essayTotal ? ' <span class="badge">درجة المقال: ' +
+                (r.essayGrade != null ? r.essayGrade : "—") + " من " + r.essayTotal + "</span>" : "")
+            : '<span class="badge pending">قيد المراجعة</span>' +
+              (r.essayTotal ? ' <span class="badge">درجة المقال: قيد المراجعة</span>' : "")) + "</div>";
       }).join("") : '<p class="muted">لسه مفيش نتائج.</p>') +
       "</div>";
     $("studentDetail").scrollIntoView({ behavior: "smooth" });
