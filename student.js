@@ -39,20 +39,38 @@
     return out;
   }
   function questionDir(q) { return window.ExamParser.textDirection(q && q.text); }
-  function questionNumber(q, i) { return q && q.number ? q.number : i + 1; }
+  /* الترقيم ورا بعضه 1،2،3... حتى لو فيه فاصل أقسام: الاختياري الأول
+     بترتيبه، وبعده المقالي بيكمّل من آخر رقم، من غير ما يرجع لواحد */
+  function questionNumber(q, i, all) {
+    var list = Array.isArray(all) && all.length ? all : null;
+    if (!list) return i + 1;
+    var objective = 0, essayBefore = 0, objectiveBefore = 0;
+    list.forEach(function (item, idx) {
+      if (item && item.type === "essay") { if (idx < i) essayBefore++; }
+      else { objective++; if (idx < i) objectiveBefore++; }
+    });
+    return q && q.type === "essay" ? objective + essayBefore + 1 : objectiveBefore + 1;
+  }
+  function orderedIndices(questions) {
+    var objective = [], essay = [];
+    (questions || []).forEach(function (q, i) {
+      (q && q.type === "essay" ? essay : objective).push(i);
+    });
+    return objective.concat(essay);
+  }
   function sectionHtml(q, prev) {
     return q && q.section && q.section !== (prev && prev.section)
       ? '<div class="question-section" dir="' + window.ExamParser.textDirection(q.section) +
         '">' + window.ExamParser.formatMathHtml(q.section) + "</div>" : "";
   }
   /* عرض الأسئلة بشكل DULMS زي ملف Math3: كارت أزرق فاتح + عمود بيانات */
-  function dulmsCardHtml(q, i, prev, choicesHtml, statusText, interactive) {
+  function dulmsCardHtml(q, i, prev, choicesHtml, statusText, interactive, all) {
     var dir = questionDir(q);
     var section = q && q.section && q.section !== (prev && prev.section)
       ? '<div class="dulms-section" dir="' + window.ExamParser.textDirection(q.section) + '">' +
         window.ExamParser.formatMathHtml(q.section) + "</div>" : "";
     return '<div class="dulms-q" id="dulms-q-' + i + '">' +
-      '<div class="dulms-meta">Question: <b>' + questionNumber(q, i) + "</b><br>" +
+      '<div class="dulms-meta">Question: <b>' + questionNumber(q, i, all) + "</b><br>" +
       'Staus: <b data-dulms-status="' + i + '">' + esc(statusText || "Not Answered") + "</b>" +
       (interactive
         ? '<button type="button" class="dulms-flag" data-dulms-flag="' + i + '">⚐ Flag Question</button>' +
@@ -62,8 +80,8 @@
       '<div class="dulms-pr">' + window.ExamParser.formatMathHtml(q.text) + "</div>" +
       '<div class="dulms-pl">' + (q.type === "essay" ? "اكتب إجابتك في المجال اللي تحت" : "Select only one") + '</div>' + choicesHtml + "</div></div>";
   }
-  function reviewQuestionHtml(q, i, prev, choicesHtml) {
-    return dulmsCardHtml(q, i, prev, choicesHtml, "Answered", false);
+  function reviewQuestionHtml(q, i, prev, choicesHtml, all) {
+    return dulmsCardHtml(q, i, prev, choicesHtml, "Answered", false, all);
   }
   function choiceHtml(q, c, ci, cls, suffix) {
     var dir = window.ExamParser.textDirection((q && q.text || "") + " " + c);
@@ -1241,10 +1259,10 @@
       return toast("عرض الأسئلة مش متاح دلوقتي", true);
     }
     $("viewTitle").textContent = ex.title;
-    $("viewList").innerHTML = ex.questions.map(function (q, i) {
+    $("viewList").innerHTML = orderedIndices(ex.questions).map(function (i) { var q = ex.questions[i];
       return reviewQuestionHtml(q, i, ex.questions[i - 1],
         q.type === "essay" ? essayAnswerHtml(q, i, "", true)
-        : q.choices.map(function (c, ci) { return choiceHtml(q, c, ci, "", ""); }).join(""));
+        : q.choices.map(function (c, ci) { return choiceHtml(q, c, ci, "", ""); }).join(""), ex.questions);
     }).join("");
     $("viewCard").classList.remove("hidden");
     $("viewCard").scrollIntoView({ behavior: "smooth" });
@@ -1561,7 +1579,7 @@
     var indices = phaseIndices();
     if (indices.indexOf(qIndex) < 0) qIndex = indices[0] || 0;
     $("dulmsNav").innerHTML = indices.map(function (i) {
-      return '<b data-dulms-nav="' + i + '">' + (i + 1) + "</b>";
+      return '<b data-dulms-nav="' + i + '">' + questionNumber(currentExam.questions[i], i, currentExam.questions) + "</b>";
     }).join("");
     $("dulmsNav").querySelectorAll("[data-dulms-nav]").forEach(function (b) {
       b.onclick = function () { scrollToQuestion(+b.dataset.dulmsNav); };
@@ -1569,7 +1587,11 @@
     $("dulmsQuestions").innerHTML =
       (examPhase === "essay"
         ? '<div class="essay-phase-title">جزء المقالي — اكتب إجابتك في المجال تحت كل سؤال، ودرجته لوحدها مش محسوبة في درجة الاختياري</div>'
-        : "") +
+        : L.essayCount(currentExam.questions)
+          ? '<div class="essay-phase-title">الامتحان فيه ' + L.essayCount(currentExam.questions) +
+            ' سؤال مقالي بعد الاختياري (ترقيمه بيكمّل بعد آخر سؤال اختياري). ' +
+            '<button type="button" data-go-essay="1">انتقل إلى المقالي</button></div>'
+          : "") +
       indices.map(function (i) {
       var q = currentExam.questions[i];
       var choices = q.type === "essay"
@@ -1584,8 +1606,17 @@
           '<span class="dulms-m">' + window.ExamParser.formatMathHtml(c) + "</span></button>";
       }).join("");
       return dulmsCardHtml(q, i, currentExam.questions[i - 1], choices,
-        isAnswered(i) ? "Answered" : "Not Answered", true);
+        isAnswered(i) ? "Answered" : "Not Answered", true, currentExam.questions);
     }).join("");
+    $("dulmsQuestions").querySelectorAll("[data-go-essay]").forEach(function (btn) {
+      btn.onclick = function () {
+        examPhase = "essay";
+        var gate = $("essayGate"); if (gate) gate.classList.add("hidden");
+        renderQuestion();
+        var firstEssay = phaseIndices()[0];
+        if (firstEssay != null) scrollToQuestion(firstEssay);
+      };
+    });
     $("dulmsQuestions").querySelectorAll("[data-essay]").forEach(function (box) {
       box.oninput = function () {
         answers[+box.dataset.essay] = box.value.slice(0, 5000);
@@ -1894,6 +1925,7 @@
       }
       var savedExam = savedExams[0];
       savedExams.forEach(function (exam) { sessionAnswerKeys[exam.id] = exam.correct; });
+      var essaySaved = ready.filter(function (q) { return q.type === "essay"; }).length;
       extracted = []; ready = []; pickedFile = null;
       $("fileName").textContent = ""; $("pasteText").value = ""; $("examTitle").value = "";
       exams = savedExams.concat(exams.filter(function (e) {
@@ -1901,7 +1933,7 @@
       }));
       var notes = [];
       if (missing) notes.push(missing + " سؤال من غير إجابة مكتشفة ما دخلش الاختبار");
-      var essayIn = ready.filter(function (q) { return q.type === "essay"; }).length;
+      var essayIn = essaySaved;
       if (essayIn) notes.push(essayIn + " سؤال مقالي بمجال إجابة ودرجته لوحدها");
       if (savedExams.length > 1) notes.push("اتقسم على " + savedExams.length + " أجزاء عشان الحجم");
       $("uploadStatus").textContent = "اتعمل الاختبار بنجاح ✅";
@@ -1951,17 +1983,17 @@
         : "الدرجة الرسمية والمراجعة يظهروا بعد موافقة الإدارة.") + "</p>" +
       (L.essayCount(exam.questions)
         ? '<p style="text-align:center;font-weight:900">درجة المقال: قيد المراجعة (لوحدها، مش محسوبة في درجة الاختياري)</p>' : "") +
-      (key ? exam.questions.map(function (q, i) {
+      (key ? orderedIndices(exam.questions).map(function (i) { var q = exam.questions[i];
         if (q.type === "essay") {
           return reviewQuestionHtml(q, i, exam.questions[i - 1],
-            essayAnswerHtml(q, i, chosen[i], true));
+            essayAnswerHtml(q, i, chosen[i], true), exam.questions);
         }
         return reviewQuestionHtml(q, i, exam.questions[i - 1],
           q.choices.map(function (c, ci) {
             var cls = ci === key[i] ? " correct" : (ci === chosen[i] ? " wrong" : "");
             return choiceHtml(q, c, ci, cls,
               ci === key[i] ? " ✓ الصح" : (ci === chosen[i] ? " ✗ إجابتك" : ""));
-          }).join(""));
+          }).join(""), exam.questions);
       }).join("") : "") + "</div>";
     var target = !$("startCard").classList.contains("hidden") ? $("quizReview") : $("resultDetail");
     target.innerHTML = html;
@@ -2024,15 +2056,15 @@
       reviewTarget().innerHTML = '<div class="card"><h2>Preview — ' + esc(result.examTitle) +
         ' · Attempt Number ' + (result.attemptNumber || 1) + '</h2>' +
         '<p class="muted small">دي إجاباتك، والدرجة لسه قيد المراجعة.</p>' +
-        qs.map(function (q, i) {
+        orderedIndices(qs).map(function (i) { var q = qs[i];
           if (q.type === "essay") {
             return reviewQuestionHtml(q, i, qs[i - 1],
-              essayAnswerHtml(q, i, (result.answers || [])[i], true));
+              essayAnswerHtml(q, i, (result.answers || [])[i], true), qs);
           }
           return reviewQuestionHtml(q, i, qs[i - 1], q.choices.map(function (c, ci) {
             var chosen = (result.answers || [])[i] === ci;
             return choiceHtml(q, c, ci, chosen ? " selected" : "", chosen ? " ✓ إجابتك" : "");
-          }).join(""));
+          }).join(""), qs);
         }).join("") + "</div>";
       reviewTarget().scrollIntoView({ behavior: "smooth" });
     } catch (e) { toast("معرفناش نفتح المعاينة", true); }
@@ -2063,18 +2095,18 @@
         html += '<p class="muted" style="text-align:center">مراجعة الإجابات مقفولة من الإدارة في الامتحان ده.</p>';
       } else if (examDoc.exists && Array.isArray(result.details)) {
         var examQuestions = examDoc.data().questions;
-        html += examQuestions.map(function (q, i) {
+        html += orderedIndices(examQuestions).map(function (i) { var q = examQuestions[i];
           var d = result.details[i] || {};
           if (q.type === "essay") {
             return reviewQuestionHtml(q, i, examQuestions[i - 1],
-              essayAnswerHtml(q, i, (result.answers || [])[i], true));
+              essayAnswerHtml(q, i, (result.answers || [])[i], true), examQuestions);
           }
           return reviewQuestionHtml(q, i, examQuestions[i - 1],
             q.choices.map(function (c, ci) {
               var cls = ci === d.correct ? " correct" : (ci === d.chosen ? " wrong" : "");
               return choiceHtml(q, c, ci, cls,
                 ci === d.correct ? " ✓ الصح" : (ci === d.chosen ? " ✗ إجابتك" : ""));
-            }).join(""));
+            }).join(""), examQuestions);
         }).join("");
       }
     } catch (e) { /* الدرجة ظاهرة حتى لو الامتحان اتحذف */ }
