@@ -900,6 +900,15 @@
     introPlaying = false;
     syncIntroButtons();
   });
+  /* الفيديو يتكرر على طول وما يقفش عند آخره (loop في HTML + احتياطي هنا)،
+     إلا لو الطالب وقّفه بنفسه من زر الإيقاف فيفضل واقف */
+  introVideo.loop = true;
+  introVideo.addEventListener("ended", function () {
+    if (introManuallyStopped) return;
+    introVideo.currentTime = 0;
+    var pr = introVideo.play();
+    if (pr && pr.catch) pr.catch(function () {});
+  });
   introVideo.addEventListener("volumechange", syncIntroButtons);
   $("introAudioBtn").onclick = function () {
     if (introPlaying) { introManuallyStopped = true; stopIntroVideo(); }
