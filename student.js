@@ -1701,44 +1701,53 @@
     lockExam();
     $("submitBtn").textContent = auto ? "الوقت خلص، بنسلّم الإجابات…" : "بنسلّم الإجابات…";
     try {
-      var resultData = {
-        examId: currentExam.id,
-        examTitle: currentExam.title,
-        studentUid: me.uid,
-        studentName: me.name,
-        universityId: me.universityId,
-        level: me.level,
+      var payloadInput = {
+        examId: currentExam.id, examTitle: currentExam.title,
+        studentUid: me.uid, studentName: me.name,
+        universityId: me.universityId, level: me.level,
         answers: L.normalizeAnswers(currentExam.questions, answers),
-        totalQuestions: currentExam.questions.length,
         objectiveTotal: L.objectiveCount(currentExam.questions),
         essayTotal: L.essayTotalMarks(currentExam.questions),
-        durationMinutes: durationMinutes,
-        status: "pending",
-        grade: null,
-        percent: null,
-        published: false,
-        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        durationMinutes: durationMinutes
       };
-      if (L.isMandatoryExam(currentExam)) {
+      var mandatory = L.isMandatoryExam(currentExam);
+      if (mandatory) {
         if (!currentAttempt) throw new Error("mandatory-attempt-missing");
-        resultData.attemptId = currentAttempt.id;
-        resultData.attemptNumber = Number(currentAttempt.attemptNumber);
-        var batch = db.batch();
-        /* نتيجة الإجباري بمعرّف المحاولة نفسه، فما تتسلّمش مرتين لنفس المحاولة */
-        batch.set(db.collection("examAppResults").doc(currentAttempt.id), resultData);
-        batch.update(db.collection("examAppExamAttempts").doc(currentAttempt.id), {
-          status: "submitted",
-          submittedAtMs: Date.now(),
-          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-        });
-        await batch.commit();
+        payloadInput.attemptId = currentAttempt.id;
+        payloadInput.attemptNumber = Number(currentAttempt.attemptNumber);
+      }
+      async function writeResult(legacy) {
+        var resultData = L.resultPayload(payloadInput, legacy);
+        resultData.createdAt = firebase.firestore.FieldValue.serverTimestamp();
+        if (mandatory) {
+          var batch = db.batch();
+          /* نتيجة الإجباري بمعرّف المحاولة نفسه، فما تتسلّمش مرتين لنفس المحاولة */
+          batch.set(db.collection("examAppResults").doc(currentAttempt.id), resultData);
+          batch.update(db.collection("examAppExamAttempts").doc(currentAttempt.id), {
+            status: "submitted",
+            submittedAtMs: Date.now(),
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+          });
+          await batch.commit();
+        } else {
+          await db.collection("examAppResults").add(resultData);
+        }
+      }
+      try {
+        await writeResult(false);
+      } catch (writeError) {
+        /* القواعد المنشورة القديمة ما تعرفش objectiveTotal/essayTotal
+           فبترفض التسليم كله؛ نعيد من غيرهم والأدمن يحسبهم من الامتحان */
+        if (!writeError || String(writeError.code || "").indexOf("permission-denied") < 0)
+          throw writeError;
+        await writeResult(true);
+      }
+      if (mandatory) {
         currentAttempt.status = "submitted";
         var localAttempts = mandatoryAttemptsByExamId[String(currentExam.id)] || [];
         localAttempts.forEach(function (a) {
           if (String(a.id) === String(currentAttempt.id)) a.status = "submitted";
         });
-      } else {
-        await db.collection("examAppResults").add(resultData);
       }
       if (submittedExamIds.map(String).indexOf(String(currentExam.id)) < 0) {
         submittedExamIds.push(currentExam.id);
@@ -1763,7 +1772,7 @@
       showAnswersAfterFinish(finishedExam, finishedAnswers);
     } catch (e) {
       /* الأسئلة تفضل مقفولة، والتسليم نفسه بس اللي يتعاد */
-      toast("معرفناش نسلّم، اضغط تسليم الإجابات تاني", true);
+      toast(L.submitErrorMessage(e), true);
       $("submitBtn").disabled = false;
       $("submitBtn").textContent = "Finish ✔";
     } finally { examSubmitting = false; }

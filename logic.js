@@ -694,6 +694,70 @@
     }, 0);
   }
 
+
+  /* حمولة نتيجة التسليم: قيم مضمونة ضمن حدود قواعد Firestore
+     (عنوان <=160، اسم 2..80، ID من 3..30، فرقة 1..4، مدة 1..600)
+     ومن غير undefined. legacy=true يشيل objectiveTotal/essayTotal
+     عشان القواعد القديمة المنشورة قبل حقول المقالي ما ترفضش
+     التسليم؛ الأدمن بيحسبهم من أسئلة الامتحان وقت النشر. */
+  function resultPayload(input, legacy) {
+    input = input || {};
+    var answers = (Array.isArray(input.answers) ? input.answers : []).map(function (a) {
+      return typeof a === "string" ? a.slice(0, 5000)
+        : (Number.isInteger(Number(a)) ? Number(a) : -1);
+    });
+    /* سقف حجم مستند Firestore ‏1MiB: لو إجابات المقالي طويلة جدًا
+       نقصّرها تدريجيًا بدل ما التسليم يقع كله */
+    var size = JSON.stringify(answers).length;
+    var cap = 5000;
+    while (size > 850000 && cap > 200) {
+      cap = Math.floor(cap / 2);
+      answers = answers.map(function (a) {
+        return typeof a === "string" ? a.slice(0, cap) : a;
+      });
+      size = JSON.stringify(answers).length;
+    }
+    var name = clampText(input.studentName, 80, "طالب");
+    if (name.length < 2) name = (name + "طالب").slice(0, 80);
+    var uidText = clampText(input.universityId, 30, "000");
+    while (uidText.length < 3) uidText += "0";
+    var out = {
+      examId: String(input.examId || ""),
+      examTitle: clampText(input.examTitle, 160, "امتحان"),
+      studentUid: String(input.studentUid || ""),
+      studentName: name,
+      universityId: uidText,
+      level: validLevel(input.level) ? Number(input.level) : 1,
+      answers: answers,
+      totalQuestions: answers.length,
+      durationMinutes: Math.min(600, Math.max(1,
+        parseInt(input.durationMinutes, 10) || 30)),
+      status: "pending", grade: null, percent: null, published: false
+    };
+    if (!legacy) {
+      out.objectiveTotal = Math.max(0, parseInt(input.objectiveTotal, 10) || 0);
+      out.essayTotal = Math.max(0, Number(input.essayTotal) || 0);
+    }
+    if (input.attemptId) {
+      out.attemptId = String(input.attemptId);
+      out.attemptNumber = Math.max(1, parseInt(input.attemptNumber, 10) || 1);
+    }
+    return out;
+  }
+  function submitErrorMessage(error) {
+    var code = error && error.code ? String(error.code) : "";
+    if (code.indexOf("permission-denied") >= 0)
+      return "التسليم اترفض من قواعد الموقع (permission-denied): غالبًا قواعد Firestore لسه قديمة أو الامتحانات موقوفة من الإدارة. حدّث الصفحة وحاول تاني، ولو فضل كده الإدارة تنشر قواعد firestore-rules-exam.txt الجديدة.";
+    if (code.indexOf("unavailable") >= 0 || code.indexOf("deadline") >= 0)
+      return "النت قطع وقت التسليم، إجاباتك لسه موجودة. اضغط تسليم الإجابات تاني لما النت يرجع.";
+    if (code.indexOf("unauthenticated") >= 0)
+      return "جلستك خلصت، حدّث الصفحة وادخل تاني وبعدين سلّم.";
+    if (code.indexOf("resource-exhausted") >= 0)
+      return "الموقع مضغوط دلوقتي، استنى دقيقة واضغط تسليم الإجابات تاني.";
+    return "معرفناش نسلّم" + (code ? " (" + code + ")" : "") +
+      "، إجاباتك لسه موجودة، اضغط تسليم الإجابات تاني.";
+  }
+
   /* تعديل امتحان موجود وهو شغال: الأدمن يغيّر العنوان والمدة ووقت
      الفتح/القفل والاستهداف وتفعيل/إلغاء الإجباري، من غير لمس الأسئلة.
      وقت الفتح المختار في نموذج التعديل هو الفتح الفعلي، فبنصفّر جدولة
@@ -835,7 +899,8 @@
     setAnswer: setAnswer,
     answeredCount: answeredCount,
     objectiveCount: objectiveCount, essayCount: essayCount,
-    essayTotalMarks: essayTotalMarks
+    essayTotalMarks: essayTotalMarks,
+    resultPayload: resultPayload, submitErrorMessage: submitErrorMessage
   };
   root.ExamLogic = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

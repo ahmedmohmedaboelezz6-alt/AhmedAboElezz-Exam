@@ -655,7 +655,7 @@
       toast("اتنشرت درجة " + result.studentName);
       loadPending(); loadAll();
     } catch (e) {
-      toast("معرفناش ننشر الدرجة، جرّب تاني", true);
+      toast("معرفناش ننشر الدرجة" + (e && e.code ? " (" + e.code + ")" : "") + (e && String(e.code||"").indexOf("permission-denied")>=0 ? ": انشر قواعد firestore-rules-exam.txt الجديدة في Firebase Console وبعدين جرّب تاني" : "، جرّب تاني"), true);
       btn.disabled = false;
     }
   }
