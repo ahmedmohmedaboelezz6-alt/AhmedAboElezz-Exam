@@ -68,3 +68,15 @@ check("ترتيب الأسئلة زي الملف", () => {
 });
 
 console.log(passed + " passed");
+
+check("سؤال أكمل الفراغ مع شكل يفضل بنصه الكامل", () => {
+  const qs = P.parseTextToQuestions([
+    "1. The equivalent resistance for the circuit in figure,",
+    "Rap is ............, given that all resistors are in ohms",
+    "(a) 2 ohm (b) -4 ohm (c) 6 ohm (d) 8 ohm"
+  ].join("\n"));
+  assert.equal(qs.length, 1);
+  assert.match(qs[0].text, /equivalent resistance/);
+  assert.match(qs[0].text, /given that all resistors/);
+  assert.equal(qs[0].choices[1], "-4 ohm");
+});

@@ -465,7 +465,6 @@
     pushCurrent(); flushTF();
 
     if (keyLines.length) parseAnswerKey(keyLines.join("\n"), questions);
-    questions.forEach(function (q) { delete q.sourceNumber; });
     var out = questions.filter(function (q) {
       return q.text && (q.type === "essay" || q.choices.length >= 2);
     });

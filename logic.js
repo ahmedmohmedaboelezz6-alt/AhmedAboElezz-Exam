@@ -273,6 +273,27 @@
      زي ما هو أو عشوائي. العشوائي يبدّل الاختياري بينه وبين بعضه
      والمقالي بينه وبين بعضه عشان أقسام الامتحان ما تتكسرش،
      والترقيم بعد الاختيار ورا بعضه 1،2،3... */
+  /* فحص اكتمال: أرقام الأسئلة في الملف متسلسلة؟ نبلّغ عن الناقص
+     بدل ما سؤال يضيع في صمت. الترقيم اللي بيبدأ من جديد في كل
+     قسم (Model A/B) ما يتحسبش ناقص. */
+  function completenessCheck(questions) {
+    var list = Array.isArray(questions) ? questions : [];
+    var nums = list.map(function (q) {
+      return Number(q && (q.sourceNumber || q.number)) || 0;
+    }).filter(function (n) { return n > 0; });
+    var missing = [];
+    if (nums.length >= 3) {
+      var seen = {};
+      nums.forEach(function (n) { seen[n] = (seen[n] || 0) + 1; });
+      var max = Math.max.apply(null, nums);
+      var restarts = nums.filter(function (n) { return n === 1; }).length;
+      if (restarts <= 1 && max <= 1000) {
+        for (var i = 1; i <= max; i++) if (!seen[i]) missing.push(i);
+      }
+    }
+    return { count: list.length, numbered: nums.length,
+      maxNumber: nums.length ? Math.max.apply(null, nums) : 0, missing: missing };
+  }
   function selectQuestions(questions, order, count, random) {
     var list = (Array.isArray(questions) ? questions : []).map(function (q, i) {
       return Object.assign({}, q, { __origIndex: i });
@@ -903,7 +924,7 @@
     MAX_EXAM_DOC_BYTES: MAX_EXAM_DOC_BYTES,
     clampText: clampText,
     sanitizeReadyQuestions: sanitizeReadyQuestions,
-    selectQuestions: selectQuestions,
+    selectQuestions: selectQuestions, completenessCheck: completenessCheck,
     estimateExamBytes: estimateExamBytes,
     chunkReadyQuestions: chunkReadyQuestions,
     runPdfAttempts: runPdfAttempts,

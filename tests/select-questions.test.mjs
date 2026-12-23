@@ -65,4 +65,14 @@ check("حمولة النتيجة تحمل ترتيب الأسئلة المختا
   assert.equal(legacy.questionIndices, undefined);
 });
 
+check("فحص الاكتمال يكشف الرقم الناقص", () => {
+  const out = L.completenessCheck([
+    { sourceNumber: 1 }, { sourceNumber: 2 }, { sourceNumber: 4 }]);
+  assert.deepEqual(out.missing, [3]);
+  const models = L.completenessCheck([
+    { sourceNumber: 1 }, { sourceNumber: 2 },
+    { sourceNumber: 1 }, { sourceNumber: 2 }]);
+  assert.deepEqual(models.missing, []);
+});
+
 console.log(passed + " passed");

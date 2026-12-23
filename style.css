@@ -489,10 +489,10 @@ body.dulms-in-exam main{margin-left:auto;margin-right:auto;max-width:100%}
 /* ترقيم متسلسل + منع قص النص يمين على الموبايل */
 .dulms,.dulms-app,.dulms-main,.dulms-qs,.dulms-q,.dulms-body{min-width:0;max-width:100%}
 .dulms-q{overflow:hidden}
-.dulms-meta{flex:0 1 100px;min-width:0;overflow-wrap:anywhere}
+.dulms-meta{flex:0 0 100px;min-width:100px;overflow-wrap:anywhere}
 .dulms-pr,.dulms-section,.dulms-o,.dulms-o .dulms-m{white-space:normal;word-break:break-word;overflow-wrap:anywhere;max-width:100%}
 .dulms-o .dulms-m{flex:1 1 0}
-@media(max-width:700px){.dulms-meta{flex-basis:62px}.dulms-body{flex:1 1 0}}
+@media(max-width:700px){.dulms-meta{flex:0 0 72px;min-width:72px}.dulms-body{flex:1 1 0}}
 
 /* استكمال امتحان ما خلّصش: شريط أصفر واضح */
 .resume-banner{background:#fff3b0;border:2px solid #f5b335;color:#5c4300;border-radius:16px;padding:16px;margin:14px 0;box-shadow:0 4px 16px rgba(245,179,53,.35)}

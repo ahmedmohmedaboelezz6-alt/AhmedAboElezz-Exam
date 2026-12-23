@@ -3004,6 +3004,11 @@
       }));
       var notes = [];
       if (missing) notes.push(missing + " سؤال من غير إجابة مكتشفة ما دخلش الاختبار");
+      var completeness = L.completenessCheck(extracted);
+      if (completeness.missing.length) {
+        notes.push("⚠️ أرقام أسئلة ناقصة من الملف: " +
+          completeness.missing.slice(0, 20).join("، "));
+      }
       var essayIn = essaySaved;
       if (essayIn) notes.push(essayIn + " سؤال مقالي بمجال إجابة ودرجته لوحدها");
       if (savedExams.length > 1) notes.push("اتقسم على " + savedExams.length + " أجزاء عشان الحجم");

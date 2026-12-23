@@ -567,7 +567,7 @@
       try {
         var filteredRects = window.ExamParser.filterFigureRects(pageImageRects, pageSizes);
         var totalRects = filteredRects.reduce(function (n, r) { return n + (r ? r.length : 0); }, 0);
-        if (questions.length && totalRects && totalRects <= 80) {
+        if (questions.length && totalRects <= 80) {
           var figRe = /figure|shown|circuit|diagram|graph|table|image|picture|الشكل|الصورة|الدائرة|الدايرة|الرسمة|الجدول|المخطط/i;
           var pageQs = pagesText.map(function (pt) {
             return window.ExamParser.parseTextToQuestions(pt);
@@ -611,6 +611,30 @@
                 if (rects[i]) plan.push({ q: q, page: pi + 1, rect: rects[i] });
               });
             }
+          });
+          /* شكل مرسوم بخطوط (مش صورة مضمّنة): نقصّ منطقة الصفحة
+             اللي تحت السؤال لحد السؤال اللي بعده، فالشكل يظهر برضه */
+          pageQs.forEach(function (pqs, pi) {
+            var anchors = pageAnchors[pi] || [];
+            var size = pageSizes[pi] || { w: 612, h: 792 };
+            pqs.forEach(function (pq, qi) {
+              if (!figRe.test(pq.text || "")) return;
+              var match = questions.find(function (q) {
+                return pq.number && q.number === pq.number &&
+                  String(q.text || "").slice(0, 40) === String(pq.text || "").slice(0, 40);
+              }) || questions.find(function (q) {
+                return pq.number && q.number === pq.number;
+              });
+              if (!match || match.image ||
+                  plan.some(function (x) { return x.q === match; })) return;
+              var anchorY = anchors[qi] ? anchors[qi].y
+                : (anchors.length ? anchors[anchors.length - 1].y : size.h * 0.8);
+              var nextY = anchors[qi + 1] ? anchors[qi + 1].y + 14 : 54;
+              var top = anchorY - 16;
+              if (top - nextY < 70) return;
+              plan.push({ q: match, page: pi + 1, rect: {
+                x1: 36, x2: size.w - 36, y1: nextY, y2: top } });
+            });
           });
         var budget = 650 * 1024;
           for (var pli = 0; pli < plan.length && budget > 0; pli++) {

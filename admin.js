@@ -952,7 +952,10 @@
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
       });
       await batch.commit();
+      var completeness = L.completenessCheck(extracted);
       $("mandatoryStatus").textContent = "اتنشر الامتحان الإجباري: " + ready.length +
+        (completeness.missing.length
+          ? " · ⚠️ أرقام ناقصة: " + completeness.missing.slice(0, 20).join("، ") : "") +
         " سؤال · " + duration + " دقيقة ثابتة · " + attempts + " محاولة لكل طالب" +
         (opensAtMs > Date.now() ? " · هيفتح " + fmtDate(new Date(opensAtMs))
           : delay > 0 ? " · هيظهر بعد " + delay + " دقيقة" : " · ظاهر دلوقتي") +
