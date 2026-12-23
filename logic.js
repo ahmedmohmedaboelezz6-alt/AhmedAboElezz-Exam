@@ -576,6 +576,23 @@
 
   /* ---------- امتحان إجباري من الأدمن بمدة ثابتة ---------- */
   function isMandatoryExam(exam) { return !!(exam && exam.mandatory === true); }
+  /* مصدر الامتحان: لوحة التحكم (إجباري/أدمن) له عدد محاولات واختيار
+     إظهار الدرجة؛ ملف رفعه طالب محاولاته مفتوحة ودرجته تظهر على طول.
+     القديم بلا حقل مصدر: الإجباري أو createdByLevel=0 (الأدمن) = لوحة
+     تحكم، وغيره ملف مرفوع فيبقى مفتوح على طول. */
+  function examSource(exam) {
+    if (!exam) return "upload";
+    var s = exam.examSource || exam.source;
+    if (s === "admin" || s === "upload") return s;
+    return (exam.mandatory === true || Number(exam.createdByLevel) === 0)
+      ? "admin" : "upload";
+  }
+  function isAdminExam(exam) { return examSource(exam) === "admin"; }
+  function isUploadedExam(exam) { return examSource(exam) === "upload"; }
+  /* حد المحاولات: null = مفتوح بلا حد (ملف مرفوع) */
+  function attemptsLimit(exam) {
+    return isUploadedExam(exam) ? null : mandatoryAttemptsLimit(exam);
+  }
   function mandatoryDuration(exam) {
     return isMandatoryExam(exam) ? clampDuration(exam.durationMinutes) : null;
   }
@@ -833,12 +850,17 @@
      لكل امتحان لوحده بـ reviewEnabled=false. الامتحانات القديمة بلا
      الحقل تعتبر المراجعة مفتوحة زي ما كانت. */
   function reviewEnabled(exam) {
+    /* ملف مرفوع: Preview والأخطاء مفتوحين دايمًا */
+    if (exam && isUploadedExam(exam)) return true;
     return !exam || exam.reviewEnabled !== false;
   }
   /* إظهار الدرجة للطالب على طول بعد التسليم: شغال افتراضيًا زي ما كان
      (عدد الصح بيظهر فورًا)، والأدمن يقفله لكل امتحان فتتخفي الدرجة
      والأخطاء لحد ما ينشر النتيجة. القديم بلا الحقل = شغال. */
   function showGradeImmediately(exam) {
+    /* ملف مرفوع: الدرجة تظهر على طول دايمًا، من غير انتظار نشر الأدمن.
+       امتحان لوحة التحكم بس هو اللي له الاختيار. */
+    if (exam && isUploadedExam(exam)) return true;
     return !exam || exam.showGradeImmediately !== false;
   }
 
@@ -880,6 +902,9 @@
     return { fields: {
       title: title,
       mandatory: mandatory,
+      examSource: mandatory ? "admin"
+        : (edit.examSource === "admin" || edit.examSource === "upload"
+          ? edit.examSource : "upload"),
       durationMinutes: duration,
       mandatoryAttempts: attempts,
       reviewEnabled: edit.reviewEnabled !== false,
@@ -952,6 +977,8 @@
     mandatoryDuration: mandatoryDuration,
     MAX_MANDATORY_ATTEMPTS: MAX_MANDATORY_ATTEMPTS,
     mandatoryAttemptsLimit: mandatoryAttemptsLimit,
+    examSource: examSource, isAdminExam: isAdminExam,
+    isUploadedExam: isUploadedExam, attemptsLimit: attemptsLimit,
     validateMandatoryAttempts: validateMandatoryAttempts,
     mandatoryAttemptId: mandatoryAttemptId,
     mandatoryAttemptState: mandatoryAttemptState,

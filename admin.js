@@ -934,6 +934,7 @@
         createdByName: L.clampText(admin.displayName || "المهندس أحمد", 80, "المهندس أحمد"),
         createdByLevel: 0,
         mandatory: true,
+        examSource: "admin",
         durationMinutes: duration,
         mandatoryAttempts: attempts,
         reviewEnabled: $("mandatoryReview").checked,
@@ -952,7 +953,40 @@
         createdBy: admin.uid,
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
       });
-      await batch.commit();
+      try { await batch.commit(); } catch (commitError) {
+        if (!/permission-denied/i.test(String(commitError && (commitError.code || commitError.message))))
+          throw commitError;
+        /* قواعد قديمة ما تعرفش حقل المصدر: الإجباري بيستنتج أدمن من mandatory */
+        var retryBatch = db.batch();
+        oldSnap.docs.forEach(function (d) { retryBatch.update(d.ref, { mandatory: false }); });
+        var examData2 = {
+          title: title, questions: ready.map(function (q) {
+            var out = { text: q.text, choices: q.choices || [] };
+            if (q.type) out.type = q.type; if (q.marks) out.marks = q.marks;
+            if (q.number) out.number = q.number;
+            if (q.choiceLabels) out.choiceLabels = q.choiceLabels;
+            if (q.section) out.section = q.section;
+            if (typeof q.image === "string" && /^data:image\//.test(q.image)) out.image = q.image;
+            return out;
+          }), questionCount: ready.length, createdBy: admin.uid,
+          createdByName: L.clampText(admin.displayName || "المهندس أحمد", 80, "المهندس أحمد"),
+          createdByLevel: 0, mandatory: true, durationMinutes: duration,
+          mandatoryAttempts: attempts, reviewEnabled: $("mandatoryReview").checked,
+          mandatoryTargetType: targetType, mandatoryTargetLevel: targetLevel,
+          mandatoryTargetStudentIds: targetIds,
+          startsAtMs: delay > 0 ? Date.now() + delay * 60000 : 0,
+          opensAtMs: opensAtMs, closesAtMs: closesAtMs,
+          createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        };
+        retryBatch.set(examRef, examData2);
+        retryBatch.set(db.collection("examAppAnswerKeys").doc(examRef.id), {
+          examId: examRef.id,
+          correct: ready.map(function (q) { return q.type === "essay" ? -2 : q.correctIndex; }),
+          createdBy: admin.uid,
+          createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        await retryBatch.commit();
+      }
       var completeness = L.completenessCheck(extracted);
       $("mandatoryStatus").textContent = "اتنشر الامتحان الإجباري: " + ready.length +
         (completeness.missing.length
@@ -1055,6 +1089,9 @@
       mandatoryTargetType: $("editExamTargetType").value,
       mandatoryTargetLevel: Number($("editExamTargetLevel").value),
       mandatoryTargetStudentIds: editExamSelectedStudentIds,
+      examSource: L.examSource(examsCache.find(function (e) {
+        return String(e.id) === String(editingExamId);
+      })),
       opensAtMs: $("editExamOpensAt").value
         ? new Date($("editExamOpensAt").value).getTime() || 0 : 0,
       closesAtMs: $("editExamClosesAt").value
@@ -1087,6 +1124,7 @@
         /* قواعد قديمة ما تعرفش حقل الدرجة: احفظ الباقي من غيره */
         var fields2 = Object.assign({}, result.fields);
         delete fields2.showGradeImmediately;
+        delete fields2.examSource;
         await db.collection("examAppExams").doc(editingExamId).update(
           Object.assign({}, fields2, {
             updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
@@ -1120,7 +1158,9 @@
       examsCache = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
       $("adminExamsList").innerHTML = examsCache.length ? examsCache.map(function (ex) {
         return '<div class="exam-item"><div><strong>' + esc(ex.title) + "</strong> " +
-          '<span class="badge level">' + L.mandatoryAttemptsLimit(ex) + " محاولة لكل طالب</span> " +
+          '<span class="badge level">' + (L.isUploadedExam(ex)
+            ? "ملف مرفوع · محاولات مفتوحة · الدرجة على طول"
+            : "لوحة التحكم · " + L.mandatoryAttemptsLimit(ex) + " محاولة لكل طالب") + "</span> " +
           '<span class="badge">' + (ex.visibility === "private" ? "🔒 خاص بصاحبه"
             : ex.visibility === "specific" ? "👥 ناس معينين (" +
               (Array.isArray(ex.visibilityStudentIds) ? ex.visibilityStudentIds.length : 0) + ")"
