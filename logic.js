@@ -835,6 +835,12 @@
   function reviewEnabled(exam) {
     return !exam || exam.reviewEnabled !== false;
   }
+  /* إظهار الدرجة للطالب على طول بعد التسليم: شغال افتراضيًا زي ما كان
+     (عدد الصح بيظهر فورًا)، والأدمن يقفله لكل امتحان فتتخفي الدرجة
+     والأخطاء لحد ما ينشر النتيجة. القديم بلا الحقل = شغال. */
+  function showGradeImmediately(exam) {
+    return !exam || exam.showGradeImmediately !== false;
+  }
 
   function examEditFields(edit) {
     edit = edit || {};
@@ -877,6 +883,7 @@
       durationMinutes: duration,
       mandatoryAttempts: attempts,
       reviewEnabled: edit.reviewEnabled !== false,
+      showGradeImmediately: edit.showGradeImmediately !== false,
       mandatoryTargetType: targetType,
       mandatoryTargetLevel: targetLevel,
       mandatoryTargetStudentIds: targetType === "students" ? targetIds : [],
@@ -952,6 +959,7 @@
     validateMandatoryExam: validateMandatoryExam,
     examEditFields: examEditFields,
     reviewEnabled: reviewEnabled,
+    showGradeImmediately: showGradeImmediately,
     mandatoryAppliesTo: mandatoryAppliesTo,
     examStarted: examStarted,
     mandatoryOpensAt: mandatoryOpensAt,
