@@ -1090,6 +1090,213 @@
     try { return JSON.parse(localStorage.getItem(attemptMetaKey(examId)) || "[]"); }
     catch (e) { return []; }
   }
+  /* ---------- استكمال امتحان ما خلّصش ----------
+     أول ما الطالب يبدأ، المحاولة بتتسجل على جهازه (إجاباته والمقالي
+     والمؤقت ووقفته) وتتحدّث مع كل إجابة، فلو خرج من الصفحة ورجع
+     يلاقي شريط أصفر: «استكمال باقي الامتحان» أو «الانتهاء».
+     بتتمسح أول ما التسليم ينجح. */
+  function inProgressKey() { return "examInProgress:" + (me && me.uid ? me.uid : "student"); }
+  function loadInProgressMap() {
+    try {
+      var map = JSON.parse(localStorage.getItem(inProgressKey()) || "{}");
+      return map && typeof map === "object" && !Array.isArray(map) ? map : {};
+    } catch (e) { return {}; }
+  }
+  function saveInProgressMap(map) {
+    try { localStorage.setItem(inProgressKey(), JSON.stringify(map)); } catch (e) {}
+  }
+  function saveInProgress() {
+    if (!me || !currentExam || examSubmitted) return;
+    var map = loadInProgressMap();
+    map[String(currentExam.id)] = {
+      examId: currentExam.id,
+      examTitle: currentExam.title || "",
+      answers: L.normalizeAnswers(currentExam.questions, answers),
+      phase: examPhase === "essay" ? "essay" : "objective",
+      qIndex: qIndex,
+      flagged: flaggedQuestions || {},
+      startedAtMs: examStartedAtMs || Date.now(),
+      deadlineAtMs: examDeadlineAtMs || 0,
+      durationMinutes: durationMinutes,
+      attemptId: currentAttempt ? currentAttempt.id : null,
+      attemptNumber: currentAttempt ? Number(currentAttempt.attemptNumber) : null,
+      updatedAtMs: Date.now()
+    };
+    saveInProgressMap(map);
+  }
+  function clearInProgress(examId) {
+    var map = loadInProgressMap();
+    delete map[String(examId)];
+    saveInProgressMap(map);
+    renderResumeBanner();
+  }
+  /* مسودة قديمة (إجابات بس، من قبل خاصية الاستكمال) تتحول لمحاولة قابلة للاستكمال */
+  function legacyDraftRecord(ex) {
+    if (!me || !ex) return null;
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem("examAnswers:" + me.uid + ":" + ex.id) || "null"); }
+    catch (e) { saved = null; }
+    if (!Array.isArray(saved) || !L.answeredCount(L.normalizeAnswers(ex.questions, saved))) return null;
+    var duration = L.mandatoryDuration(ex) || settings.defaultDurationMinutes || 30;
+    return {
+      examId: ex.id, examTitle: ex.title || "", answers: saved,
+      phase: "objective", qIndex: 0, flagged: {},
+      startedAtMs: Date.now(), deadlineAtMs: Date.now() + duration * 60000,
+      durationMinutes: duration, attemptId: null, attemptNumber: null,
+      updatedAtMs: Date.now(), legacy: true
+    };
+  }
+  function savedAttemptFor(ex) {
+    if (!ex) return null;
+    return loadInProgressMap()[String(ex.id)] || legacyDraftRecord(ex);
+  }
+  function savedAttempts() {
+    if (!me) return [];
+    var out = [];
+    exams.forEach(function (ex) {
+      var rec = savedAttemptFor(ex);
+      if (!rec) return;
+      /* محاولة اتسلّمت خلاص وخلصت المحاولات: دي بقايا قديمة، نمسحها */
+      if (generalAttemptState(ex).exhausted && !rec.attemptId) {
+        var map = loadInProgressMap(); delete map[String(ex.id)]; saveInProgressMap(map);
+        try { localStorage.removeItem("examAnswers:" + me.uid + ":" + ex.id); } catch (e) {}
+        return;
+      }
+      out.push({ exam: ex, record: rec });
+    });
+    return out;
+  }
+  function renderResumeBanner() {
+    var box = $("resumeBanner");
+    if (!box) return;
+    var list = inExam ? [] : savedAttempts();
+    if (!list.length) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+    box.innerHTML = "<h2>⏳ عندك امتحان ما خلّصتوش</h2>" +
+      '<p class="small">إجاباتك متسجلة على جهازك. كمّل من مكان ما وقفت، أو انهي وسلّم على كده.</p>' +
+      list.map(function (item) {
+        var ex = item.exam, rec = item.record;
+        var norm = L.normalizeAnswers(ex.questions, rec.answers);
+        var answered = L.answeredCount(norm), total = ex.questions.length;
+        var expired = Number(rec.deadlineAtMs) > 0 && Number(rec.deadlineAtMs) <= Date.now();
+        var minsLeft = expired ? 0 : Math.ceil((Number(rec.deadlineAtMs) - Date.now()) / 60000);
+        return '<div class="resume-item"><div><strong>' + esc(ex.title) + "</strong>" +
+          '<div class="small">جاوبت ' + answered + " من " + total + " سؤال" +
+          (expired ? " · الوقت خلص، دوس «الانتهاء» عشان تتسلّم إجاباتك"
+            : minsLeft > 0 ? " · باقي حوالي " + minsLeft + " دقيقة" : "") +
+          "</div></div>" +
+          '<div class="resume-actions">' +
+          '<button type="button" data-resume-exam="' + esc(ex.id) + '"' +
+          (expired ? " disabled" : "") + ">استكمال باقي الامتحان</button>" +
+          '<button type="button" class="gold" data-finish-exam="' + esc(ex.id) +
+          '">الانتهاء</button></div></div>';
+      }).join("");
+    box.classList.remove("hidden");
+    box.querySelectorAll("[data-resume-exam]").forEach(function (btn) {
+      btn.onclick = function () { resumeSavedAttempt(btn.dataset.resumeExam, false); };
+    });
+    box.querySelectorAll("[data-finish-exam]").forEach(function (btn) {
+      btn.onclick = function () { resumeSavedAttempt(btn.dataset.finishExam, true); };
+    });
+  }
+  function resumeSavedAttempt(examId, finishOnly) {
+    var ex = exams.find(function (e) { return String(e.id) === String(examId); });
+    if (!ex) return toast("الامتحان ده مش موجود دلوقتي", true);
+    var rec = savedAttemptFor(ex);
+    if (!rec) { renderResumeBanner(); return toast("ما لقيناش محاولة متسجلة للامتحان ده", true); }
+    currentExam = ex;
+    startExam(rec, finishOnly);
+  }
+  window.addEventListener("pagehide", function () { if (inExam) saveInProgress(); });
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden && inExam) saveInProgress();
+  });
+
+  /* ---------- قائمة الأخطاء ----------
+     كل الأسئلة الاختيارية اللي غلط فيها (ومن غير إجابة متعلمة لوحدها)
+     متجمعة في قائمة واحدة، والمقالي لوحده من غير إجابة صح لأنه
+     بيتصحح يدوي. لو المراجعة مقفولة من الإدارة ما تظهرش الإجابات. */
+  function choiceLabel(q, ci) {
+    if (ci == null || ci < 0 || !q.choices || q.choices[ci] == null) return null;
+    return "abcdefgh"[ci] + ". " + q.choices[ci];
+  }
+  function mistakesItemsHtml(exam, chosen, correct) {
+    var qs = exam.questions || [];
+    var wrong = orderedIndices(qs).filter(function (i) {
+      return qs[i].type !== "essay" && correct && correct[i] >= 0 && chosen[i] !== correct[i];
+    });
+    if (!wrong.length) {
+      return '<p class="muted small">🎉 ما فيش أخطاء في الاختياري، كله صح.</p>';
+    }
+    return wrong.map(function (i) {
+      var q = qs[i], unanswered = !(chosen[i] >= 0);
+      return '<div class="mistake-item' + (unanswered ? " unanswered" : "") + '">' +
+        '<div class="mistake-q">سؤال ' + questionNumber(q, i, qs) + ": " +
+        window.ExamParser.formatMathHtml(q.text) + "</div>" +
+        (unanswered
+          ? '<p><span class="badge blocked">من غير إجابة</span></p>'
+          : '<p class="mistake-wrong">✗ إجابتك: ' +
+            window.ExamParser.formatMathHtml(choiceLabel(q, chosen[i]) || "") + "</p>") +
+        '<p class="mistake-correct">✓ الإجابة الصح: ' +
+        window.ExamParser.formatMathHtml(choiceLabel(q, correct[i]) || "") + "</p></div>";
+    }).join("");
+  }
+  function essayAnswersHtml(exam, chosen) {
+    var qs = exam.questions || [];
+    var essay = orderedIndices(qs).filter(function (i) { return qs[i].type === "essay"; });
+    if (!essay.length) return "";
+    return "<h4>المقالي (بيتصحح يدوي، درجته لوحدها)</h4>" + essay.map(function (i) {
+      var q = qs[i], mine = typeof chosen[i] === "string" ? chosen[i].trim() : "";
+      return '<div class="mistake-item mistake-essay">' +
+        '<div class="mistake-q">سؤال ' + questionNumber(q, i, qs) + ": " +
+        window.ExamParser.formatMathHtml(q.text) + "</div>" +
+        (mine ? '<p>إجابتك: ' + esc(mine) + "</p>"
+          : '<p><span class="badge blocked">من غير إجابة</span></p>') + "</div>";
+    }).join("");
+  }
+  function mistakesBoxHtml(exam, chosen, correct, title) {
+    return '<div class="mistakes-box"><h3>📋 قائمة أخطائك' +
+      (title ? " — " + esc(title) : "") + "</h3>" +
+      mistakesItemsHtml(exam, chosen, correct) +
+      essayAnswersHtml(exam, chosen) + "</div>";
+  }
+  /* القائمة الثابتة في خانة «نتايج»: متجمعة حسب الامتحان والمحاولة */
+  function renderMistakes() {
+    var box = $("mistakesList");
+    if (!box || !me) return;
+    if (!myResults.length) { box.innerHTML = ""; return; }
+    var groups = myResults.map(function (r) {
+      var ex = exams.find(function (e) { return String(e.id) === String(r.examId); });
+      var head = "<h4>" + esc(r.examTitle || (ex && ex.title) || "امتحان") +
+        " · محاولة " + (r.attemptNumber || 1) + "</h4>";
+      if (ex && !L.reviewEnabled(ex)) {
+        return '<div class="mistake-group">' + head +
+          '<p class="muted small">مراجعة الإجابات مقفولة من الإدارة في الامتحان ده، ' +
+          "فالإجابات الصح مش ظاهرة هنا.</p></div>";
+      }
+      if (!ex) {
+        return '<div class="mistake-group">' + head +
+          '<p class="muted small">الامتحان ده اتشال، فأسئلته مش متاحة للمراجعة.</p></div>';
+      }
+      var chosen = Array.isArray(r.answers) ? r.answers : [];
+      if (!r.published || !Array.isArray(r.details)) {
+        return '<div class="mistake-group">' + head +
+          '<p class="muted small">قائمة أخطائك هتظهر هنا بعد ما الإدارة تنشر النتيجة.</p>' +
+          essayAnswersHtml(ex, chosen) + "</div>";
+      }
+      var correct = r.details.map(function (d) { return d ? d.correct : -1; });
+      var chosenFull = ex.questions.map(function (q, i) {
+        return chosen[i] !== undefined ? chosen[i]
+          : (r.details[i] ? r.details[i].chosen : -1);
+      });
+      return '<div class="mistake-group">' + head +
+        mistakesItemsHtml(ex, chosenFull, correct) +
+        essayAnswersHtml(ex, chosenFull) + "</div>";
+    }).join("");
+    box.innerHTML = '<div class="mistakes-box"><h3>📋 قائمة أخطائك</h3>' +
+      '<p class="muted small">كل اللي غلطت فيه متجمع هنا حسب الامتحان، ' +
+      "واللي من غير إجابة متعلم لوحده.</p>" + groups + "</div>";
+  }
+
   function pendingMandatory() {
     return L.pendingMandatoryExam(exams, submittedExamIds, me, Date.now(),
       mandatoryAttemptsByExamId, submittedCountsByExamId);
@@ -1252,6 +1459,8 @@
     $("examsList").querySelectorAll("[data-view]").forEach(function (btn) {
       btn.onclick = function () { viewQuestions(btn.dataset.view); };
     });
+    renderResumeBanner();
+    renderMistakes();
   }
   function viewQuestions(examId) {
     var ex = exams.find(function (e) { return e.id === examId; });
@@ -1381,9 +1590,20 @@
     document.querySelectorAll("[data-minutes]").forEach(function (b) {
       b.classList.toggle("hidden", !!fixed);
     });
+    var savedRec = savedAttemptFor(currentExam);
+    var savedExpired = savedRec && Number(savedRec.deadlineAtMs) > 0 &&
+      Number(savedRec.deadlineAtMs) <= Date.now();
+    if (savedRec && !savedExpired) {
+      canStart = true; reason = "";
+      $("startMeta").textContent += " · عندك محاولة ما خلّصتهاش، هتكمّل من مكان ما وقفت";
+      if (!fixed && savedRec.durationMinutes) $("durationMinutes").value = savedRec.durationMinutes;
+    }
     var beginBtn = $("beginExamBtn");
     beginBtn.disabled = !canStart;
-    beginBtn.textContent = startAttemptState.activeAttempt ? "Continue Quiz" : "Start Quiz";
+    beginBtn.textContent = savedRec && !savedExpired
+      ? "استكمال باقي الامتحان"
+      : startAttemptState.activeAttempt ? "Continue Quiz" : "Start Quiz";
+    renderResumeBanner();
     $("quizReview").innerHTML = "";
     renderPreviousAttempts(currentExam.id);
     $("startCard").classList.remove("hidden");
@@ -1395,63 +1615,109 @@
   $("cancelStartBtn").onclick = function () { $("startCard").classList.add("hidden"); };
 
   /* ---------- الاختبار ---------- */
-  $("beginExamBtn").onclick = async function () {
-    if (!L.canTakeExam(settings, me, currentExam)) {
+  $("beginExamBtn").onclick = function () {
+    startExam(savedAttemptFor(currentExam), false);
+  };
+  /* بدء جديد أو استكمال محاولة متسجلة؛ finishOnly يعني «الانتهاء»:
+     نفتح المحاولة زي ما هي ونسلمها على طول من غير ما يجاوب تاني */
+  async function startExam(resumeRecord, finishOnly) {
+    var beginBtn = $("beginExamBtn");
+    if (!currentExam) return toast("الامتحان ده مش موجود دلوقتي", true);
+    var expired = resumeRecord && Number(resumeRecord.deadlineAtMs) > 0 &&
+      Number(resumeRecord.deadlineAtMs) <= Date.now();
+    if (expired && !finishOnly) finishOnly = true;
+    if (finishOnly && resumeRecord && !resumeRecord.attemptId &&
+        generalAttemptState(currentExam).exhausted) {
+      clearInProgress(currentExam.id);
+      return toast("المحاولة دي اتسلّمت قبل كده وخلصت محاولاتك", true);
+    }
+    if (!finishOnly && !L.canTakeExam(settings, me, currentExam)) {
       return toast("الامتحانات مش متاحة دلوقتي", true);
     }
-    if (L.isMandatoryExam(currentExam) &&
+    if (!finishOnly && L.isMandatoryExam(currentExam) &&
         L.mandatoryWindowState(currentExam) !== "open") {
       return toast("الامتحان الإجباري قفل خلاص، وما يتعادش بعد القفل", true);
     }
-    if (generalAttemptState(currentExam).exhausted) {
+    if (!finishOnly && generalAttemptState(currentExam).exhausted &&
+        !(resumeRecord && resumeRecord.attemptId &&
+          generalAttemptState(currentExam).activeAttempt)) {
       renderExams();
       return toast("خلصت محاولاتك في الامتحان ده، ما ينفعش تعيده تاني", true);
     }
     durationMinutes = L.mandatoryDuration(currentExam) ||
+      (resumeRecord && Number(resumeRecord.durationMinutes)) ||
       Math.min(600, Math.max(1, parseInt($("durationMinutes").value, 10) || 30));
+    durationMinutes = Math.min(600, Math.max(1, durationMinutes));
     currentAttempt = null;
     if (L.isMandatoryExam(currentExam)) {
-      if (!mandatoryAttemptsLoaded) {
+      if (!mandatoryAttemptsLoaded && !finishOnly) {
         return toast("بنجهّز محاولاتك، استنى لحظة وجرّب تاني", true);
       }
-      var attemptState = attemptStateFor(currentExam);
-      if (attemptState.exhausted) {
+      var known = (mandatoryAttemptsByExamId[String(currentExam.id)] || []).filter(function (a) {
+        return resumeRecord && resumeRecord.attemptId &&
+          String(a.id) === String(resumeRecord.attemptId);
+      })[0];
+      if (known && known.status === "submitted") {
+        clearInProgress(currentExam.id);
         renderExams();
-        return toast("خلصت محاولاتك في الامتحان ده (" + attemptState.limit +
-          " محاولة)، ما ينفعش تفتحه تاني", true);
+        return toast("المحاولة دي اتسلّمت قبل كده", true);
       }
-      this.disabled = true;
-      try {
-        currentAttempt = await recordMandatoryAttempt(currentExam, attemptState);
-      } catch (e) {
-        this.disabled = false;
-        renderExams();
-        return toast("معرفناش نسجّل بدء المحاولة، فالامتحان ما فتحش. " +
-          "اتأكد إن محاولاتك ما خلصتش وجرّب تاني", true);
+      if (known) {
+        currentAttempt = known;
+      } else if (!finishOnly) {
+        var attemptState = attemptStateFor(currentExam);
+        if (attemptState.exhausted) {
+          renderExams();
+          return toast("خلصت محاولاتك في الامتحان ده (" + attemptState.limit +
+            " محاولة)، ما ينفعش تفتحه تاني", true);
+        }
+        beginBtn.disabled = true;
+        try {
+          currentAttempt = await recordMandatoryAttempt(currentExam, attemptState);
+        } catch (e) {
+          beginBtn.disabled = false;
+          renderExams();
+          return toast("معرفناش نسجّل بدء المحاولة، فالامتحان ما فتحش. " +
+            "اتأكد إن محاولاتك ما خلصتش وجرّب تاني", true);
+        }
+        beginBtn.disabled = false;
+      } else if (resumeRecord && resumeRecord.attemptId) {
+        currentAttempt = { id: resumeRecord.attemptId,
+          attemptNumber: resumeRecord.attemptNumber, status: "started",
+          startedAtMs: resumeRecord.startedAtMs, deadlineMs: resumeRecord.deadlineAtMs };
       }
-      this.disabled = false;
-      if (!currentAttempt || currentAttempt.status !== "started" ||
+      if (!finishOnly && (!currentAttempt || currentAttempt.status !== "started" ||
           Number(currentAttempt.deadlineMs) <= Date.now() ||
-          L.mandatoryWindowState(currentExam) !== "open") {
+          L.mandatoryWindowState(currentExam) !== "open")) {
         currentAttempt = null;
         renderExams();
         return toast("المحاولة دي خلصت أو الامتحان قفل، ما ينفعش تفتحه تاني", true);
       }
     }
-    answers = L.normalizeAnswers(currentExam.questions, loadAnswerDraft());
-    examPhase = L.objectiveCount(currentExam.questions) ? "objective" : "essay";
+    answers = L.normalizeAnswers(currentExam.questions,
+      resumeRecord ? resumeRecord.answers : loadAnswerDraft());
+    examPhase = resumeRecord && resumeRecord.phase === "essay" &&
+      L.essayCount(currentExam.questions) ? "essay"
+      : L.objectiveCount(currentExam.questions) ? "objective" : "essay";
     var gate = $("essayGate"); if (gate) gate.classList.add("hidden");
-    flaggedQuestions = {};
-    qIndex = 0;
+    flaggedQuestions = resumeRecord && resumeRecord.flagged &&
+      typeof resumeRecord.flagged === "object" ? resumeRecord.flagged : {};
+    qIndex = resumeRecord ? Math.max(0, Math.min(
+      currentExam.questions.length - 1, Number(resumeRecord.qIndex) || 0)) : 0;
     inExam = true;
     examLocked = false; examSubmitting = false; examSubmitted = false;
-    examStartedAtMs = currentAttempt
-      ? Number(currentAttempt.startedAtMs) || Date.now() : Date.now();
-    examDeadlineAtMs = L.examDeadlineMs(examStartedAtMs, durationMinutes,
-      L.mandatoryClosesAt(currentExam));
+    examStartedAtMs = resumeRecord && Number(resumeRecord.startedAtMs)
+      ? Number(resumeRecord.startedAtMs)
+      : currentAttempt ? Number(currentAttempt.startedAtMs) || Date.now() : Date.now();
+    examDeadlineAtMs = resumeRecord && Number(resumeRecord.deadlineAtMs) > 0
+      ? Number(resumeRecord.deadlineAtMs)
+      : L.examDeadlineMs(examStartedAtMs, durationMinutes,
+          L.mandatoryClosesAt(currentExam));
     if (currentAttempt && Number(currentAttempt.deadlineMs) > 0) {
       examDeadlineAtMs = Math.min(examDeadlineAtMs, Number(currentAttempt.deadlineMs));
     }
+    var closesAt = L.mandatoryClosesAt(currentExam);
+    if (closesAt > 0) examDeadlineAtMs = Math.min(examDeadlineAtMs, closesAt);
     $("examCard").classList.remove("locked");
     $("submitBtn").disabled = false;
     $("submitBtn").textContent = "Finish ✔";
@@ -1460,11 +1726,25 @@
     $("tab-exams").classList.add("hidden");
     document.body.classList.add("dulms-in-exam");
     $("examCard").classList.remove("hidden");
+    renderResumeBanner();
     renderQuestion();
+    saveAnswerDraft();
+    saveInProgress();
+    if (resumeRecord && qIndex > 0) {
+      var card = $("dulms-q-" + qIndex);
+      if (card) card.scrollIntoView({ block: "start" });
+    }
     stopTimer();
     timerId = setInterval(tickTimer, 250);
-    tickTimer();
-  };
+    if (finishOnly && expired) {
+      submitExam(true);
+    } else if (finishOnly) {
+      tickTimer();
+      showSubmitConfirmation();
+    } else {
+      tickTimer();
+    }
+  }
   function stopTimer() { if (timerId) clearInterval(timerId); timerId = null; }
   function tickTimer() {
     if (!inExam || examSubmitted) return;
@@ -1499,9 +1779,11 @@
   }
   function saveAnswerDraft() {
     try { localStorage.setItem(answerDraftKey(), JSON.stringify(answers)); } catch (e) {}
+    saveInProgress();
   }
   function clearAnswerDraft() {
     try { localStorage.removeItem(answerDraftKey()); } catch (e) {}
+    if (currentExam) clearInProgress(currentExam.id);
   }
   function fmtClock(ms) {
     return new Date(ms).toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit" });
@@ -1564,6 +1846,7 @@
     var card = $("dulms-q-" + qIndex);
     if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
     updateDulmsAnswered();
+    if (inExam) saveInProgress();
   }
   function renderQuestion() {
     var total = currentExam.questions.length;
@@ -1647,6 +1930,7 @@
         flaggedQuestions[i] = !flaggedQuestions[i];
         btn.classList.toggle("on", !!flaggedQuestions[i]);
         updateDulmsAnswered();
+        saveInProgress();
       };
     });
     $("dulmsQuestions").querySelectorAll("[data-dulms-report]").forEach(function (btn) {
@@ -1664,6 +1948,55 @@
     var list = phaseIndices(), pos = list.indexOf(qIndex);
     if (pos >= 0 && pos < list.length - 1) scrollToQuestion(list[pos + 1]);
   };
+  /* جدول تأكيد قبل التسليم النهائي: كل الأسئلة بالترتيب، إجابة كل
+     سؤال، واللي من غير إجابة No answer متعلم بالأحمر. التأكيد يسلّم،
+     والرجوع يرجع للامتحان يكمل. التسليم التلقائي لما الوقت يخلص
+     ما بيعديش على الجدول. */
+  function hideSubmitConfirmation() {
+    var modal = $("submitConfirmModal");
+    if (modal) modal.classList.add("hidden");
+  }
+  function showSubmitConfirmation() {
+    if (!currentExam || examSubmitting || examSubmitted) return;
+    var qs = currentExam.questions;
+    var answered = 0, unanswered = 0;
+    var rows = orderedIndices(qs).map(function (i) {
+      var q = qs[i], mine = answers[i], has = isAnswered(i);
+      if (has) answered++; else unanswered++;
+      /* رقم السؤال وAnswer/No answer بس، من غير نص إجابته */
+      var answerHtml = has ? "Answer"
+        : '<span class="no-answer-text">No answer</span>';
+      return '<tr data-confirm-q="' + i + '"' + (has ? "" : ' class="no-answer"') + ">" +
+        '<td class="confirm-qnum">Question ' + questionNumber(q, i, qs) + "</td>" +
+        "<td>" + answerHtml + "</td></tr>";
+    }).join("");
+    $("submitConfirmSummary").textContent =
+      "جاوبت " + answered + " سؤال · من غير إجابة " + unanswered +
+      " · الكل " + qs.length + " سؤال. راجع إجاباتك قبل ما تسلّم.";
+    $("submitConfirmBody").innerHTML = rows;
+    $("submitConfirmBody").querySelectorAll("[data-confirm-q]").forEach(function (row) {
+      row.onclick = function () {
+        var i = Number(row.dataset.confirmQ);
+        hideSubmitConfirmation();
+        var wantPhase = currentExam.questions[i].type === "essay" ? "essay" : "objective";
+        if (examPhase !== wantPhase) { examPhase = wantPhase; renderQuestion(); saveInProgress(); }
+        scrollToQuestion(i);
+      };
+    });
+    $("submitConfirmModal").classList.remove("hidden");
+    $("confirmSubmitBtn").focus();
+  }
+  $("confirmSubmitBtn").onclick = function () {
+    hideSubmitConfirmation();
+    submitExam(false);
+  };
+  $("backToExamBtn").onclick = hideSubmitConfirmation;
+  $("submitConfirmModal").addEventListener("click", function (event) {
+    if (event.target === this) hideSubmitConfirmation();
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") hideSubmitConfirmation();
+  });
   $("submitBtn").onclick = function () {
     if (examSubmitting || examSubmitted) return;
     if (!examLocked && examPhase === "objective" &&
@@ -1675,27 +2008,24 @@
         return;
       }
     }
-    if (!examLocked) {
-      var unanswered = currentExam.questions.filter(function (q, i) {
-        return q.type !== "essay" && !isAnswered(i);
-      }).length;
-      if (unanswered && !confirm("لسه فيه " + unanswered + " سؤال اختياري من غير إجابة. تسلّم كده؟")) return;
-    }
-    submitExam(false);
+    if (examLocked) return submitExam(false);
+    showSubmitConfirmation();
   };
   if ($("goEssayBtn")) $("goEssayBtn").onclick = function () {
     examPhase = "essay";
     $("essayGate").classList.add("hidden");
     renderQuestion();
+    saveInProgress();
     var first = $("dulms-q-" + qIndex);
     if (first) first.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   if ($("submitAsIsBtn")) $("submitAsIsBtn").onclick = function () {
     $("essayGate").classList.add("hidden");
-    submitExam(false);
+    showSubmitConfirmation();
   };
   async function submitExam(auto) {
     if (examSubmitting || examSubmitted) return;
+    hideSubmitConfirmation();
     examSubmitting = true;
     stopTimer(); inExam = false;
     lockExam();
@@ -1992,6 +2322,12 @@
         : "الدرجة الرسمية والمراجعة يظهروا بعد موافقة الإدارة.") + "</p>" +
       (L.essayCount(exam.questions)
         ? '<p style="text-align:center;font-weight:900">درجة المقال: قيد المراجعة (لوحدها، مش محسوبة في درجة الاختياري)</p>' : "") +
+      (key ? mistakesBoxHtml(exam, chosen, key, exam.title)
+        : reviewAllowed
+          ? '<div class="mistakes-box"><h3>📋 قائمة أخطائك</h3>' +
+            '<p class="muted small">هتظهر هنا وفي خانة «نتايج» بعد ما الإدارة تنشر النتيجة، ' +
+            "متجمعة فيها كل الأسئلة اللي غلطت فيها.</p></div>"
+          : "") +
       (key ? orderedIndices(exam.questions).map(function (i) { var q = exam.questions[i];
         if (q.type === "essay") {
           return reviewQuestionHtml(q, i, exam.questions[i - 1],
@@ -2035,6 +2371,8 @@
         if (!r.attemptNumber) r.attemptNumber = byExam[r.examId];
       });
       myResults = results;
+      renderMistakes();
+      renderResumeBanner();
       $("resultsList").innerHTML = results.length ? results.map(attemptCardHtml).join("")
         : '<p class="muted">لسه مفيش نتائج. ادخل اختبار من خانة «الامتحانات».</p>';
       bindAttemptCards($("resultsList"));
@@ -2104,6 +2442,14 @@
         html += '<p class="muted" style="text-align:center">مراجعة الإجابات مقفولة من الإدارة في الامتحان ده.</p>';
       } else if (examDoc.exists && Array.isArray(result.details)) {
         var examQuestions = examDoc.data().questions;
+        var examObj = Object.assign({ id: result.examId }, examDoc.data());
+        var chosenFull = examQuestions.map(function (q, i) {
+          return (result.answers || [])[i] !== undefined ? result.answers[i]
+            : (result.details[i] ? result.details[i].chosen : -1);
+        });
+        html += mistakesBoxHtml(examObj, chosenFull,
+          result.details.map(function (d) { return d ? d.correct : -1; }),
+          result.examTitle);
         html += orderedIndices(examQuestions).map(function (i) { var q = examQuestions[i];
           var d = result.details[i] || {};
           if (q.type === "essay") {

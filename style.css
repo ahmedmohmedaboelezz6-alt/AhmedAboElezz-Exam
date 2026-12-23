@@ -454,3 +454,44 @@ body.dulms-in-exam .dulms-shell-top,body.dulms-in-exam .dulms-shell-side{display
 .dulms-pr,.dulms-section,.dulms-o,.dulms-o .dulms-m{white-space:normal;word-break:break-word;overflow-wrap:anywhere;max-width:100%}
 .dulms-o .dulms-m{flex:1 1 0}
 @media(max-width:700px){.dulms-meta{flex-basis:62px}.dulms-body{flex:1 1 0}}
+
+/* استكمال امتحان ما خلّصش: شريط أصفر واضح */
+.resume-banner{background:#fff3b0;border:2px solid #f5b335;color:#5c4300;border-radius:16px;padding:16px;margin:14px 0;box-shadow:0 4px 16px rgba(245,179,53,.35)}
+.resume-banner h2{margin:0 0 6px;color:#7a5600;font-size:20px}
+.resume-item{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:rgba(255,255,255,.55);border:1px solid #f0d060;border-radius:12px;padding:12px;margin-top:10px}
+.resume-item>div{min-width:0;flex:1 1 220px;overflow-wrap:anywhere}
+.resume-actions{display:flex;gap:8px;flex-wrap:wrap}
+.resume-actions button{white-space:nowrap}
+body.dulms-in-exam .resume-banner{display:none}
+
+/* قائمة الأخطاء: كل اللي غلط فيه متجمع لوحده */
+.mistakes-box{border:1px solid rgba(232,193,90,.45);border-radius:16px;padding:14px;margin:14px 0;background:rgba(9,16,30,.55)}
+.mistakes-box>h3{margin:0 0 4px}
+.mistake-group{margin-top:14px}
+.mistake-group>h4{margin:0 0 8px}
+.mistake-item{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-inline-start:4px solid #e05252;border-radius:10px;padding:10px 12px;margin:8px 0;overflow-wrap:anywhere}
+.mistake-item.unanswered{border-inline-start-color:#f5b335}
+.mistake-item .mistake-q{font-weight:800;margin-bottom:6px}
+.mistake-item p{margin:4px 0}
+.mistake-wrong{color:#ff9c9c}
+.mistake-correct{color:#9be15d}
+.mistake-essay{border-inline-start-color:#8bc34a}
+
+/* جدول تأكيد التسليم: كل سؤال وإجابته، والفاضي No answer بالأحمر */
+.submit-confirm-modal{position:fixed;inset:0;z-index:60;background:rgba(4,10,20,.72);display:flex;align-items:center;justify-content:center;padding:14px}
+.submit-confirm-modal.hidden{display:none}
+.submit-confirm-card{background:#fff;color:#333;border-radius:16px;max-width:720px;width:100%;max-height:92vh;display:flex;flex-direction:column;padding:18px;box-shadow:0 18px 50px rgba(0,0,0,.45)}
+.submit-confirm-card h2{margin:0 0 4px;color:#22303f}
+.submit-confirm-scroll{overflow-y:auto;border:1px solid #e3e7ec;border-radius:10px;margin:10px 0}
+.submit-confirm-table{width:100%;border-collapse:collapse;direction:ltr;text-align:left}
+.submit-confirm-table th{position:sticky;top:0;background:#2c3e50;color:#fff;padding:10px 12px;z-index:1}
+.submit-confirm-table td{padding:9px 12px;border-top:1px solid #edf0f3;vertical-align:top;overflow-wrap:anywhere}
+.submit-confirm-table tbody tr{cursor:pointer}
+.submit-confirm-table tbody tr:hover{background:#f4f8fc}
+.submit-confirm-table tr.no-answer{background:#ffe3e3}
+.submit-confirm-table tr.no-answer:hover{background:#ffd6d6}
+.submit-confirm-table .no-answer-text{color:#c62828;font-weight:900}
+.submit-confirm-table .confirm-qnum{font-weight:900;white-space:nowrap;color:#2c3e50}
+.submit-confirm-table .confirm-qtext{color:#777;font-size:13px;display:block;margin-top:2px}
+.submit-confirm-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.submit-confirm-actions button{flex:1 1 180px}

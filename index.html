@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>المهندس احمد ابو العز — الامتحانات</title>
-<link rel="stylesheet" href="style.css?v=32">
+<link rel="stylesheet" href="style.css?v=33">
 <link rel="preload" as="image" href="intro-poster.jpg" fetchpriority="high">
 </head>
 <body class="student-page">
@@ -123,6 +123,9 @@
       <h2 id="welcomeTitle"></h2>
       <p id="welcomeMessage" style="white-space:pre-wrap"></p>
     </section>
+
+    <!-- امتحان بدأته وخرجت قبل ما تخلّصه: شريط أصفر للاستكمال أو الانتهاء -->
+    <section id="resumeBanner" class="resume-banner hidden" role="status"></section>
 
     <nav class="tabs">
       <button data-tab="exams" class="active">الامتحانات</button>
@@ -270,11 +273,31 @@
     <!-- النتائج -->
     <section id="tab-results" class="card hidden">
       <h2>صفحة النتائج</h2>
+      <div id="mistakesList"></div>
       <div id="resultsList"><p class="muted">بنحمّل نتائجك…</p></div>
       <div id="resultDetail"></div>
     </section>
   </div>
 </main>
+
+<!-- تأكيد قبل التسليم النهائي: جدول بكل الأسئلة والإجابات المختارة -->
+<div id="submitConfirmModal" class="submit-confirm-modal hidden" role="dialog" aria-modal="true" aria-labelledby="submitConfirmTitle">
+  <div class="submit-confirm-card">
+    <h2 id="submitConfirmTitle">تأكيد التسليم</h2>
+    <p id="submitConfirmSummary" class="muted small"></p>
+    <div class="submit-confirm-scroll">
+      <table class="submit-confirm-table">
+        <thead><tr><th>Question</th><th>Answer</th></tr></thead>
+        <tbody id="submitConfirmBody"></tbody>
+      </table>
+    </div>
+    <p class="muted small">دوس على أي سؤال عشان ترجع له، أو أكّد التسليم لو كله تمام.</p>
+    <div class="row submit-confirm-actions">
+      <button type="button" id="confirmSubmitBtn" class="gold">تأكيد التسليم ✔</button>
+      <button type="button" id="backToExamBtn" class="ghost">رجوع للامتحان</button>
+    </div>
+  </div>
+</div>
 
 <!-- رسالة جديدة من الإدارة: تحجب الصفحة لحد ما الطالب يقفلها بـ X -->
 <div id="messageModal" class="message-modal hidden" role="dialog" aria-modal="true" aria-labelledby="messageModalTitle">
@@ -295,6 +318,6 @@
 <script src="logic.js?v=29"></script>
 <script src="parser.js?v=13"></script>
 <script src="common.js?v=12"></script>
-<script src="student.js?v=35"></script>
+<script src="student.js?v=36"></script>
 </body>
 </html>
