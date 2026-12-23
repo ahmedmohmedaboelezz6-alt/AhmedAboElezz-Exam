@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>لوحة التحكم — المهندس احمد ابو العز</title>
 <meta name="robots" content="noindex, nofollow">
-<link rel="stylesheet" href="style.css?v=37">
+<link rel="stylesheet" href="style.css?v=38">
 </head>
 <body class="admin-page">
 <header>
@@ -217,6 +217,20 @@
       <input id="mandatoryOpensAt" type="datetime-local">
       <label for="mandatoryClosesAt">الامتحان يقفل امتى؟ (تاريخ وساعة، سيبه فاضي = ما يقفلش)</label>
       <input id="mandatoryClosesAt" type="datetime-local">
+      <label>ترتيب الأسئلة</label>
+      <div class="visibility-options" role="radiogroup" aria-label="ترتيب الأسئلة">
+        <label><input type="radio" name="mandatoryQuestionOrder" value="file" checked> 📄 بالترتيب — زي الملف بالظبط</label>
+        <label><input type="radio" name="mandatoryQuestionOrder" value="shuffle"> 🔀 عشوائي — الأسئلة تتلخبط</label>
+      </div>
+      <label>عدد الأسئلة</label>
+      <div class="visibility-options" role="radiogroup" aria-label="عدد الأسئلة">
+        <label><input type="radio" name="mandatoryCountMode" value="all" checked> الكل — كل أسئلة الملف</label>
+        <label><input type="radio" name="mandatoryCountMode" value="first"> أول عدد أكتبه بس</label>
+      </div>
+      <div id="mandatoryCountRow" class="hidden">
+        <label for="mandatoryQuestionCount">أول كام سؤال؟ (مثال: 20 أو 40)</label>
+        <input id="mandatoryQuestionCount" type="number" min="1" max="5000" step="1" placeholder="20">
+      </div>
       <label for="mandatoryFile">ملف الأسئلة (PDF أو Word أو Excel أو نص، لحد 500 سؤال)</label>
       <input id="mandatoryFile" type="file" accept=".pdf,.docx,.xlsx,.txt,.csv,.tsv,.json">
       <label for="mandatoryPaste">أو الصق الأسئلة كنص</label>
@@ -287,9 +301,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
-<script src="logic.js?v=32"></script>
-<script src="parser.js?v=15"></script>
-<script src="common.js?v=16"></script>
-<script src="admin.js?v=33"></script>
+<script src="logic.js?v=33"></script>
+<script src="parser.js?v=16"></script>
+<script src="common.js?v=17"></script>
+<script src="admin.js?v=34"></script>
 </body>
 </html>

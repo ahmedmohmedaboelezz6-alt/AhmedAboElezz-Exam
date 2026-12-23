@@ -24,8 +24,12 @@
       $("adminApp").classList.remove("hidden");
       $("adminName").textContent = user.displayName || "الأدمن";
       $("adminEmail").textContent = user.email;
-      loadSettings(); loadStudents(); loadMessages();
-      loadPending(); loadAll(); loadExams(); loadAudioLinks(); loadIntroLikes();
+      /* الأساسي فورًا بالتوازي، والباقي وقت الفراغ أو عند فتح تبويبه */
+      loadSettings(); loadStudents();
+      whenIdle(function () {
+        loadMessages(); loadPending(); loadAll();
+        loadExams(); loadAudioLinks(); loadIntroLikes();
+      });
     } else {
       admin = null;
       $("adminLogin").classList.remove("hidden");
@@ -165,7 +169,7 @@
       next.broadcastMessage = "";
       await saveSettings(next, "اتحذفت الرسالة العامة من عند الطلبة");
       $("setBroadcast").value = "";
-      loadMessages();
+      loadMessages(true);
     } catch (e) {
       toast("معرفناش نحذف الرسالة العامة. اتأكد إن قواعد Firestore الجديدة منشورة.", true);
     } finally { this.disabled = false; }
@@ -321,10 +325,12 @@
     $("studentDetail").innerHTML = '<div class="card"><p class="muted">بنفتح حساب ' + esc(s.name) + "…</p></div>";
     var myExams = [], myResults = [];
     try {
-      var exSnap = await db.collection("examAppExams").where("createdBy", "==", uid).get();
-      myExams = sortDesc(exSnap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }));
-      var reSnap = await db.collection("examAppResults").where("studentUid", "==", uid).get();
-      myResults = sortDesc(reSnap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }));
+      var both = await Promise.all([
+        db.collection("examAppExams").where("createdBy", "==", uid).limit(100).get(),
+        db.collection("examAppResults").where("studentUid", "==", uid).limit(200).get()
+      ]);
+      myExams = sortDesc(both[0].docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }));
+      myResults = sortDesc(both[1].docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }));
     } catch (e) { /* البيانات الأساسية ظاهرة حتى لو التحميل الجزئي فشل */ }
 
     $("studentDetail").innerHTML =
@@ -418,7 +424,7 @@
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       }));
       toast(okMsg);
-      await loadStudents();
+      await loadStudents(true);
       showStudent(uid);
     } catch (e) {
       toast("معرفناش ننفذ. اتأكد إن قواعد Firestore الجديدة منشورة.", true);
@@ -470,7 +476,7 @@
     });
     toast(delay > 0 ? "اتجدولت الرسالة تظهر بعد " + delay + " دقيقة"
       : targetType === "all" ? "اتبعتت الرسالة لكل الطلبة" : "اتبعتت الرسالة الخاصة");
-    loadMessages();
+    loadMessages(true);
   }
   $("sendMsgBtn").onclick = async function () {
     var text = $("msgText").value.trim();
@@ -493,12 +499,14 @@
   async function loadMessages() {
     loadSuggestions();
     try {
-      var snap = await db.collection("examAppMessages").limit(100).get();
+      var both = await Promise.all([
+        db.collection("examAppMessages").limit(100).get(),
+        db.collection("examAppSettings").doc("global").get()
+          .catch(function () { return null; })
+      ]);
+      var snap = both[0];
       var list = sortDesc(snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }));
-      try {
-        var sDoc = await db.collection("examAppSettings").doc("global").get();
-        settings = L.normalizeSettings(sDoc.exists ? sDoc.data() : null);
-      } catch (e) { /* الرسائل نفسها تظهر حتى لو الإعدادات ما اتحملتش */ }
+      if (both[1]) settings = L.normalizeSettings(both[1].exists ? both[1].data() : null);
       var broadcastRow = settings.broadcastMessage
         ? '<div class="message-item"><div><span class="badge level">رسالة عامة ثابتة</span>' +
           "<div style=\"margin-top:8px\">" + esc(settings.broadcastMessage) + "</div>" +
@@ -523,7 +531,7 @@
           try {
             await db.collection("examAppMessages").doc(btn.dataset.deleteMsg).delete();
             toast("اتحذفت الرسالة من عند الطلبة");
-            await loadMessages();
+            await loadMessages(true);
           } catch (e) {
             btn.disabled = false;
             toast("معرفناش نحذف الرسالة، فلسه ظاهرة عند الطلبة. اتأكد من النت والقواعد.", true);
@@ -535,11 +543,11 @@
           if (!confirm("تحذف الرسالة العامة الثابتة من عند كل الطلبة؟")) return;
           btn.disabled = true;
           try {
-            await loadSettings();
+            await loadSettings(true);
             var next = Object.assign({}, settings, { broadcastMessage: "" });
             await saveSettings(next, "اتحذفت الرسالة العامة من عند الطلبة");
             $("setBroadcast").value = "";
-            await loadMessages();
+            await loadMessages(true);
           } catch (e) {
             btn.disabled = false;
             toast("معرفناش نحذف الرسالة العامة، فلسه ظاهرة عند الطلبة.", true);
@@ -599,7 +607,7 @@
           repliedBy: admin.email
         }).then(function () {
           toast(status === "approved" ? "اتكتب «موافق» ووصل للطالب" : "اتكتب «رفض» ووصل للطالب");
-          loadSuggestions();
+          loadSuggestions(true);
         }).catch(function () {
           btn.disabled = false;
           toast("معرفناش نحفظ القرار. اتأكد إن قواعد Firestore الجديدة منشورة.", true);
@@ -618,7 +626,7 @@
           try {
             await db.collection("examAppSuggestions").doc(btn.dataset.suggestionDelete).delete();
             toast("اتحذف الطلب");
-            loadSuggestions();
+            loadSuggestions(true);
           } catch (e) {
             btn.disabled = false;
             toast("معرفناش نحذف الطلب.", true);
@@ -646,9 +654,10 @@
     return examCacheById[examId];
   }
   async function graded(result) {
-    var key = await getKey(result.examId);
+    var pair = await Promise.all([getKey(result.examId), getExam(result.examId)]);
+    var key = pair[0];
     if (!key) return null;
-    var exam = await getExam(result.examId);
+    var exam = pair[1];
     var questions = exam && Array.isArray(exam.questions)
       ? exam.questions : key.map(function () { return {}; });
     return ExamParser.gradeAnswers(questions, result.answers, key);
@@ -657,15 +666,19 @@
     if (!exam || !L.essayCount(exam.questions)) return "";
     var items = exam.questions.map(function (q, i) {
       if (q.type !== "essay") return "";
+      if ((result.answers || [])[i] === "\u0000__not_selected__") return "";
       return '<div class="muted small" style="margin-top:8px"><strong>مقالي ' +
         (q.number || i + 1) + ":</strong> " + esc(q.text) +
         '<div style="white-space:pre-wrap;background:#fff;border:1px solid #ddd;border-radius:8px;padding:8px;margin-top:4px">' +
         esc((result.answers || [])[i] || "— ما جاوبش —") + "</div></div>";
     }).join("");
+    if (!items) return "";
+    var essayMax = result.essayTotal != null ? result.essayTotal
+      : L.essayTotalMarks(exam.questions);
     return items + '<label style="display:block;margin-top:10px">درجة المقال لوحدها ' +
-      "(من " + L.essayTotalMarks(exam.questions) + ')</label>' +
+      "(من " + essayMax + ')</label>' +
       '<input class="essay-grade-input" type="number" min="0" step="0.5" max="' +
-      L.essayTotalMarks(exam.questions) + '" data-essay-grade="' + result.id +
+      essayMax + '" data-essay-grade="' + result.id +
       '" placeholder="درجة المقال">';
   }
   function studentMeta(r) {
@@ -675,17 +688,16 @@
 
   async function loadPending() {
     try {
-      var snap = await db.collection("examAppResults").where("status", "==", "pending").get();
+      var snap = await db.collection("examAppResults").where("status", "==", "pending").limit(200).get();
       var results = sortDesc(snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }));
       if (!results.length) {
         $("pendingList").innerHTML = '<p class="muted">مفيش نتائج مستنية موافقتك دلوقتي.</p>';
         return;
       }
-      var rows = [];
-      for (var i = 0; i < results.length; i++) {
-        var r = results[i], g = await graded(r);
-        var examForEssay = await getExam(r.examId);
-        rows.push('<div class="result-item"><div><strong>' + esc(r.studentName) + "</strong>" +
+      var rows = await Promise.all(results.map(async function (r) {
+        var pair = await Promise.all([graded(r), getExam(r.examId)]);
+        var g = pair[0], examForEssay = pair[1];
+        return ('<div class="result-item"><div><strong>' + esc(r.studentName) + "</strong>" +
           '<div class="muted small">' + studentMeta(r) + "</div>" +
           (g ? '<div>الدرجة عندك: <strong>' + g.score + " من " + g.total + " (" + g.percent + "٪)</strong></div>"
              : '<div class="muted">مفتاح إجابات الامتحان مش موجود</div>') +
@@ -693,7 +705,7 @@
           '</div><div class="row" style="flex:0 0 auto">' +
           '<button data-approve="' + r.id + '"' + (g ? "" : " disabled") + ">موافقة ونشر الدرجة</button>" +
           '<button class="danger narrow" data-delete-result="' + r.id + '">حذف</button></div></div>');
-      }
+      }));
       $("pendingList").innerHTML = rows.join("");
       $("pendingList").querySelectorAll("[data-approve]").forEach(function (btn) {
         btn.onclick = function () {
@@ -734,7 +746,7 @@
         publishedBy: admin.email
       });
       toast("اتنشرت درجة " + result.studentName);
-      loadPending(); loadAll();
+      loadPending(true); loadAll(true);
     } catch (e) {
       toast("معرفناش ننشر الدرجة" + (e && e.code ? " (" + e.code + ")" : "") + (e && String(e.code||"").indexOf("permission-denied")>=0 ? ": انشر قواعد firestore-rules-exam.txt الجديدة في Firebase Console وبعدين جرّب تاني" : "، جرّب تاني"), true);
       btn.disabled = false;
@@ -747,7 +759,7 @@
         if (!confirm("تحذف النتيجة دي نهائيًا؟")) return;
         await db.collection("examAppResults").doc(btn.dataset.deleteResult).delete();
         toast("اتحذفت النتيجة");
-        loadPending(); loadAll();
+        loadPending(true); loadAll(true);
       };
     });
   }
@@ -793,7 +805,7 @@
       });
       $("audioTitle").value = ""; $("audioUrl").value = "";
       toast("اتنشر الرابط الصوتي عند الطلبة");
-      loadAudioLinks();
+      loadAudioLinks(true);
     } catch (e) {
       toast("معرفناش ننشر الرابط. اتأكد إن قواعد Firestore الجديدة منشورة.", true);
     } finally { this.disabled = false; }
@@ -815,7 +827,7 @@
           if (!confirm("تحذف الرابط الصوتي ده من عند الطلبة؟")) return;
           await db.collection("examAppAudioLinks").doc(btn.dataset.deleteAudio).delete();
           toast("اتحذف الرابط الصوتي");
-          loadAudioLinks();
+          loadAudioLinks(true);
         };
       });
     } catch (e) {
@@ -834,12 +846,18 @@
         await batch.commit();
         delete keyCache[btn.dataset.deleteExam];
         toast("اتحذف الامتحان");
-        loadExams();
+        loadExams(true);
         if (after) after();
       };
     });
   }
   /* ---------- امتحان إجباري: رفع ملف + مدة ثابتة + استهداف + جدولة ---------- */
+  document.querySelectorAll('input[name="mandatoryCountMode"]').forEach(function (r) {
+    r.onchange = function () {
+      var mode = document.querySelector('input[name="mandatoryCountMode"]:checked');
+      $("mandatoryCountRow").classList.toggle("hidden", !mode || mode.value !== "first");
+    };
+  });
   $("publishMandatoryBtn").onclick = async function () {
     var title = L.clampText($("mandatoryTitle").value, 160, "");
     var duration = Number($("mandatoryDuration").value);
@@ -875,7 +893,16 @@
         : ExamParser.parseTextToQuestions($("mandatoryPaste").value);
       var skippedEssay = (extracted && extracted.skippedEssay) || 0;
       var sanitized = L.sanitizeReadyQuestions(Array.from(extracted || []));
-      var ready = sanitized.ready;
+      var orderEl = document.querySelector('input[name="mandatoryQuestionOrder"]:checked');
+      var countModeEl = document.querySelector('input[name="mandatoryCountMode"]:checked');
+      var firstCount = countModeEl && countModeEl.value === "first"
+        ? Math.floor(Number($("mandatoryQuestionCount").value) || 0) : 0;
+      if (countModeEl && countModeEl.value === "first" && !(firstCount >= 1)) {
+        $("mandatoryStatus").textContent = "";
+        return toast("اكتب عدد الأسئلة الأول (مثال: 20)", true);
+      }
+      var ready = L.selectQuestions(sanitized.ready,
+        orderEl ? orderEl.value : "file", firstCount);
       err = L.validateMandatoryExam(title, duration, ready.length, attempts);
       if (err) {
         $("mandatoryStatus").textContent = "";
@@ -935,7 +962,7 @@
           ? " · فيه مقالي بمجال إجابة ودرجته لوحدها" : "");
       toast("اتنشر الامتحان الإجباري");
       $("mandatoryFile").value = ""; $("mandatoryPaste").value = "";
-      loadExams();
+      loadExams(true);
     } catch (e) {
       var mandatoryError = L.uploadErrorMessage("extract", e);
       $("mandatoryStatus").textContent = mandatoryError +
@@ -1051,7 +1078,7 @@
       toast("اتحفظ تعديل الامتحان ووصل للطلبة");
       editingExamId = "";
       $("editExamPanel").classList.add("hidden");
-      loadExams();
+      loadExams(true);
     } catch (e) {
       $("editExamStatus").textContent = "";
       toast("معرفناش نحفظ التعديل. اتأكد إن قواعد Firestore الجديدة منشورة.", true);
@@ -1103,7 +1130,7 @@
           await db.collection("examAppExams").doc(btn.dataset.cancelMandatory)
             .update({ mandatory: false });
           toast("اتلغى الإجباري");
-          loadExams();
+          loadExams(true);
         };
       });
       renderStats();
@@ -1111,4 +1138,31 @@
       $("adminExamsList").innerHTML = '<p class="muted">معرفناش نحمّل الامتحانات.</p>';
     }
   }
+
+  /* منع إعادة الجلب: طلب واحد شغال في المرة، وفتح التبويب المتكرر
+     يستخدم اللي اتجاب من أقل من 15 ثانية؛ بعد أي تعديل بنبعت
+     force=true فالتحديث يحصل فورًا. */
+  function wrapLoader(fn) {
+    var at = 0, inFlight = null;
+    var wrapped = function (force) {
+      if (inFlight) {
+        return force ? inFlight.then(function () { return wrapped(true); }) : inFlight;
+      }
+      if (!force && at && Date.now() - at < 15000) return Promise.resolve();
+      inFlight = Promise.resolve().then(fn).then(function (v) {
+        at = Date.now(); inFlight = null; return v;
+      }, function (e) { inFlight = null; throw e; });
+      return inFlight;
+    };
+    return wrapped;
+  }
+  loadSettings = wrapLoader(loadSettings);
+  loadStudents = wrapLoader(loadStudents);
+  loadMessages = wrapLoader(loadMessages);
+  loadSuggestions = wrapLoader(loadSuggestions);
+  loadPending = wrapLoader(loadPending);
+  loadAll = wrapLoader(loadAll);
+  loadExams = wrapLoader(loadExams);
+  loadAudioLinks = wrapLoader(loadAudioLinks);
+  loadIntroLikes = wrapLoader(loadIntroLikes);
 })();

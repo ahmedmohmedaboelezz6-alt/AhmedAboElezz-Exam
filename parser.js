@@ -1328,9 +1328,17 @@
     for (var i = 0; i < questions.length; i++) {
       var right = (key && typeof key[i] === "number") ? key[i] : -1;
       if ((questions[i] && questions[i].type === "essay") || right === -2) {
+        if (answers && answers[i] === "\u0000__not_selected__") {
+          details.push({ chosen: -2, correct: -2, ok: false, essay: true, skipped: true });
+          continue;
+        }
         essayTotal += Number(questions[i] && questions[i].marks) > 0
-          ? Number(questions[i].marks) : 1;
+          ? Number(questions[i] && questions[i].marks) : 1;
         details.push({ chosen: -1, correct: -2, ok: false, essay: true });
+        continue;
+      }
+      if (answers && answers[i] === -2) {
+        details.push({ chosen: -2, correct: right, ok: false, skipped: true });
         continue;
       }
       total++;
