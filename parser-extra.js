@@ -413,6 +413,42 @@ async function importMissingAnswers(qs,onProgress){
  await reviewModal(imported,essayModels);
  return qs;
 }
+
+/* تنظيم بالذكاء الاصطناعي لما الأنماط تفشل: النص الخام يتقسم
+   دفعات ويرجع JSON أسئلة منظمة، من غير اختراع إجابات */
+async function aiStructureText(text,onProgress){
+ var raw=String(text||"").trim();
+ if(raw.length<40||!navigator.onLine)return [];
+ var chunks=[];
+ for(var i=0;i<raw.length&&chunks.length<4;i+=6000)chunks.push(raw.slice(i,i+6000));
+ var out=[];
+ for(var c=0;c<chunks.length;c++){
+  if(onProgress)onProgress(c,chunks.length,"النمط مش واضح، بننظّم الأسئلة بالذكاء الاصطناعي… "+(c+1)+" من "+chunks.length);
+  try{
+   var ctrl=new AbortController(),timer=setTimeout(function(){ctrl.abort()},20000);
+   var res=await fetch("https://text.pollinations.ai/openai",{method:"POST",signal:ctrl.signal,
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({model:"openai-fast",messages:[{role:"user",content:
+     "Extract exam questions from this text in file order. Reply ONLY a JSON array: "+
+     "[{\"text\":\"question\",\"choices\":[\"a\",\"b\"],\"correctIndex\":0,\"type\":\"objective\"}] "+
+     "Use type essay with choices [] for essay/short-answer. correctIndex -1 if the correct answer is not marked in the text; never guess. Keep symbols and numbers exact.\n\n"+chunks[c]}]})});
+   clearTimeout(timer);
+   if(!res.ok)break;
+   var data=await res.json();
+   var m=String(((data.choices||[])[0]||{}).message&&data.choices[0].message.content||"").match(/\[[\s\S]*\]/);
+   if(!m)continue;
+   JSON.parse(m[0]).forEach(function(q){
+    if(!q||!q.text)return;
+    var choices=Array.isArray(q.choices)?q.choices.map(String).filter(Boolean):[];
+    if(q.type==="essay"||choices.length<2)out.push({text:String(q.text),choices:[],correctIndex:-1,type:"essay"});
+    else out.push({text:String(q.text),choices:choices,
+      correctIndex:(typeof q.correctIndex==="number"&&q.correctIndex>=0&&q.correctIndex<choices.length)?q.correctIndex:-1,
+      type:"objective"});
+   });
+  }catch(e){break}
+ }
+ return postProcess(out);
+}
 window.extractQuestionsFromFile=async function(file,onProgress){
  var ext=(file.name.split(".").pop()||"").toLowerCase(),qs=null;
  if(["html","htm","mhtml","xhtml"].indexOf(ext)>=0)qs=window.ExamParser.parseTextToQuestions(htmlText(decodeText(await file.arrayBuffer())));
@@ -445,8 +481,14 @@ window.extractQuestionsFromFile=async function(file,onProgress){
  }
  else qs=await origExtract(file,onProgress);
  qs=postProcess(qs||[]);
+ if(qs.length<2&&["txt","text","md","markdown","html","htm","rtf","xml","csv","json","log","tex","latex"].indexOf(ext)>=0){
+  try{
+   var aiQs=await aiStructureText(decodeText(await file.arrayBuffer()),onProgress);
+   if(aiQs.length>qs.length)qs=aiQs;
+  }catch(e){/* التنظيم اختياري */}
+ }
  try{qs=await importMissingAnswers(qs,onProgress)}catch(e){/* من غير نت تفضل للإدارة */}
  return qs;
 };
-window.ExamParserExtra={normalizePatterns:normalizePatterns,importMissingAnswers:importMissingAnswers,missingList:missingList,ocrLangs:OCR_LANGS,detectOcrLang:detectOcrLang,decodeText:decodeText};
+window.ExamParserExtra={aiStructureText:aiStructureText,normalizePatterns:normalizePatterns,importMissingAnswers:importMissingAnswers,missingList:missingList,ocrLangs:OCR_LANGS,detectOcrLang:detectOcrLang,decodeText:decodeText};
 })();
