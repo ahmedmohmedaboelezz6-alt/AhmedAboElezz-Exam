@@ -196,6 +196,36 @@ match /examAppMessages/{messageId} {
   allow update, delete: if isAdmin();
 }
 
+// اقتراح عمل للمطور: الطالب يبعت اقتراح/طلب تطوير للإدارة ويقرأ
+// بتاعه بس، والأدمن يقرأ الكل ويكتب «موافق»/«رفض» ورد اختياري.
+match /examAppSuggestions/{suggestionId} {
+  allow get, list: if isAdmin()
+    || (examAppSignedIn() && resource.data.studentUid == request.auth.uid);
+  allow create: if examAppNotBlocked()
+    && request.resource.data.studentUid == request.auth.uid
+    && examAppStr(request.resource.data.studentName, 1, 80)
+    && examAppStr(request.resource.data.universityId, 0, 30)
+    && examAppLevel(request.resource.data.level)
+    && examAppStr(request.resource.data.text, 1, 1000)
+    && request.resource.data.status == 'pending'
+    && request.resource.data.replyText == ''
+    && request.resource.data.repliedAtMs == 0
+    && request.resource.data.keys().hasOnly(
+      ['studentUid', 'studentName', 'universityId', 'level', 'text',
+       'status', 'replyText', 'repliedAtMs', 'createdAt']);
+  allow update: if isAdmin()
+    && request.resource.data.studentUid == resource.data.studentUid
+    && request.resource.data.text == resource.data.text
+    && request.resource.data.status in ['pending', 'approved', 'rejected']
+    && examAppStr(request.resource.data.replyText, 0, 1000)
+    && request.resource.data.repliedAtMs is int
+    && request.resource.data.repliedAtMs >= 0
+    && request.resource.data.keys().hasOnly(
+      ['studentUid', 'studentName', 'universityId', 'level', 'text',
+       'status', 'replyText', 'repliedAtMs', 'repliedBy', 'createdAt']);
+  allow delete: if isAdmin();
+}
+
 // الامتحانات المحفوظة: أسئلة واختيارات فقط، بلا إجابات صح
 // الطالب ينشئ امتحانًا عاديًا بس (حقول الإجباري مش في قائمته فما يقدرش
 // يعمل إجباري). الأدمن بس ينشئ امتحانًا إجباريًا بمدة ثابتة واستهداف

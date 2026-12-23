@@ -495,3 +495,14 @@ body.dulms-in-exam .resume-banner{display:none}
 .submit-confirm-table .confirm-qtext{color:#777;font-size:13px;display:block;margin-top:2px}
 .submit-confirm-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 .submit-confirm-actions button{flex:1 1 180px}
+
+/* شات اقتراح عمل للمطور */
+.suggestion-chat{display:flex;flex-direction:column;gap:8px;max-height:420px;overflow-y:auto;padding:12px;border:1px solid var(--border);border-radius:14px;margin:12px 0;background:rgba(9,16,30,.45)}
+.chat-bubble{max-width:85%;padding:10px 14px;border-radius:16px;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.7}
+.chat-bubble.mine{align-self:flex-start;background:#2c5282;color:#fff;border-bottom-right-radius:4px}
+.chat-bubble.dev{align-self:flex-end;background:#fff3b0;color:#5c4300;border:1px solid #f0d060;border-bottom-left-radius:4px}
+.chat-bubble small{display:block;opacity:.75;font-size:12px;margin-top:4px}
+.suggestion-item{display:flex;gap:12px;align-items:flex-start}
+.suggestion-item .avatar{flex:0 0 auto;width:52px;height:52px;border-radius:50%}
+.suggestion-reply-row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.suggestion-reply-row textarea{flex:1 1 240px;min-height:44px}

@@ -96,6 +96,7 @@
         <button type="button" data-shell-tab="results">🏆 نتايج <small>Exams &amp; Grades</small></button>
         <button type="button" data-shell-tab="messages">✉️ رسائلي <small>Messages</small></button>
         <button type="button" data-shell-tab="audio">🎧 صوتيات <small>Audio</small></button>
+        <button type="button" data-shell-tab="suggest">💡 اقتراح عمل للمطور <small>اطلب تطوير حاجة</small></button>
         <button type="button" data-shell-tab="profile">👤 بياناتي <small>Personal Information</small></button>
       </nav>
     </aside>
@@ -133,6 +134,7 @@
       <button data-tab="messages">رسائلي <span class="badge live hidden" id="messagesBadge">جديد</span></button>
       <button data-tab="audio">صوتيات</button>
       <button data-tab="results">نتائجي</button>
+      <button data-tab="suggest">اقتراح عمل للمطور</button>
     </nav>
 
     <!-- الامتحانات -->
@@ -268,6 +270,21 @@
       <h2>صوتيات</h2>
       <p class="muted small">دوس تشغيل واسمع الصوت بس، من غير فيديو.</p>
       <div id="audioList"><p class="muted">بنحمّل الصوتيات…</p></div>
+    </section>
+
+    <!-- اقتراح عمل للمطور: أي حد عاوز المهندس احمد ابو العز يطوّر أو
+         يبني له حاجة يبعت طلبه هنا، ويوصل للإدارة ويقدر يرد عليه -->
+    <section id="tab-suggest" class="card hidden">
+      <h2>💡 اقتراح عمل للمطور</h2>
+      <p class="muted small">عاوز المهندس احمد ابو العز يطوّر أو يبني لك حاجة؟ أو عندك اقتراح لشغل أو تطوير الموقع؟ اكتب طلبك هنا وابعت، وهيوصل للإدارة باسمك ورقمك، وردّه هيظهر لك هنا في نفس الشات.</p>
+      <div id="suggestionChat" class="suggestion-chat">
+        <p class="muted small">بنحمّل رسائلك…</p>
+      </div>
+      <label for="suggestionText">اكتب اقتراحك أو طلب التطوير</label>
+      <textarea id="suggestionText" maxlength="1000" placeholder="مثال: عاوزك تطوّر لي موقع / برنامج يعمل كذا…"></textarea>
+      <div style="height:10px"></div>
+      <button id="sendSuggestionBtn" style="width:100%">ابعت للمطور 📩</button>
+      <p class="muted small" id="suggestionStatus" role="status"></p>
     </section>
 
     <!-- النتائج -->

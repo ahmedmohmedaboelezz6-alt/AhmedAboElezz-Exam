@@ -316,6 +316,7 @@
     renderWho();
     subscribeProfile();
     subscribeMessages();
+    subscribeSuggestions();
     subscribeAudioLinks();
     queueBroadcastMessage();
     subscribeMandatoryAttempts();
@@ -608,6 +609,85 @@
   }
 
   /* ---------- صوتيات: صوت بس، الفيديو مش ظاهر خالص ---------- */
+  /* ---------- اقتراح عمل للمطور ----------
+     أي طالب عاوز المهندس احمد ابو العز يطوّر أو يبني له حاجة يبعت
+     طلبه هنا، يوصل للإدارة باسمه ورقمه وصورته، وأحمد يرد عليه
+     بـ«موافق» أو «رفض» ورد اختياري يظهر للطالب في نفس الشات. */
+  var mySuggestions = [];
+  function suggestionStatusHtml(status) {
+    if (status === "approved") return '<span class="badge published">✅ موافق</span>';
+    if (status === "rejected") return '<span class="badge blocked">❌ مرفوض</span>';
+    return '<span class="badge level">⏳ مستني رد المطور</span>';
+  }
+  function renderSuggestions() {
+    var box = $("suggestionChat");
+    if (!box) return;
+    if (!mySuggestions.length) {
+      box.innerHTML = '<p class="muted small">لسه ما بعتش حاجة. اكتب اقتراحك أو طلب التطوير تحت وابعت، ' +
+        "ورد المطور (موافق / رفض) هيظهر لك هنا.</p>";
+      return;
+    }
+    box.innerHTML = mySuggestions.map(function (s) {
+      return '<div class="chat-bubble mine">' + esc(s.text) +
+        "<small>" + fmtDate(s.createdAt) + "</small>" +
+        "<small>" + suggestionStatusHtml(s.status) + "</small></div>" +
+        (s.replyText
+          ? '<div class="chat-bubble dev"><b>المهندس احمد ابو العز:</b> ' +
+            esc(s.replyText) + "<small>" +
+            (s.repliedAtMs ? fmtDate(new Date(Number(s.repliedAtMs))) : "") +
+            "</small></div>"
+          : "");
+    }).join("");
+    box.scrollTop = box.scrollHeight;
+  }
+  function subscribeSuggestions() {
+    if (!me) return;
+    unsubs.push(db.collection("examAppSuggestions")
+      .where("studentUid", "==", me.uid)
+      .onSnapshot(function (snap) {
+        mySuggestions = snap.docs.map(function (d) {
+          return Object.assign({ id: d.id }, d.data());
+        }).sort(function (a, b) {
+          return ((a.createdAt && a.createdAt.seconds) || 0) -
+            ((b.createdAt && b.createdAt.seconds) || 0);
+        });
+        renderSuggestions();
+      }, function () {
+        var box = $("suggestionChat");
+        if (box) box.innerHTML = '<p class="muted small">الشات لسه مش مفعّل: ' +
+          "الإدارة محتاجة تنشر قواعد Firestore الجديدة الأول.</p>";
+      }));
+  }
+  $("sendSuggestionBtn").onclick = async function () {
+    var text = $("suggestionText").value.trim().slice(0, 1000);
+    if (!text) return toast("اكتب اقتراحك أو طلب التطوير الأول", true);
+    if (!me) return toast("سجّل دخولك الأول", true);
+    this.disabled = true;
+    $("suggestionStatus").textContent = "بنبعت للمطور…";
+    try {
+      await db.collection("examAppSuggestions").add({
+        studentUid: me.uid,
+        studentName: (me.name || "طالب").slice(0, 80),
+        universityId: String(me.universityId || "").slice(0, 30),
+        level: Number(me.level) || 1,
+        text: text,
+        status: "pending",
+        replyText: "",
+        repliedAtMs: 0,
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      $("suggestionText").value = "";
+      $("suggestionStatus").textContent = "وصل طلبك للإدارة ✅ رد المطور هيظهر لك هنا.";
+      toast("اتبعت اقتراحك للمطور");
+    } catch (e) {
+      /* القواعد القديمة ما تعرفش مجموعة الاقتراحات لسه */
+      $("suggestionStatus").textContent =
+        "معرفناش نبعت دلوقتي. الإدارة محتاجة تنشر قواعد Firestore الجديدة الأول، " +
+        "وكلامك لسه مكتوب هنا ما ضاعش.";
+      toast("معرفناش نبعت الاقتراح، جرّب تاني بعد نشر القواعد", true);
+    } finally { this.disabled = false; }
+  };
+
   function subscribeAudioLinks() {
     unsubs.push(db.collection("examAppAudioLinks").orderBy("createdAt", "desc").limit(100)
       .onSnapshot(function (snap) {
@@ -1010,7 +1090,7 @@
       document.querySelectorAll("[data-shell-tab]").forEach(function (b) {
         b.classList.toggle("active", b.dataset.shellTab === btn.dataset.tab);
       });
-      ["exams", "upload", "messages", "audio", "results"].forEach(function (t) {
+      ["exams", "upload", "messages", "audio", "results", "suggest"].forEach(function (t) {
         $("tab-" + t).classList.toggle("hidden", t !== btn.dataset.tab);
       });
       if (btn.dataset.tab === "exams") loadExams();
