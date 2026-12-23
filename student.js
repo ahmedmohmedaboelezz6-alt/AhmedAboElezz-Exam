@@ -2528,11 +2528,16 @@
         : q.choices.map(function (c, ci) {
         var picked = answers[i] === ci;
         var dir = window.ExamParser.textDirection(q.text + " " + c);
-        return '<button type="button" class="dulms-o' + (picked ? " selected" : "") +
-          '" dir="' + dir + '" data-choice="' + ci + '" data-question="' + i +
-          '" aria-pressed="' + picked + '"' + (examLocked ? " disabled" : "") + ">" +
+        /* اسم radio فريد لكل سؤال (امتحان + رقم السؤال) عشان اختيار
+           سؤال ما يمسحش اختيار سؤال تاني على الموبايل */
+        var radioName = "exam-q-" + String(currentExam.id).replace(/[^A-Za-z0-9_-]/g, "_") + "-" + i;
+        return '<label class="dulms-o' + (picked ? " selected" : "") +
+          '" dir="' + dir + '" data-choice-label="' + ci + '" data-question="' + i + '">' +
+          '<input type="radio" class="dulms-radio-input" name="' + radioName +
+          '" value="' + ci + '" data-choice="' + ci + '" data-question="' + i + '"' +
+          (picked ? " checked" : "") + (examLocked ? " disabled" : "") + ">" +
           '<span class="dulms-letter">' + "abcdefgh"[ci] + '.</span><span class="dulms-radio"></span>' +
-          '<span class="dulms-m">' + window.ExamParser.formatMathHtml(c) + "</span></button>";
+          '<span class="dulms-m">' + window.ExamParser.formatMathHtml(c) + "</span></label>";
       }).join("");
       return dulmsCardHtml(q, i, currentExam.questions[i - 1], choices,
         isAnswered(i) ? "Answered" : "Not Answered", true, currentExam.questions);
@@ -2554,17 +2559,21 @@
       };
     });
     $("dulmsQuestions").querySelectorAll("[data-choice]").forEach(function (btn) {
-      btn.onclick = function () {
+      btn.onchange = function () {
         if (examLocked) return;
         var qi = +btn.dataset.question;
         qIndex = qi;
         answers = L.setAnswer(answers, qi, +btn.dataset.choice,
           currentExam.questions[qi].choices.length);
         saveAnswerDraft();
-        $("dulmsQuestions").querySelectorAll('[data-question="' + qi + '"]').forEach(function (b) {
-          var on = +b.dataset.choice === answers[qi];
-          b.classList.toggle("selected", on);
-          b.setAttribute("aria-pressed", on);
+        /* مزامنة كل الأسئلة من حالة الإجابات المحفوظة، مش السؤال
+           الحالي بس، عشان أي اختيار سابق يفضل ظاهر ومحفوظ */
+        $("dulmsQuestions").querySelectorAll("[data-choice]").forEach(function (b) {
+          var bq = +b.dataset.question;
+          var on = +b.dataset.choice === answers[bq];
+          b.checked = on;
+          var label = b.closest("[data-choice-label]");
+          if (label) label.classList.toggle("selected", on);
         });
         updateDulmsAnswered();
       };

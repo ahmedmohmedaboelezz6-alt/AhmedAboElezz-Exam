@@ -392,6 +392,11 @@ body.message-open{overflow:hidden}
 .dulms-o .dulms-letter{flex:none}
 .dulms-radio{width:13px;height:13px;border-radius:50%;border:1px solid #777;background:#fff;flex:none;display:inline-flex;align-items:center;justify-content:center}
 .dulms-o.selected .dulms-radio::after{content:"";width:7px;height:7px;border-radius:50%;background:#000}
+.dulms-o{cursor:pointer}
+.dulms-o.selected{background:#e3f2fd;border-color:#1976d2}
+.dulms-radio-input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.dulms-o:has(.dulms-radio-input:checked){background:#e3f2fd;border-color:#1976d2}
+.dulms-o:has(.dulms-radio-input:checked) .dulms-radio::after{content:"";width:7px;height:7px;border-radius:50%;background:#000}
 .dulms-o .dulms-m{background:#fff;padding:5px 10px;font:italic bold 12px "Cambria Math",Cambria,"Times New Roman",serif;min-width:0;flex:1 1 auto;overflow-wrap:anywhere;line-height:1.55;box-sizing:border-box}
 .dulms-body[dir=rtl] .dulms-o .dulms-m{font-family:Arial,Helvetica,sans-serif;font-style:normal;font-weight:normal}
 .dulms-o.correct{background:#d8f3dc;border:1px solid #2e9d50;color:#176b32}
