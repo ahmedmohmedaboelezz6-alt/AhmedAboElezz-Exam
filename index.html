@@ -76,7 +76,7 @@
         if (!extra && id) {
           try { extra = JSON.parse(localStorage.getItem("examStudentProfile:" + id) || "null"); } catch (e) {}
         }
-        var complete = name && id && level && extra && extra.photo && extra.faculty &&
+        var complete = name && id && level && extra && extra.faculty &&
           extra.profileLevel && extra.cgpa !== undefined && extra.cgpa !== "" &&
           extra.tph !== undefined && extra.tph !== "";
         if (complete) {
@@ -90,7 +90,7 @@
   <!-- الدخول -->
   <section id="loginCard" class="card">
     <h2>دخول الطالب</h2>
-    <p id="profileOnceNotice" class="banner hidden">📋 دي صفحة إجبارية مرة واحدة بس: اكتب اسمك وحط صورتك واكتب الـGPA وعدد الساعات وكليتك إيه، وبعدها بياناتك هتتسجل ومش هتتطلب منك تاني.</p>
+    <p id="profileOnceNotice" class="banner hidden">📋 دي صفحة إجبارية مرة واحدة بس: اكتب اسمك واكتب الـGPA وعدد الساعات وكليتك إيه، وبعدها بياناتك هتتسجل ومش هتتطلب منك تاني.</p>
     <p id="profileDoneNotice" class="muted small hidden">✅ بياناتك متسجلة من قبل، مش لازم تكتبها تاني.</p>
     <label for="studentName">الاسم بالكامل</label>
     <input id="studentName" type="text" placeholder="اكتب اسمك" autocomplete="name">
@@ -113,7 +113,7 @@
     <input id="studentTph" type="number" min="0" max="1000" step="1" placeholder="مثال: 33" inputmode="numeric">
     <label for="studentFaculty">FACULTY — كلية إيه؟</label>
     <input id="studentFaculty" type="text" placeholder="مثال: Engineering" maxlength="80">
-    <label for="studentPhoto">صورتك الشخصية</label>
+    <label for="studentPhoto">صورتك الشخصية (اختياري)</label>
     <input id="studentPhoto" type="file" accept="image/*">
     <img id="studentPhotoPreview" class="photo-preview hidden" alt="معاينة صورتك">
     </div>
@@ -398,7 +398,7 @@
 <script src="parser.js?v=14"></script>
 <script src="common.js?v=14"></script>
 <script src="parser-extra.js?v=2"></script>
-<script src="student.js?v=38"></script>
+<script src="student.js?v=39"></script>
 <script src="app.js?v=3"></script>
 </body>
 </html>
