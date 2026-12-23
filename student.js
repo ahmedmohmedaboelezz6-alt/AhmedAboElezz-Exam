@@ -323,14 +323,14 @@
   };
 
 
-  /* صفحة إجبارية مرة واحدة بس: الاسم + الصورة + GPA + عدد الساعات + الكلية.
+  /* صفحة إجبارية مرة واحدة بس: الاسم + GPA (الصورة اختيارية) + عدد الساعات + الكلية.
      أول ما تكتمل وتتسجل، ما تتطلبش تاني أبدًا (مش كل يوم). */
   function extraComplete(ex) {
     ex = ex || {};
     return Number.isInteger(Number(ex.profileLevel)) && Number(ex.profileLevel) >= 1 && Number(ex.profileLevel) <= 10 &&
       ex.cgpa !== undefined && ex.cgpa !== "" && Number(ex.cgpa) >= 0 && Number(ex.cgpa) <= 5 &&
       ex.tph !== undefined && ex.tph !== "" && Number.isInteger(Number(ex.tph)) && Number(ex.tph) >= 0 &&
-      String(ex.faculty || "").trim().length >= 2 && !!ex.photo;
+      String(ex.faculty || "").trim().length >= 2;
   }
   function profileComplete(p) {
     if (!p || !String(p.name || "").trim() || !String(p.universityId || "").trim() || !L.validLevel(p.level)) return false;
@@ -389,7 +389,7 @@
       if (!profileComplete(p)) {
         if (savedStudentLocal()) { autoEnterSaved(); return; }
         showMandatoryProfile(p);
-        return toast("كمّل بياناتك مرة واحدة بس: اسمك وصورتك والـGPA وعدد الساعات وكليتك، وبعدها مش هتتطلب تاني", true);
+        return toast("كمّل بياناتك مرة واحدة بس: اسمك والـGPA وعدد الساعات وكليتك، وبعدها مش هتتطلب تاني", true);
       }
       localStorage.setItem(sessionKey(user.uid), String(L.sessionVersionOf(p)));
       me = profileOf(user.uid, p);
@@ -437,7 +437,6 @@
     if (extra.tph === "" || extra.tph === undefined || !Number.isInteger(Number(extra.tph)) || Number(extra.tph) < 0)
       return toast("اكتب عدد الساعات TPH صح", true);
     if (extra.faculty.length < 2) return toast("اكتب انت كلية إيه (FACULTY)", true);
-    if (!extra.photo) return toast("ابعت صورتك الشخصية الأول", true);
     this.disabled = true;
     try {
       try { await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); } catch (e) {}
