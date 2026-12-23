@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>المهندس احمد ابو العز — الامتحانات</title>
-<link rel="stylesheet" href="style.css?v=32">
+<link rel="stylesheet" href="style.css?v=33">
 <link rel="preload" as="image" href="intro-poster.jpg" fetchpriority="high">
 </head>
 <body class="student-page">
@@ -96,6 +96,7 @@
         <button type="button" data-shell-tab="results">🏆 نتايج <small>Exams &amp; Grades</small></button>
         <button type="button" data-shell-tab="messages">✉️ رسائلي <small>Messages</small></button>
         <button type="button" data-shell-tab="audio">🎧 صوتيات <small>Audio</small></button>
+        <button type="button" data-shell-tab="suggest">💡 اقتراح عمل للمطور <small>اطلب تطوير حاجة</small></button>
         <button type="button" data-shell-tab="profile">👤 بياناتي <small>Personal Information</small></button>
       </nav>
     </aside>
@@ -124,12 +125,16 @@
       <p id="welcomeMessage" style="white-space:pre-wrap"></p>
     </section>
 
+    <!-- امتحان بدأته وخرجت قبل ما تخلّصه: شريط أصفر للاستكمال أو الانتهاء -->
+    <section id="resumeBanner" class="resume-banner hidden" role="status"></section>
+
     <nav class="tabs">
       <button data-tab="exams" class="active">الامتحانات</button>
       <button data-tab="upload">رفع ملف أسئلة</button>
       <button data-tab="messages">رسائلي <span class="badge live hidden" id="messagesBadge">جديد</span></button>
       <button data-tab="audio">صوتيات</button>
       <button data-tab="results">نتائجي</button>
+      <button data-tab="suggest">اقتراح عمل للمطور</button>
     </nav>
 
     <!-- الامتحانات -->
@@ -267,14 +272,49 @@
       <div id="audioList"><p class="muted">بنحمّل الصوتيات…</p></div>
     </section>
 
+    <!-- اقتراح عمل للمطور: أي حد عاوز المهندس احمد ابو العز يطوّر أو
+         يبني له حاجة يبعت طلبه هنا، ويوصل للإدارة ويقدر يرد عليه -->
+    <section id="tab-suggest" class="card hidden">
+      <h2>💡 اقتراح عمل للمطور</h2>
+      <p class="muted small">عاوز المهندس احمد ابو العز يطوّر أو يبني لك حاجة؟ أو عندك اقتراح لشغل أو تطوير الموقع؟ اكتب طلبك هنا وابعت، وهيوصل للإدارة باسمك ورقمك، وردّه هيظهر لك هنا في نفس الشات.</p>
+      <div id="suggestionChat" class="suggestion-chat">
+        <p class="muted small">بنحمّل رسائلك…</p>
+      </div>
+      <label for="suggestionText">اكتب اقتراحك أو طلب التطوير</label>
+      <textarea id="suggestionText" maxlength="1000" placeholder="مثال: عاوزك تطوّر لي موقع / برنامج يعمل كذا…"></textarea>
+      <div style="height:10px"></div>
+      <button id="sendSuggestionBtn" style="width:100%">ابعت للمطور 📩</button>
+      <p class="muted small" id="suggestionStatus" role="status"></p>
+    </section>
+
     <!-- النتائج -->
     <section id="tab-results" class="card hidden">
       <h2>صفحة النتائج</h2>
+      <div id="mistakesList"></div>
       <div id="resultsList"><p class="muted">بنحمّل نتائجك…</p></div>
       <div id="resultDetail"></div>
     </section>
   </div>
 </main>
+
+<!-- تأكيد قبل التسليم النهائي: جدول بكل الأسئلة والإجابات المختارة -->
+<div id="submitConfirmModal" class="submit-confirm-modal hidden" role="dialog" aria-modal="true" aria-labelledby="submitConfirmTitle">
+  <div class="submit-confirm-card">
+    <h2 id="submitConfirmTitle">تأكيد التسليم</h2>
+    <p id="submitConfirmSummary" class="muted small"></p>
+    <div class="submit-confirm-scroll">
+      <table class="submit-confirm-table">
+        <thead><tr><th>Question</th><th>Answer</th></tr></thead>
+        <tbody id="submitConfirmBody"></tbody>
+      </table>
+    </div>
+    <p class="muted small">دوس على أي سؤال عشان ترجع له، أو أكّد التسليم لو كله تمام.</p>
+    <div class="row submit-confirm-actions">
+      <button type="button" id="confirmSubmitBtn" class="gold">تأكيد التسليم ✔</button>
+      <button type="button" id="backToExamBtn" class="ghost">رجوع للامتحان</button>
+    </div>
+  </div>
+</div>
 
 <!-- رسالة جديدة من الإدارة: تحجب الصفحة لحد ما الطالب يقفلها بـ X -->
 <div id="messageModal" class="message-modal hidden" role="dialog" aria-modal="true" aria-labelledby="messageModalTitle">
@@ -295,6 +335,6 @@
 <script src="logic.js?v=29"></script>
 <script src="parser.js?v=13"></script>
 <script src="common.js?v=12"></script>
-<script src="student.js?v=35"></script>
+<script src="student.js?v=36"></script>
 </body>
 </html>

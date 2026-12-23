@@ -491,6 +491,7 @@
     } finally { this.disabled = false; }
   };
   async function loadMessages() {
+    loadSuggestions();
     try {
       var snap = await db.collection("examAppMessages").limit(100).get();
       var list = sortDesc(snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }));
@@ -547,6 +548,86 @@
       });
     } catch (e) {
       $("adminMessagesList").innerHTML = '<p class="muted">معرفناش نحمّل الرسائل.</p>';
+    }
+  }
+
+  /* ---------- اقتراحات وطلبات تطوير الطلبة ----------
+     الطالب يبعت من صفحة «اقتراح عمل للمطور»، وأحمد يرد بـ«موافق»
+     أو «رفض» ورد اختياري، فيظهر للطالب في الشات بتاعه. */
+  function suggestionStatusBadge(status) {
+    if (status === "approved") return '<span class="badge published">✅ موافق</span>';
+    if (status === "rejected") return '<span class="badge blocked">❌ مرفوض</span>';
+    return '<span class="badge level">⏳ مستني قرارك</span>';
+  }
+  async function loadSuggestions() {
+    var box = $("adminSuggestionsList");
+    if (!box) return;
+    try {
+      if (!students.length) await loadStudents();
+      var snap = await db.collection("examAppSuggestions").limit(200).get();
+      var list = sortDesc(snap.docs.map(function (d) {
+        return Object.assign({ id: d.id }, d.data());
+      }));
+      box.innerHTML = list.length ? list.map(function (s) {
+        var stu = students.find(function (x) { return x.uid === s.studentUid; }) ||
+          { name: s.studentName, universityId: s.universityId, level: s.level };
+        return '<div class="message-item suggestion-item">' + studentAvatarHtml(stu) +
+          '<div style="flex:1;min-width:0"><strong>' + esc(stu.name || s.studentName || "طالب") +
+          "</strong> " + suggestionStatusBadge(s.status) +
+          '<div class="muted small">🪪 ID الجامعة: ' + esc(stu.universityId || s.universityId || "—") +
+          " · " + L.levelLabel(stu.level || s.level) + " · " + fmtDate(s.createdAt) + "</div>" +
+          '<div style="margin-top:8px;white-space:pre-wrap">' + esc(s.text) + "</div>" +
+          (s.replyText
+            ? '<div class="muted small" style="margin-top:6px">ردك: ' + esc(s.replyText) + "</div>"
+            : "") +
+          '<div class="suggestion-reply-row">' +
+          '<textarea maxlength="1000" placeholder="اكتب ردك للطالب (اختياري)" data-suggestion-reply="' +
+          s.id + '">' + esc(s.replyText || "") + "</textarea>" +
+          '<button type="button" data-suggestion-approve="' + s.id + '">✅ موافق</button>' +
+          '<button type="button" class="danger" data-suggestion-reject="' + s.id + '">❌ رفض</button>' +
+          '<button type="button" class="ghost narrow" data-suggestion-delete="' + s.id + '">حذف</button>' +
+          "</div></div></div>";
+      }).join("") : '<p class="muted">لسه ما فيش اقتراحات أو طلبات تطوير من الطلبة.</p>';
+      function decide(id, status, btn) {
+        var replyBox = box.querySelector('[data-suggestion-reply="' + id + '"]');
+        var reply = replyBox ? replyBox.value.trim().slice(0, 1000) : "";
+        btn.disabled = true;
+        db.collection("examAppSuggestions").doc(id).update({
+          status: status,
+          replyText: reply,
+          repliedAtMs: Date.now(),
+          repliedBy: admin.email
+        }).then(function () {
+          toast(status === "approved" ? "اتكتب «موافق» ووصل للطالب" : "اتكتب «رفض» ووصل للطالب");
+          loadSuggestions();
+        }).catch(function () {
+          btn.disabled = false;
+          toast("معرفناش نحفظ القرار. اتأكد إن قواعد Firestore الجديدة منشورة.", true);
+        });
+      }
+      box.querySelectorAll("[data-suggestion-approve]").forEach(function (btn) {
+        btn.onclick = function () { decide(btn.dataset.suggestionApprove, "approved", btn); };
+      });
+      box.querySelectorAll("[data-suggestion-reject]").forEach(function (btn) {
+        btn.onclick = function () { decide(btn.dataset.suggestionReject, "rejected", btn); };
+      });
+      box.querySelectorAll("[data-suggestion-delete]").forEach(function (btn) {
+        btn.onclick = async function () {
+          if (!confirm("تحذف الطلب ده؟")) return;
+          btn.disabled = true;
+          try {
+            await db.collection("examAppSuggestions").doc(btn.dataset.suggestionDelete).delete();
+            toast("اتحذف الطلب");
+            loadSuggestions();
+          } catch (e) {
+            btn.disabled = false;
+            toast("معرفناش نحذف الطلب.", true);
+          }
+        };
+      });
+    } catch (e) {
+      box.innerHTML = '<p class="muted">معرفناش نحمّل الاقتراحات. ' +
+        "اتأكد إن قواعد Firestore الجديدة منشورة.</p>";
     }
   }
 
