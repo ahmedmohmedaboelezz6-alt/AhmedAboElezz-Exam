@@ -176,7 +176,7 @@
     if (String(name).trim().length > 80) return "الاسم طويل قوي، اختصره شوية";
     if (!universityId || String(universityId).trim().length < 3) return "اكتب ID الجامعة صح";
     if (String(universityId).trim().length > 30) return "ID الجامعة طويل قوي، اتأكد منه";
-    if (!validLevel(level)) return "اختار الفرقة بتاعتك";
+    /* الفرقة اتشالت من التسجيل: القيمة الداخلية الافتراضية 1 */
     return "";
   }
 
@@ -367,8 +367,9 @@
     var code = String((error && (error.code || error.name)) || "").toLowerCase();
     var message = String((error && error.message) || "").toLowerCase();
     if (stage === "profile") {
+      if (message.indexOf("blocked") >= 0) return "حسابك محظور، كلّم الإدارة";
       if (code.indexOf("permission-denied") >= 0) {
-        return "حسابك مش مكتمل في قاعدة البيانات أو محظور، سجّل خروج ودخول تاني واختار الفرقة";
+        return "قاعدة البيانات رفضت إصلاح حسابك، جرّب تاني ولو فضلت كده كلّم الإدارة";
       }
       return "معرفناش نتأكد من حسابك قبل الرفع، اتأكد من النت وجرّب تاني";
     }

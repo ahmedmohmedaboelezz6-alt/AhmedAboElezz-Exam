@@ -96,18 +96,6 @@
     <input id="studentName" type="text" placeholder="اكتب اسمك" autocomplete="name">
     <label for="universityId">ID الجامعة</label>
     <input id="universityId" type="text" placeholder="اكتب رقمك الجامعي" inputmode="numeric">
-    <label for="studentLevel">الفرقة</label>
-    <select id="studentLevel">
-      <option value="">اختار الفرقة بتاعتك</option>
-      <option value="1">الفرقة الأولى</option>
-      <option value="2">الفرقة التانية</option>
-      <option value="3">الفرقة التالتة</option>
-      <option value="4">الفرقة الرابعة</option>
-      <option value="5">الفرقة الخامسة</option>
-      <option value="6">الفرقة السادسة</option>
-      <option value="7">الفرقة السابعة</option>
-      <option value="8">الفرقة التامنة</option>
-    </select>
     <div id="profileOnceFields">
     <label for="profileLevel">LEVEL — المستوى</label>
     <input id="profileLevel" type="number" min="1" max="10" step="1" placeholder="مثال: 1" inputmode="numeric">
@@ -156,7 +144,7 @@
         <div class="avatar profile-photo-fallback" id="whoAvatar" aria-hidden="true">ط</div>
         <div class="profile-id"><strong id="whoName"></strong>
           <div class="muted small">🪪 <span id="whoId"></span></div>
-          <span class="badge level" id="whoLevel"></span>
+          <span class="badge level hidden" id="whoLevel"></span>
         </div>
         <button id="logoutBtn" class="ghost narrow">تسجيل خروج / تبديل طالب</button>
       </div>
@@ -398,11 +386,11 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
-<script src="logic.js?v=31"></script>
+<script src="logic.js?v=32"></script>
 <script src="parser.js?v=15"></script>
 <script src="common.js?v=16"></script>
 <script src="parser-extra.js?v=2"></script>
-<script src="student.js?v=42"></script>
+<script src="student.js?v=43"></script>
 <script src="app.js?v=4"></script>
 </body>
 </html>
