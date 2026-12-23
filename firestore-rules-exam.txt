@@ -269,7 +269,8 @@ match /examAppExams/{examId} {
         || request.resource.data.visibilityStudentIds.size() >= 1)
     && request.resource.data.keys().hasOnly(
       ['title', 'questions', 'questionCount', 'createdBy', 'createdByName', 'createdByLevel',
-       'visibility', 'visibilityStudentIds', 'createdAt']))
+       'visibility', 'visibilityStudentIds', 'examSource', 'createdAt']))
+    && (!('examSource' in request.resource.data) || request.resource.data.examSource == 'upload')
     || (isAdmin()
     && request.resource.data.createdBy == request.auth.uid
     && examAppStr(request.resource.data.title, 1, 160)
@@ -311,15 +312,18 @@ match /examAppExams/{examId} {
       ['title', 'questions', 'questionCount', 'createdBy', 'createdByName',
        'createdByLevel', 'mandatory', 'durationMinutes', 'mandatoryAttempts', 'reviewEnabled', 'showGradeImmediately',
        'mandatoryTargetType', 'mandatoryTargetLevel', 'mandatoryTargetStudentIds',
-       'startsAtMs', 'opensAtMs', 'closesAtMs', 'visibility', 'visibilityStudentIds', 'createdAt']));
+       'startsAtMs', 'opensAtMs', 'closesAtMs', 'visibility', 'visibilityStudentIds', 'examSource', 'createdAt']))
+    && (!('examSource' in request.resource.data) || request.resource.data.examSource == 'admin');
   allow update: if isAdmin()
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-      ['title', 'mandatory', 'durationMinutes', 'mandatoryAttempts', 'reviewEnabled', 'showGradeImmediately', 'mandatoryTargetType',
+      ['title', 'mandatory', 'examSource', 'durationMinutes', 'mandatoryAttempts', 'reviewEnabled', 'showGradeImmediately', 'mandatoryTargetType',
        'mandatoryTargetLevel', 'mandatoryTargetStudentIds', 'startsAtMs',
        'opensAtMs', 'closesAtMs', 'visibility', 'visibilityStudentIds', 'updatedAt', 'updatedBy'])
     && examAppStr(request.resource.data.title, 1, 160)
     && (!('mandatory' in request.resource.data)
         || request.resource.data.mandatory is bool)
+    && (!('examSource' in request.resource.data)
+        || request.resource.data.examSource in ['admin', 'upload'])
     && (!('durationMinutes' in request.resource.data)
         || (request.resource.data.durationMinutes is int
             && request.resource.data.durationMinutes >= 1
@@ -380,7 +384,7 @@ match /examAppExams/{examId} {
         || examAppStr(request.resource.data.updatedBy, 1, 128))
     && request.resource.data.keys().hasOnly(
       ['title', 'questions', 'questionCount', 'createdBy', 'createdByName',
-       'createdByLevel', 'mandatory', 'durationMinutes', 'mandatoryAttempts', 'reviewEnabled', 'showGradeImmediately',
+       'createdByLevel', 'mandatory', 'examSource', 'durationMinutes', 'mandatoryAttempts', 'reviewEnabled', 'showGradeImmediately',
        'mandatoryTargetType', 'mandatoryTargetLevel', 'mandatoryTargetStudentIds',
        'startsAtMs', 'opensAtMs', 'closesAtMs', 'visibility', 'visibilityStudentIds',
        'createdAt', 'updatedAt', 'updatedBy']);
@@ -389,7 +393,18 @@ match /examAppExams/{examId} {
 
 // مفاتيح الإجابات: الطالب ينشئها مع امتحانه، والأدمن فقط يقرأها
 match /examAppAnswerKeys/{examId} {
-  allow get, list: if isAdmin();
+  // امتحان ملف مرفوع: الدرجة وPreview على طول، فالمفتاح مقروء للمسجلين.
+  // امتحان لوحة التحكم/الإجباري: المفتاح للأدمن بس.
+  allow get: if isAdmin()
+    || (examAppSignedIn()
+        && exists(/databases/$(database)/documents/examAppExams/$(examId))
+        && get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('examSource', '')
+           != 'admin'
+        && get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('mandatory', false)
+           != true
+        && get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('createdByLevel', 1)
+           != 0);
+  allow list: if isAdmin();
   allow create: if ((examAppNotBlocked() && examAppUploadsEnabled()) || isAdmin())
     && request.resource.data.createdBy == request.auth.uid
     && request.resource.data.examId == examId

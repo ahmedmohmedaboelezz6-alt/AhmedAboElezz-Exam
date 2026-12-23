@@ -1469,11 +1469,73 @@
       submittedCountsByExamId[String(ex && ex.id)] || 0);
   }
   function generalAttemptState(ex) {
-    var limit = L.mandatoryAttemptsLimit(ex);
+    var limit = L.attemptsLimit(ex); /* null = مفتوح (ملف مرفوع) */
     var used = submittedCountsByExamId[String(ex && ex.id)] || 0;
     var active = L.isMandatoryExam(ex) ? attemptStateFor(ex).activeAttempt : null;
+    if (limit === null) {
+      return { limit: null, used: used, remaining: null, unlimited: true,
+        activeAttempt: active, exhausted: false };
+    }
     return { limit: limit, used: Math.min(used, limit), remaining: Math.max(0, limit - used),
       activeAttempt: active, exhausted: !active && used >= limit };
+  }
+  function attemptsLabel(state) {
+    return state.unlimited
+      ? "محاولات مفتوحة · عملت " + state.used
+      : "محاولاتك " + state.used + " من " + state.limit;
+  }
+
+  /* درجة امتحان الملف المرفوع على طول: مفتاحه متاح للطلبة (قواعد
+     Firestore) أو من جلسة الرفع، فبنحسب الدرجة والأخطاء محليًا من
+     غير انتظار نشر الأدمن. امتحان لوحة التحكم ما يعديش من هنا. */
+  var uploadedGradeInFlight = {};
+  async function uploadedAnswerKey(exam) {
+    if (!exam || !L.isUploadedExam(exam)) return null;
+    if (sessionAnswerKeys[exam.id]) return sessionAnswerKeys[exam.id];
+    try {
+      var doc = await db.collection("examAppAnswerKeys").doc(String(exam.id)).get();
+      if (doc.exists && Array.isArray(doc.data().correct)) {
+        sessionAnswerKeys[exam.id] = doc.data().correct;
+        return sessionAnswerKeys[exam.id];
+      }
+    } catch (e) { /* قواعد قديمة: درجة اللي رفعه في جلسته بس لحد النشر */ }
+    return null;
+  }
+  function localGradeFor(result, exam, key) {
+    var qs = (exam && exam.questions) || [];
+    var answers = Array.isArray(result.answers) ? result.answers : [];
+    var details = qs.map(function (q, i) {
+      return { chosen: answers[i] === undefined ? -1 : answers[i],
+        correct: key && key[i] !== undefined ? key[i] : -1,
+        essay: q.type === "essay" };
+    });
+    var selected = details.filter(function (d) {
+      return !d.essay && d.chosen !== -2 && d.correct >= 0;
+    });
+    var grade = selected.filter(function (d) { return d.chosen === d.correct; }).length;
+    return { grade: grade, objectiveTotal: selected.length,
+      percent: selected.length ? Math.round(grade * 100 / selected.length) : 0,
+      details: details };
+  }
+  function ensureUploadedGrades() {
+    myResults.forEach(function (r) {
+      if (r.published || r.__localGrade || uploadedGradeInFlight[r.id]) return;
+      var ex = exams.find(function (e) {
+        return String(e.id) === String(r.examId) && (e.questions || []).length;
+      });
+      if (!ex || !L.isUploadedExam(ex)) return;
+      uploadedGradeInFlight[r.id] = true;
+      uploadedAnswerKey(ex).then(function (key) {
+        delete uploadedGradeInFlight[r.id];
+        if (!key) return;
+        r.__localGrade = localGradeFor(r, ex, key);
+        renderResults(myResults); renderMistakes();
+        if (currentExam && String(currentExam.id) === String(r.examId) &&
+            !$("startCard").classList.contains("hidden")) {
+          renderPreviousAttempts(currentExam.id);
+        }
+      });
+    });
   }
   function attemptMetaKey(examId) { return "examAttemptMeta:" + me.uid + ":" + examId; }
   function saveAttemptMeta(examId, meta) {
@@ -1724,17 +1786,23 @@
           '<p class="muted small">بنحمّل أسئلة الامتحان…</p></div>';
       }
       var sub = subsetForResult(ex, r);
-      if (!r.published || !Array.isArray(r.details)) {
+      var localDetails = !r.published && L.isUploadedExam(ex) && r.__localGrade
+        ? subsetForResult(ex, Object.assign({}, r, { details: r.__localGrade.details })).details
+        : null;
+      if (!localDetails && (!r.published || !Array.isArray(r.details))) {
+        if (L.isUploadedExam(ex)) ensureUploadedGrades();
         return '<div class="mistake-group">' + head +
-          '<p class="muted small">' + (L.showGradeImmediately(ex)
+          '<p class="muted small">' + (L.isUploadedExam(ex)
+            ? "بنحسب درجتك وأخطاءك على طول…"
+            : L.showGradeImmediately(ex)
             ? "قائمة أخطائك هتظهر هنا بعد ما الإدارة تنشر النتيجة."
             : "الدرجة وPreview والأخطاء هيظهروا هنا لما الإدارة تنشر النتيجة.") + '</p>' +
           essayAnswersHtml(sub.exam, sub.answers) + "</div>";
       }
-      var correct = sub.details.map(function (d) { return d ? d.correct : -1; });
+      var correct = (localDetails || sub.details).map(function (d) { return d ? d.correct : -1; });
       var chosenFull = sub.exam.questions.map(function (q, i) {
         return sub.answers[i] !== undefined ? sub.answers[i]
-          : (sub.details[i] ? sub.details[i].chosen : -1);
+          : ((localDetails || sub.details)[i] ? (localDetails || sub.details)[i].chosen : -1);
       });
       return '<div class="mistake-group">' + head +
         mistakesItemsHtml(sub.exam, chosenFull, correct, r.id) +
@@ -2075,7 +2143,8 @@
       return '<div class="exam-item"><div><strong>' + esc(ex.title) + "</strong> " +
         (mandatory ? '<span class="badge blocked">إجباري · ' + L.mandatoryDuration(ex) +
           " دقيقة ثابتة</span> " : "") +
-        '<span class="badge level">محاولاتك ' + attemptState.used + " من " + attemptState.limit + "</span>" +
+        '<span class="badge level">' + attemptsLabel(attemptState) + "</span>" +
+        (L.isUploadedExam(ex) ? '<span class="badge published">ملف مرفوع · الدرجة على طول</span>' : "") +
         visibilityBadge(ex) +
         (done ? ' <span class="badge published">اتسلّم</span>' : "") +
         (attemptState.exhausted && !closed
@@ -2138,7 +2207,9 @@
     var ex = exams.find(function (e) { return String(e.id) === String(r.examId); });
     var canRetake = ex && !generalAttemptState(ex).exhausted && L.canTakeExam(settings, me, ex);
     var reviewAllowed = L.reviewEnabled(ex);
-    var gradeShown = published || (L.showGradeImmediately(ex) && r.grade != null);
+    var localGrade = !published && ex && L.isUploadedExam(ex) ? r.__localGrade : null;
+    var gradeShown = published || localGrade ||
+      (L.showGradeImmediately(ex) && r.grade != null);
     /* Preview والأخطاء مرتبطين بظهور الدرجة: قبل ما تظهر ما يفتحوش */
     var previewAllowed = reviewAllowed && (published || L.showGradeImmediately(ex));
     return '<div class="attempt-card"><div class="attempt-side">' +
@@ -2153,7 +2224,8 @@
       '<p>Start Time: ' + fmtAttemptTime(startMs) + '</p>' +
       '<p>End Time: ' + fmtAttemptTime(endMs) + '</p>' +
       (r.objectiveTotal === 0 ? "" :
-        '<p>Grade: ' + (gradeShown ? r.grade + " / " + (r.objectiveTotal || r.totalQuestions) + " (" + r.percent + "%)" : "— قيد المراجعة") + '</p>') +
+        '<p>Grade: ' + (localGrade ? localGrade.grade + " / " + localGrade.objectiveTotal + " (" + localGrade.percent + "%)"
+          : gradeShown ? r.grade + " / " + (r.objectiveTotal || r.totalQuestions) + " (" + r.percent + "%)" : "— قيد المراجعة") + '</p>') +
       ((r.essayTotal || (ex && L.essayCount(ex.questions)))
         ? '<p>درجة المقال: ' + (published && r.essayGrade != null
             ? r.essayGrade + " / " + (r.essayTotal || L.essayTotalMarks(ex.questions))
@@ -2182,8 +2254,11 @@
     bindAttemptCards($("previousAttempts"));
     var gradeExam = exams.find(function (e) { return String(e.id) === String(examId); });
     var published = list.filter(function (r) {
-      return r.grade !== null && r.grade !== undefined &&
-        (r.published || L.showGradeImmediately(gradeExam));
+      return r.__localGrade || (r.grade !== null && r.grade !== undefined &&
+        (r.published || L.showGradeImmediately(gradeExam)));
+    }).map(function (r) {
+      return r.__localGrade ? Object.assign({}, r, { grade: r.__localGrade.grade,
+        objectiveTotal: r.__localGrade.objectiveTotal }) : r;
     });
     $("qiStudentGrade").textContent = published.length
       ? Math.max.apply(null, published.map(function (r) { return Number(r.grade) || 0; })) +
@@ -2223,7 +2298,7 @@
     $("startTitle").textContent = currentExam.title;
     $("startMeta").textContent = currentExam.questionCount + " سؤال" +
       (fixed ? " · امتحان إجباري مدته ثابتة " + fixed + " دقيقة" : "") +
-      " · محاولاتك " + startAttemptState.used + " من " + startAttemptState.limit +
+      " · " + attemptsLabel(startAttemptState) +
       (startAttemptState.activeAttempt ? " · هتكمّل نفس المحاولة لحد موعد قفلها" : "") +
       (reason ? " · " + reason : "");
     $("qiCourse").textContent = (me && me.faculty) || currentExam.title;
@@ -2232,7 +2307,7 @@
       ? L.objectiveCount(currentExam.questions)
       : (currentExam.__objectiveCount || currentExam.questionCount || 0);
     $("qiTimeLimit").textContent = (fixed || settings.defaultDurationMinutes) + " Minutes";
-    $("qiAllowed").textContent = startAttemptState.limit;
+    $("qiAllowed").textContent = startAttemptState.unlimited ? "Unlimited ∞" : startAttemptState.limit;
     $("qiReviewState").textContent = L.reviewEnabled(currentExam) ? "مفتوحة" : "مقفولة من الإدارة";
     $("durationLabel").textContent = fixed
       ? "مدة الامتحان الإجباري ثابتة بالدقائق (ما تقدرش تغيّرها)"
@@ -2823,7 +2898,7 @@
       examSubmitted = true;
       clearAnswerDraft();
       renderExams();
-      toast("اتسلّم الاختبار، نتيجتك قيد المراجعة");
+      toast(L.isUploadedExam(currentExam) ? "اتسلّم الاختبار، درجتك ظهرت على طول" : "اتسلّم الاختبار، نتيجتك قيد المراجعة");
       $("examCard").classList.add("hidden");
       document.body.classList.remove("dulms-in-exam");
       var finishedExam = currentExam, finishedAnswers = answers.slice();
@@ -2928,7 +3003,7 @@
   async function commitExamChunk(title, questions, visibility, visibilityIds) {
     var examRef = db.collection("examAppExams").doc();
     var createdByName = L.clampText(me.name, 80, "طالب");
-    var lastError = null;
+    var lastError = null, stripSource = false;
     for (var attempt = 0; attempt < 3; attempt++) {
       var batch = db.batch();
       var examDoc = {
@@ -2940,6 +3015,7 @@
         createdByLevel: (Number(me.level) >= 1 && Number(me.level) <= 4) ? Number(me.level) : 1,
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
       };
+      if (!stripSource) examDoc.examSource = "upload";
       if (visibility && visibility !== "public") {
         examDoc.visibility = visibility;
         examDoc.visibilityStudentIds = visibilityIds || [];
@@ -2966,9 +3042,12 @@
           if (existing.exists) { lastError = null; break; }
         } catch (checkError) { /* نكمّل حسب الخطأ الأصلي */ }
         var code = String((e && e.code) || "").toLowerCase();
-        if (code.indexOf("permission-denied") >= 0 && visibility === "public" && attempt === 0) {
-          /* قواعد قديمة لسه ما تعرفش حقل الظهور: العام يتحفظ من غيره */
-          visibility = "";
+        if (code.indexOf("permission-denied") >= 0 && attempt === 0 &&
+            (visibility === "public" || examDoc.examSource)) {
+          /* قواعد قديمة ما تعرفش حقل المصدر/الظهور: يتحفظ من غيرهم،
+             والمصدر بيستنتج من createdByLevel فالمحاولات تفضل مفتوحة */
+          if (visibility === "public") visibility = "";
+          stripSource = true;
           continue;
         }
         if (code.indexOf("permission-denied") >= 0 && visibility && visibility !== "public") {
@@ -3115,10 +3194,11 @@
   };
 
   /* الإجابات الصح تظهر بعد ما يخلّص ويسلّم بس، من غير درجة رسمية قبل موافقة الأدمن */
-  function showAnswersAfterFinish(exam, chosen) {
+  async function showAnswersAfterFinish(exam, chosen) {
     var reviewAllowed = L.reviewEnabled(exam);
     var gradeNow = L.showGradeImmediately(exam);
-    var key = reviewAllowed && gradeNow && exam ? sessionAnswerKeys[exam.id] : null;
+    var key = reviewAllowed && gradeNow && exam
+      ? (sessionAnswerKeys[exam.id] || await uploadedAnswerKey(exam)) : null;
     var total = L.objectiveCount(exam.questions);
     var answered = exam.questions.filter(function (q, i) {
       return q.type !== "essay" && chosen[i] >= 0;
@@ -3184,6 +3264,7 @@
      دقيقة (أو إجباري بعد تسليم امتحان). */
   var resultsLoadedAt = 0, resultsInFlight = null;
   function renderResults(results) {
+    setTimeout(ensureUploadedGrades, 0);
     submittedExamIds = results.map(function (r) { return r.examId; }).filter(Boolean);
     submittedCountsByExamId = {};
     results.forEach(function (r) {
@@ -3287,9 +3368,18 @@
       var sub = subsetForResult(examData, result);
       var qs = sub.exam.questions || [];
       var subAnswers = sub.answers;
+      var upKey = L.isUploadedExam(examData)
+        ? await uploadedAnswerKey(Object.assign({ id: result.examId }, examData)) : null;
+      var upLocal = upKey ? localGradeFor(result,
+        Object.assign({ id: result.examId }, examData), upKey) : null;
+      if (upLocal) result.__localGrade = upLocal;
+      var upDetails = upLocal ? subsetForResult(examData,
+        Object.assign({}, result, { details: upLocal.details })).details : null;
       reviewTarget().innerHTML = '<div class="card"><h2>Preview — ' + esc(result.examTitle) +
         ' · Attempt Number ' + (result.attemptNumber || 1) + '</h2>' +
-        '<p class="muted small">دي إجاباتك، والدرجة لسه قيد المراجعة.</p>' +
+        (upLocal ? '<div class="grade">الدرجة: ' + upLocal.grade + " / " +
+          upLocal.objectiveTotal + " (" + upLocal.percent + "%)</div>"
+          : '<p class="muted small">دي إجاباتك، والدرجة لسه قيد المراجعة.</p>') +
         orderedIndices(qs).map(function (i) { var q = qs[i];
           if (q.type === "essay") {
             return reviewQuestionHtml(q, i, qs[i - 1],
@@ -3297,7 +3387,14 @@
           }
           return reviewQuestionHtml(q, i, qs[i - 1], q.choices.map(function (c, ci) {
             var chosen = subAnswers[i] === ci;
-            return choiceHtml(q, c, ci, chosen ? " selected" : "", chosen ? " ✓ إجابتك" : "");
+            var correctCi = upDetails && upDetails[i] ? upDetails[i].correct : -1;
+            var cls = upDetails
+              ? (ci === correctCi ? " correct" : (chosen ? " wrong" : ""))
+              : (chosen ? " selected" : "");
+            var mark = upDetails
+              ? (ci === correctCi ? " ✓ الصح" : (chosen ? " ✗ إجابتك" : ""))
+              : (chosen ? " ✓ إجابتك" : "");
+            return choiceHtml(q, c, ci, cls, mark);
           }).join(""), qs);
         }).join("") + "</div>";
       if (focusQ != null) focusReviewQuestion(focusQ);
