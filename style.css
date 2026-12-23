@@ -37,10 +37,11 @@ header h1{
   animation:shine 7s linear infinite;
 }
 header p{color:var(--muted);margin:7px 0 0;font-size:15px}
-main{max-width:920px;margin:0 auto;padding:14px 14px 100px;width:100%}
+main{max-width:920px;margin:0 auto;padding:14px 14px 100px;width:100%;min-width:0}
 img,video,canvas,svg{max-width:100%}
 .card,.exam-item,.result-item,.student-item,.message-item,.audio-item,.review-q,.banner,.notice{min-width:0;overflow-wrap:anywhere}
 .card{
+  max-width:100%;
   background:linear-gradient(165deg,var(--card2),var(--card));
   border:1px solid var(--border);border-radius:22px;padding:20px;margin:16px 0;
   box-shadow:var(--shadow);backdrop-filter:blur(10px);animation:rise .55s ease both;
@@ -106,11 +107,15 @@ button.ghost{background:transparent;border:1px solid var(--border);color:var(--t
 #examCard.locked .choice{opacity:.65;pointer-events:none}
 .drop{border:2px dashed var(--border);border-radius:18px;padding:28px;text-align:center;color:var(--muted);transition:border-color .2s,background .2s}
 .drop.drag{border-color:var(--gold);color:var(--text);background:rgba(232,193,90,.07)}
-.toast{
-  position:fixed;bottom:22px;right:50%;transform:translate(50%,20px);z-index:60;max-width:92vw;text-align:center;font-weight:800;
-  background:#0f2e2a;border:1px solid var(--accent);color:#fff;padding:14px 22px;border-radius:16px;opacity:0;transition:.3s;box-shadow:var(--shadow);
+.toast-stack{
+  position:fixed;bottom:calc(22px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+  z-index:60;width:min(560px,calc(100vw - 24px));display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;
 }
-.toast.show{opacity:1;transform:translate(50%,0)}.toast.error{background:#3d0d0d;border-color:var(--danger)}
+.toast{
+  width:fit-content;max-width:100%;min-width:0;text-align:center;font-weight:800;line-height:1.6;overflow-wrap:anywhere;
+  background:#0f2e2a;border:1px solid var(--accent);color:#fff;padding:12px 18px;border-radius:16px;opacity:0;transform:translateY(12px);transition:.3s;box-shadow:var(--shadow);
+}
+.toast.show{opacity:1;transform:none}.toast.error{background:#3d0d0d;border-color:var(--danger)}
 .review-q{background:rgba(9,16,30,.75);border:1px solid var(--border);border-radius:16px;padding:15px;margin:11px 0;animation:rise .4s ease both}
 .review-q .choice{padding:10px 14px;font-size:15px}
 .grade{font-size:46px;font-weight:900;text-align:center;color:var(--gold)}
@@ -192,8 +197,8 @@ button.ghost{background:transparent;border:1px solid var(--border);color:var(--t
 @keyframes intro-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.intro-spinner{animation:none}}
 .intro-video-host video{width:100%;height:100%;border:0;display:block;object-fit:cover;background:#000}
-.intro-controls{display:flex;gap:10px;margin-top:12px}
-.intro-controls button{flex:1;margin-top:0}
+.intro-controls{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;min-width:0}
+.intro-controls button{flex:1 1 0;min-width:0;margin-top:0;padding-inline:8px}
 .intro-open-link{flex:1;display:grid;place-items:center;min-height:52px;padding:14px 20px;border-radius:14px;
   background:linear-gradient(135deg,var(--gold),#f6e2a3);color:#231a04;font-weight:900;text-decoration:none;text-align:center}
 .audio-fallback{margin-top:12px;font-size:15px;line-height:1.8}
@@ -261,7 +266,7 @@ body.message-open{overflow:hidden}
   /* لوحة التحكم فيها ٧ تبويبات: ثلاثة صفوف عشان الكلام يفضل مقروء */
   .admin-page .tabs{grid-auto-flow:row;grid-template-columns:repeat(3,1fr)}
   .admin-page main{padding-bottom:calc(270px + env(safe-area-inset-bottom))}
-  .admin-page .toast{bottom:calc(223px + env(safe-area-inset-bottom))}
+  .admin-page .toast-stack{bottom:calc(223px + env(safe-area-inset-bottom))}
   /* بطاقات الطلبة والنتائج والامتحانات عمودية قابلة للقراءة */
   .exam-item,.result-item,.student-item,.message-item,.audio-item{
     flex-direction:column;align-items:stretch;text-align:right;gap:10px;padding:15px 14px;
@@ -299,7 +304,8 @@ body.message-open{overflow:hidden}
   .drop{padding:24px 14px;line-height:1.8}
   .drop button{display:block;width:100%;margin-top:12px}
   .banner,.notice{padding:14px;line-height:1.7}
-  .toast{bottom:calc(96px + env(safe-area-inset-bottom));width:max-content;max-width:calc(100vw - 24px)}
+  .toast-stack{bottom:calc(96px + env(safe-area-inset-bottom))}
+  .intro-controls button{padding-inline:4px;font-size:15px}
 }
 @media(max-width:380px){
   .tabs button{font-size:11.5px;padding:7px 2px}
@@ -415,7 +421,7 @@ body.message-open{overflow:hidden}
 .profile-photo,.profile-photo-fallback{width:86px;height:86px;border-radius:50%;object-fit:cover;flex:0 0 auto}
 .profile-photo-fallback{display:flex;align-items:center;justify-content:center;font-size:34px;background:#ddd;color:#666}
 .profile-id{flex:1;min-width:0}.profile-id strong{font-size:20px;color:#666;overflow-wrap:anywhere}
-.profile-stats{display:grid;grid-template-columns:1fr 1fr 1fr;background:#35b6b2;color:#fff;border-radius:6px;margin:18px 0;text-align:center;padding:14px 0}
+.profile-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));min-width:0;background:#35b6b2;color:#fff;border-radius:6px;margin:18px 0;text-align:center;padding:14px 0}
 .profile-stats div+div{border-left:1px solid rgba(255,255,255,.65)}
 .profile-stats b{display:block;font-size:24px;font-weight:500}.profile-stats small{letter-spacing:1px;color:rgba(255,255,255,.85)}
 .profile-about{color:#999;font-weight:500;letter-spacing:1px;border-bottom:1px solid #ddd;padding-bottom:10px}
