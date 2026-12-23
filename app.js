@@ -207,11 +207,48 @@ var NURSING_TIPS=[
  ["وعي GCS","مقياس GCS من 15: فتح عين 4 + كلام 5 + حركة 6. 8 أو أقل حالة خطيرة."],
  ["مذاكرة تمريض","ذاكر التمريض بالحالات: كل مرض اربطه بعلاماته والتدخل التمريضي، وحل أسئلة كتير."],
  ["امتحان","قبل الامتحان: نام كويس، راجع الأخطاء، وابدأ بالأسئلة السهلة وسيب الصعب للآخر."]];
+
+/* توجيه نية الشات: التحية والكلام العادي يترد عليه طبيعي قبل بحث المكتبة،
+   والمكتبة بتتفتح بس لما السؤال فعلًا عن معنى/تحويل/قانون/نصيحة. */
+function normAr(x){
+ return String(x||"").toLowerCase()
+  .replace(/[ً-ٰٟ]/g,"")
+  .replace(/[إأآ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").replace(/ؤ/g,"و").replace(/ئ/g,"ي")
+  .replace(/[؟?،,.!؛;:()"«»]/g," ").replace(/\s+/g," ").trim();
+}
+function arTokens(x){
+ return normAr(x).split(" ").filter(Boolean).map(function(w){
+  return w.replace(/^(وال|فال|بال|كال|لل|ال)/,"");
+ });
+}
+function smallTalkAnswer(q){
+ var t=normAr(q);
+ var core=t.replace(/\b(يا|مساعد|ذكي|بوت|حبيبي|صديقي)\b/g," ").replace(/\s+/g," ").trim();
+ if(/^(السلام عليكم|سلام عليكم|وعليكم السلام)( ورحمه الله( وبركاته)?)?$/.test(core))
+  return "وعليكم السلام ورحمة الله وبركاته 👋 أهلًا بيك! اسألني في المذاكرة أو أي سؤال، وأنا أجاوبك على طول.";
+ if(/^(اهلا|اهلين|مرحبا|هاي|هلا|صباح الخير|مساء الخير|صباح النور|مساء النور)( بيك| وسهلا)?$/.test(core))
+  return "أهلًا وسهلًا بيك 👋 عامل إيه؟ اسألني اللي تحبه في المذاكرة أو غيرها.";
+ if(/^(ازيك|ازيكم|عامل ايه|عامله ايه|اخبارك|اخبارك ايه|ايه الاخبار|كيف حالك|كيفك|شلونك)( النهارده| انهارده)?$/.test(core))
+  return "تمام الحمد لله 😊 أنا جاهز أساعدك. انت عامل إيه؟ تحب نسأل في إيه النهارده؟";
+ if(/^(شكرا|متشكر|مشكور|تسلم|تسلم ايدك|جزاك الله خيرا|الف شكر|شكرا ليك|شكرا جدا)$/.test(core))
+  return "العفو، على إيه 😊 أنا موجود لو احتجت أي حاجة تانية.";
+ if(/^(مع السلامه|سلام|باي|اشوفك بعدين|تصبح على خير)$/.test(core))
+  return "مع السلامة 👋 بالتوفيق، وارجع لي أي وقت تحتاج مساعدة.";
+ if(/^(تمام|ماشي|اوك|اوكي|حاضر|فهمت|ايوه|اه|لا|طيب)$/.test(core))
+  return "تمام 👍 تحب أساعدك في إيه دلوقتي؟";
+ if(/^(انت مين|اسمك ايه|انت ايه|بتعمل ايه|تقدر تعمل ايه|ممكن تساعدني في ايه)$/.test(core))
+  return "أنا المساعد الذكي بتاع منصة امتحانات المهندس احمد ابو العز 🤖 أقدر أشرح دروس، أترجم كلمات، أحول وحدات، وأدي نصايح تمريض ومذاكرة. جرّب تسألني: «ازاي أحول 5 كيلومتر لميل؟»";
+ return null;
+}
 function fmtNum(v){return Math.round(v*1e8)/1e8}
 async function libraryAnswer(q){
+ if(smallTalkAnswer(q))return null;
  var t=q.toLowerCase();
+ var qTokens=arTokens(q);
  for(var i=0;i<NURSING_TIPS.length;i++){
-  if(t.indexOf(NURSING_TIPS[i][0])>=0&&(t.indexOf("نصيحة")>=0||t.indexOf("تمريض")>=0||t.length<60))
+  var topicTokens=arTokens(NURSING_TIPS[i][0]);
+  var topicHit=topicTokens.every(function(w){return qTokens.indexOf(w)>=0});
+  if(topicHit&&(/نصيحة|نصايح|نصائح|تمريض|ممرض|ازاي|إزاي|كيف|اعمل ايه/.test(t)||qTokens.length<=3))
    return "💡 "+NURSING_TIPS[i][1];
  }
  if(/نصيحة|نصايح|نصائح/.test(t)&&/تمريض|ممرض/.test(t))
@@ -222,43 +259,86 @@ async function libraryAnswer(q){
  var num=numMatch?parseFloat(numMatch[1]):1;
  /* تحويل وحدات: «ازاي أحول 5 كيلومتر لميل» */
  var conv=lib.entries.filter(function(e){return e.kind==="convert"||e.kind==="temp"});
- var bestConv=null,bestScore=0;
- conv.forEach(function(e){
-  var from=String(e.data.from[0]||e.data.from),to=String(e.data.to[0]||e.data.to);
-  var score=0;
-  if(t.indexOf(from.toLowerCase())>=0)score+=2;
-  if(t.indexOf(to.toLowerCase())>=0)score+=2;
-  if(score>bestScore){bestScore=score;bestConv=e}
- });
- if(bestConv&&bestScore>=4&&/حول|تحويل|يساوي|كام|ازاي|إزاي/.test(t)){
-  var e=bestConv,from=String(e.data.from[0]||e.data.from),to=String(e.data.to[0]||e.data.to),out;
-  if(e.kind==="temp"){
-   var c=from==="درجة مئوية"?num:from==="فهرنهايت"?(num-32)*5/9:num-273.15;
-   out=to==="درجة مئوية"?c:to==="فهرنهايت"?c*9/5+32:c+273.15;
-  }else out=num*e.data.from[1]/e.data.to[1];
-  return "🔄 "+fmtNum(num)+" "+from+" = "+fmtNum(out)+" "+to+
-   "\n(من مكتبة التحويلات، ولو عاوز رقم تاني اكتبه في سؤالك)";
+ /* مطابقة وحدات ككلمات كاملة (مع ل/ب الملزوقة زي «لميل») عشان «متر»
+    ما تتاخدش من جوه «كيلومتر»، وترتيب الذكر يحدد من/إلى. */
+ function unitHits(){
+  var units={};
+  conv.forEach(function(e){
+   [e.data.from,e.data.to].forEach(function(u){
+    var name=String(u[0]||u);units[name]={name:name,factor:u[1],kind:e.kind,group:e.data.group};
+   });
+  });
+  var hits=[];
+  Object.keys(units).forEach(function(name){
+   var nameTokens=arTokens(name);
+   for(var i=0;i+nameTokens.length<=qTokens.length;i++){
+    var ok=true;
+    for(var j=0;j<nameTokens.length;j++){
+     var tok=qTokens[i+j];
+     if(j===0)tok=tok.replace(/^[لب]/,"");
+     if(tok!==nameTokens[j]){ok=false;break}
+    }
+    if(ok){hits.push({unit:units[name],at:i,len:nameTokens.length});break}
+   }
+  });
+  /* الأطول يكسب عند نفس الموضع (ميل بحري قبل ميل)، وشيل المتداخل */
+  hits.sort(function(a,b){return a.at-b.at||b.len-a.len});
+  var picked=[];
+  hits.forEach(function(h){
+   var overlap=picked.some(function(x){return h.at<x.at+x.len&&x.at<h.at+h.len});
+   if(!overlap&&!picked.some(function(x){return x.unit.name===h.unit.name}))picked.push(h);
+  });
+  return picked;
  }
- /* بحث عام في المكتبة: مصطلحات وقوانين وبطاقات */
- var words=t.replace(/[؟?،,.!]/g," ").split(/\s+/).filter(function(w){
-  return w.length>2&&["ازاي","إزاي","ايه","إيه","ما","معنى","يعني","اشرح","قانون","كلمة","ترجم","حول","تحويل"].indexOf(w)<0});
+ var hits=unitHits();
+ if(hits.length>=2&&/حول|تحويل|يساوي|كام|ازاي|إزاي|في|الي|إلى|ل/.test(t)){
+  var fromU=hits[0].unit,toU=hits[1].unit,out,steps="";
+  if(fromU.kind==="temp"||toU.kind==="temp"){
+   var c=fromU.name==="درجة مئوية"?num:fromU.name==="فهرنهايت"?(num-32)*5/9:num-273.15;
+   out=toU.name==="درجة مئوية"?c:toU.name==="فهرنهايت"?c*9/5+32:c+273.15;
+   steps="بنحول الأول لدرجة مئوية وبعدين للوحدة المطلوبة.";
+  }else{
+   out=num*fromU.factor/toU.factor;
+   steps="الخطوات: "+fmtNum(num)+" "+fromU.name+" × "+fmtNum(fromU.factor)+
+    " = "+fmtNum(num*fromU.factor)+" (بالوحدة الأساسية)، وبعدين ÷ "+fmtNum(toU.factor)+
+    " = "+fmtNum(out)+" "+toU.name+".";
+  }
+  return "🔄 "+fmtNum(num)+" "+fromU.name+" = "+fmtNum(out)+" "+toU.name+
+   " (تقريبًا "+(Math.round(out*100)/100)+" "+toU.name+")\n"+steps;
+ }
+ /* بحث عام في المكتبة: بس بنية واضحة (معنى/ترجمة/قانون/مصطلح…)
+    أو مصطلح لوحده، وبمطابقة كلمات كاملة مش أجزاء كلمات. */
+ var intent=/معنى|يعني ايه|ترجم|ترجمة|كلمة|مصطلح|قانون|اشرح|شرح|ايه هو|ايه هي|ما هو|ما هي|عاصمة|رمز|اختصار|تعريف|بالانجليزي|بالعربي|nursing|meaning|translate|formula|law/.test(normAr(q));
+ var stop=["ازاي","ايه","ما","معني","يعني","اشرح","شرح","قانون","كلمة","ترجم","ترجمة","حول","تحويل","السلام","عليكم","ازيك","شكرا","لو","سمحت","من","فضلك","عاوز","عايز","ممكن","قولي","هو","هي","في","على","عن","الى","ل","ب","ده","دي","كده","او","ولا","مع","بعد","قبل","عند","لما","كل","اي","حاجة","سؤال"];
+ var words=qTokens.filter(function(w){return w.length>2&&stop.indexOf(w)<0});
  if(!words.length)return null;
+ if(!intent&&words.length>2)return null;
  var scored=[];
  lib.entries.forEach(function(e){
-  var hay=(e.title+" "+e.cat+" "+(e.sub||"")+" "+
-   (e.data&&(e.data.q||""))+" "+(e.data&&(e.data.a||""))+" "+
-   (e.data&&(e.data.text||""))).toLowerCase();
-  var score=0;
-  words.forEach(function(w){if(hay.indexOf(w)>=0)score+=w.length});
-  if(score>0)scored.push({e:e,score:score});
+  if(e.kind==="convert"||e.kind==="temp")return;
+  var hayText=(e.title+" "+(e.sub||"")+" "+(e.data&&(e.data.q||""))+" "+(e.data&&(e.data.a||""))+" "+
+   (e.data&&(e.data.text||"")));
+  var hayTokens=arTokens(hayText);
+  var titleTokens=arTokens(e.title+" "+(e.data&&(e.data.q||"")));
+  var score=0,exact=0;
+  words.forEach(function(w){
+   if(hayTokens.indexOf(w)>=0){score+=w.length;exact++}
+   if(titleTokens.indexOf(w)>=0)score+=6;
+  });
+  if(exact&&score>=4)scored.push({e:e,score:score,exact:exact});
  });
  scored.sort(function(a,b){return b.score-a.score});
- if(!scored.length||scored[0].score<4)return null;
+ if(!scored.length)return null;
+ /* من غير نية واضحة لازم المصطلح نفسه يكون عنوان/سؤال البطاقة */
+ if(!intent){
+  var topE=scored[0].e;
+  var topTokens=arTokens(topE.title+" "+(topE.data&&(topE.data.q||""))+" "+(topE.data&&(topE.data.a||"")));
+  if(!words.every(function(w){return topTokens.indexOf(w)>=0}))return null;
+ }
  var top=scored.slice(0,3).map(function(x){
   var e=x.e;
   if(e.kind==="flash")return "• "+e.data.q+" ← "+e.data.a;
   if(e.kind==="formula")return "• "+e.title+": "+e.data.text;
-  if(e.kind==="convert")return "• "+e.title+" (اكتب الرقم والوحدتين وأحسبهالك)";
   return "• "+e.title+(e.sub?" — "+e.sub:"");
  });
  return "📚 من المكتبة:\n"+top.join("\n");
@@ -296,7 +376,7 @@ async function sendAi(){
  if(!q)return;
  input.value="";addAiMsg("me",q);
  aiHistory.push({role:"user",content:q});aiHistory=aiHistory.slice(-8);
- var local=localAiAnswer(q);
+ var local=smallTalkAnswer(q)||localAiAnswer(q);
  if(local){addAiMsg("bot",local);aiHistory.push({role:"assistant",content:local});speakAi(local);return}
  var wait=addAiMsg("bot","بفكّر… 🤔");
  try{
@@ -326,5 +406,5 @@ async function sendAi(){
 }
 ensureLibraryTab();ensureAssistantTab();
 new MutationObserver(function(){ensureLibraryTab();ensureAssistantTab()}).observe(document.body,{childList:true,subtree:false});
-window.ExamApp={openLibrary:openLibrary,openAssistant:openAssistant};
+window.ExamApp={openLibrary:openLibrary,openAssistant:openAssistant,smallTalkAnswer:smallTalkAnswer,libraryAnswer:libraryAnswer};
 })();

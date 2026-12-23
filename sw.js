@@ -1,6 +1,6 @@
 /* كاش البرنامج: هيكل الصفحة والمكتبات عشان الفتح والرفع يبقوا أسرع */
-var CACHE = "exam-app-v2";
-var SHELL = ["./", "./index.html", "./style.css?v=35", "./app.js?v=2",
+var CACHE = "exam-app-v3";
+var SHELL = ["./", "./index.html", "./style.css?v=35", "./app.js?v=3",
   "./library.js?v=1", "./parser-extra.js?v=1", "./manifest.webmanifest",
   "./icon.svg", "./intro-poster.jpg"];
 self.addEventListener("install", function (e) {
