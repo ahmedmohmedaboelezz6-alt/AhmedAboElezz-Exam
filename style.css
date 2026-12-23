@@ -384,6 +384,8 @@ body.message-open{overflow:hidden}
 .dulms-eq{display:inline-block;background:#fff;padding:5px 8px;font:italic bold 13px "Cambria Math",Cambria,"Times New Roman",serif;margin-bottom:12px;max-width:100%;overflow-wrap:anywhere;line-height:1.6}
 .dulms-body[dir=rtl] .dulms-eq{font-family:Arial,Helvetica,sans-serif;font-style:normal}
 .dulms-pl{font-size:9px;color:#555;margin:6px 0}
+.dulms-fig{background:#fff;border:1px solid #cfe3ee;padding:8px;margin:8px 0 12px;text-align:center;max-width:100%;box-sizing:border-box}
+.dulms-fig img{max-width:100%;max-height:420px;width:auto;height:auto;display:inline-block}
 .dulms-o{display:flex;align-items:center;gap:6px;margin:6px 0;font-size:9px;color:#444;width:100%;max-width:100%;box-sizing:border-box;text-align:left;background:none;border:1px solid transparent;border-radius:5px;padding:3px;min-height:0;box-shadow:none;font-weight:normal}
 .dulms-body[dir=rtl] .dulms-o{text-align:right}
 .dulms-o:hover{border-color:#9fc9dd;transform:none;box-shadow:none}

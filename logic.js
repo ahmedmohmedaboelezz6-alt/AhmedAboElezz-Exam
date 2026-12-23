@@ -202,6 +202,7 @@
         if (Number(q.number) > 0) essayQ.number = Number(q.number);
         if (Number(q.marks) > 0) essayQ.marks = Number(q.marks);
         if (q.section) essayQ.section = String(q.section).slice(0, 220);
+        if (typeof q.image === "string" && /^data:image\//.test(q.image)) essayQ.image = q.image;
         ready.push(essayQ);
         return;
       }
@@ -221,6 +222,7 @@
         cleanQ.choiceLabels = choices.map(function (_, i) { return String(q.choiceLabels[i] || ""); });
       }
       if (q.section) cleanQ.section = String(q.section).slice(0, 220);
+      if (typeof q.image === "string" && /^data:image\//.test(q.image)) cleanQ.image = q.image;
       ready.push(cleanQ);
     });
     return { ready: ready, missingAnswer: missingAnswer };
@@ -249,6 +251,7 @@
         if (q.number) out.number = q.number;
         if (q.choiceLabels) out.choiceLabels = q.choiceLabels;
         if (q.section) out.section = q.section;
+        if (q.image) out.image = q.image;
         return out;
       }),
       questionCount: (questions || []).length,

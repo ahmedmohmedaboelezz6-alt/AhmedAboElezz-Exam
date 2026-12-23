@@ -37,6 +37,7 @@
     if (q.number) out.number = q.number;
     if (q.choiceLabels) out.choiceLabels = q.choiceLabels;
     if (q.section) out.section = q.section;
+    if (typeof q.image === "string" && /^data:image\//.test(q.image)) out.image = q.image;
     return out;
   }
   function questionDir(q) { return window.ExamParser.textDirection(q && q.text); }
@@ -79,6 +80,8 @@
         : '<span>⚐ Flag Question</span><br>🗑 Report Question') +
       '</div><div class="dulms-body" dir="' + dir + '">' + section +
       '<div class="dulms-pr">' + window.ExamParser.formatMathHtml(q.text) + "</div>" +
+      (q.image && /^data:image\//.test(q.image)
+        ? '<div class="dulms-fig"><img src="' + q.image + '" alt="صورة السؤال" loading="lazy"></div>' : "") +
       '<div class="dulms-pl">' + (q.type === "essay" ? "اكتب إجابتك في المجال اللي تحت" : "Select only one") + '</div>' + choicesHtml + "</div></div>";
   }
   function reviewQuestionHtml(q, i, prev, choicesHtml, all) {
@@ -1972,7 +1975,8 @@
       '<p><b>Attempt Number ' + r.attemptNumber + '</b></p>' +
       '<p>Start Time: ' + fmtAttemptTime(startMs) + '</p>' +
       '<p>End Time: ' + fmtAttemptTime(endMs) + '</p>' +
-      '<p>Grade: ' + (published ? r.grade + " / " + (r.objectiveTotal || r.totalQuestions) + " (" + r.percent + "%)" : "— قيد المراجعة") + '</p>' +
+      (r.objectiveTotal === 0 ? "" :
+        '<p>Grade: ' + (published ? r.grade + " / " + (r.objectiveTotal || r.totalQuestions) + " (" + r.percent + "%)" : "— قيد المراجعة") + '</p>') +
       ((r.essayTotal || (ex && L.essayCount(ex.questions)))
         ? '<p>درجة المقال: ' + (published && r.essayGrade != null
             ? r.essayGrade + " / " + (r.essayTotal || L.essayTotalMarks(ex.questions))
@@ -2915,23 +2919,26 @@
   async function showResultDetail(result) {
     if (!result || !result.published) return;
     var details = Array.isArray(result.details) ? result.details : [];
-    var objectiveTotal = result.objectiveTotal ||
-      details.filter(function (d) { return d && !d.essay; }).length || result.totalQuestions;
+    var objectiveTotal = result.objectiveTotal != null ? result.objectiveTotal
+      : details.filter(function (d) { return d && !d.essay; }).length;
     var correctCount = details.filter(function (d) {
       return d && !d.essay && d.chosen === d.correct;
     }).length;
     var answeredCount = details.filter(function (d) {
       return d && !d.essay && d.chosen >= 0;
     }).length;
-    var html = '<div class="card"><div class="grade">الدرجة: ' + result.grade + " / " + objectiveTotal +
-      '</div>' + (result.essayTotal
+    var html = '<div class="card">' + (objectiveTotal > 0
+      ? '<div class="grade">الدرجة: ' + result.grade + " / " + objectiveTotal + '</div>' : "") +
+      (result.essayTotal
         ? '<div class="grade">درجة المقال: ' +
           (result.essayGrade != null ? result.essayGrade : "—") +
           " / " + result.essayTotal + "</div>" : "") +
-      '<p style="text-align:center;font-weight:900">النتيجة: صح ' + correctCount +
-      " · غلط " + (answeredCount - correctCount) + " · من غير إجابة " +
-      (objectiveTotal - answeredCount) + " من " + objectiveTotal + "</p>" +
-      '<p style="text-align:center" class="muted">' + esc(result.examTitle) + " · " + result.percent + "٪</p>";
+      (objectiveTotal > 0
+        ? '<p style="text-align:center;font-weight:900">النتيجة: صح ' + correctCount +
+          " · غلط " + (answeredCount - correctCount) + " · من غير إجابة " +
+          (objectiveTotal - answeredCount) + " من " + objectiveTotal + "</p>" : "") +
+      '<p style="text-align:center" class="muted">' + esc(result.examTitle) +
+      (objectiveTotal > 0 ? " · " + result.percent + "٪" : "") + "</p>";
     try {
       var examDoc = await db.collection("examAppExams").doc(result.examId).get();
       if (examDoc.exists && !L.reviewEnabled(examDoc.data())) {

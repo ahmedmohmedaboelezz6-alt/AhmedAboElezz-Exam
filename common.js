@@ -413,7 +413,7 @@
     try {
       pdf = await loadingTask.promise;
       heartbeat();
-      var pagesText = [];
+      var pagesText = [], pageImageRects = [], pageSizes = [];
       for (var p = 1; p <= pdf.numPages; p++) {
         var page = await pdf.getPage(p);
         try {
@@ -428,7 +428,11 @@
               ops.fnArray, ops.argsArray, window.pdfjsLib.OPS);
             var anns = await page.getAnnotations();
             markRects = markRects.concat(window.ExamParser.pdfAnnotationRects(anns));
-          } catch (markError) { markRects = []; }
+            var vp0 = page.getViewport({ scale: 1 });
+            pageSizes[p - 1] = { w: vp0.width, h: vp0.height };
+            pageImageRects[p - 1] = window.ExamParser.pdfImageRects(
+              ops.fnArray, ops.argsArray, window.pdfjsLib.OPS, vp0.width, vp0.height);
+          } catch (markError) { markRects = []; pageImageRects[p - 1] = []; }
           heartbeat();
           /* إعادة بناء الأسطر من الإحداثيات: كسور وأسس ومسافات زي الملف */
           var pageLines = window.ExamParser.pdfItemsToLines(content.items, markRects);
@@ -440,6 +444,27 @@
         if (onProgress) onProgress(p, pdf.numPages);
         /* نفَس للواجهة بين الصفحات عشان ملف كبير ما يجمّدش التليفون */
         if (p % 5 === 0) await new Promise(function (resolve) { setTimeout(resolve, 0); });
+      }
+      /* ترويسة/تذييل متكرر في كل صفحة (اسم المادة/الشيت) مش سؤال:
+         نشيل السطر اللي بيظهر في نص الصفحات على الأقل ومش سؤال/اختيار */
+      if (pagesText.length > 1) {
+        var lineCount = {};
+        pagesText.forEach(function (pt) {
+          var seen = {};
+          pt.split("\n").forEach(function (ln) {
+            var k = ln.trim();
+            if (k && !seen[k]) { seen[k] = 1; lineCount[k] = (lineCount[k] || 0) + 1; }
+          });
+        });
+        var repeatAt = Math.max(2, Math.ceil(pagesText.length / 2));
+        pagesText = pagesText.map(function (pt) {
+          return pt.split("\n").filter(function (ln) {
+            var k = ln.trim();
+            return !(lineCount[k] >= repeatAt && k.length < 120 &&
+              !/^\s*(?:سؤال|question|q)?\s*[\(\[]?\s*[A-Za-z]?\d{1,4}\s*[\)\]\.\-:：]/i.test(k) &&
+              !/^\s*[\(\[]?\s*[a-hA-Hأبجدهوزح]\s*[\)\]\.\-:：]/.test(k));
+          }).join("\n");
+        });
       }
       var text = pagesText.join("\n");
       var questions = window.ExamParser.parseTextToQuestions(text);
@@ -496,6 +521,88 @@
           questions = merged;
         }
       }
+      /* صور الأسئلة: نقصّ رسمة كل صفحة ونربطها بسؤالها (دايرة/شكل/جدول)
+         مضغوطة، بسقف حجم يحمي مستند Firestore. فشل الصور ما يبوّظش الرفع */
+      try {
+        var totalRects = pageImageRects.reduce(function (n, r) { return n + (r ? r.length : 0); }, 0);
+        if (questions.length && totalRects && totalRects <= 80) {
+          var figRe = /figure|shown|circuit|diagram|graph|table|image|picture|الشكل|الصورة|الدائرة|الدايرة|الرسمة|الجدول|المخطط/i;
+          var pageQs = pagesText.map(function (pt) {
+            return window.ExamParser.parseTextToQuestions(pt);
+          });
+          var flat = [];
+          pageImageRects.forEach(function (rects, pi) {
+            (rects || []).forEach(function (r) { flat.push({ page: pi + 1, rect: r }); });
+          });
+          var candidates = questions.filter(function (q) { return figRe.test(q.text || ""); });
+          var plan = []; // {q, page, rect}
+          if (candidates.length && candidates.length === flat.length) {
+            candidates.forEach(function (q, i) { plan.push({ q: q, page: flat[i].page, rect: flat[i].rect }); });
+          } else {
+            var usedQ = new Set();
+            pageQs.forEach(function (pqs, pi) {
+              var rects = pageImageRects[pi] || [];
+              if (!rects.length || !pqs.length) return;
+              var targets = [];
+              pqs.forEach(function (pq) {
+                var match = questions.find(function (q) {
+                  return !usedQ.has(q) && pq.number && q.number === pq.number &&
+                    String(q.text || "").slice(0, 40) === String(pq.text || "").slice(0, 40);
+                }) || questions.find(function (q) {
+                  return !usedQ.has(q) && pq.number && q.number === pq.number;
+                });
+                if (match) { usedQ.add(match); targets.push(match); }
+              });
+              if (targets.length === 1 && rects.length >= 1) {
+                plan.push({ q: targets[0], page: pi + 1, rect: rects[0] });
+              } else if (targets.length === rects.length) {
+                targets.forEach(function (q, i) { plan.push({ q: q, page: pi + 1, rect: rects[i] }); });
+              } else {
+                targets.filter(function (q) { return figRe.test(q.text || ""); })
+                  .forEach(function (q, i) {
+                    if (rects[i]) plan.push({ q: q, page: pi + 1, rect: rects[i] });
+                  });
+              }
+            });
+          }
+          var budget = 650 * 1024;
+          for (var pli = 0; pli < plan.length && budget > 0; pli++) {
+            var item = plan[pli];
+            if (item.q.image) continue;
+            var pg = await pdf.getPage(item.page);
+            try {
+              var size = pageSizes[item.page - 1] || { w: 612, h: 792 };
+              var scale = Math.min(2.2, 1400 / size.w);
+              var viewport = pg.getViewport({ scale: scale });
+              var canvas = document.createElement("canvas");
+              canvas.width = Math.ceil(viewport.width);
+              canvas.height = Math.ceil(viewport.height);
+              var ctx = canvas.getContext("2d");
+              ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+              await pg.render({ canvasContext: ctx, viewport: viewport }).promise;
+              var pad = 8;
+              var sx = Math.max(0, (item.rect.x1 - pad) * scale);
+              var sy = Math.max(0, (size.h - item.rect.y2 - pad) * scale);
+              var sw = Math.min(canvas.width - sx, (item.rect.x2 - item.rect.x1 + pad * 2) * scale);
+              var sh = Math.min(canvas.height - sy, (item.rect.y2 - item.rect.y1 + pad * 2) * scale);
+              if (sw > 30 && sh > 20) {
+                var outW = Math.min(900, Math.round(sw));
+                var out = document.createElement("canvas");
+                out.width = outW; out.height = Math.max(1, Math.round(sh * outW / sw));
+                var octx = out.getContext("2d");
+                octx.fillStyle = "#fff"; octx.fillRect(0, 0, out.width, out.height);
+                octx.drawImage(canvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
+                var url = out.toDataURL("image/jpeg", 0.82);
+                if (url.length > 160 * 1024) url = out.toDataURL("image/jpeg", 0.62);
+                if (url.length <= budget) { item.q.image = url; budget -= url.length; }
+                out.width = 0; out.height = 0;
+              }
+              canvas.width = 0; canvas.height = 0;
+            } finally { if (pg.cleanup) pg.cleanup(); }
+            heartbeat();
+          }
+        }
+      } catch (imgError) { /* الأسئلة من غير صور أحسن من رفع يقع */ }
       if (!questions.length && text.replace(/\s/g, "").length < 40) {
         var scanned = new Error("pdf-scanned-no-text");
         scanned.code = "pdf-scanned-no-text";
