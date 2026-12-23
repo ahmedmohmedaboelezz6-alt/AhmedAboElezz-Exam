@@ -44,7 +44,7 @@
      («b)» / «==) d) -» / «©)») وعلامات الصح وبقايا ترويسة الصفحة،
      وصلّح غلطات OCR المشهورة في كلمة Illness. */
   function cleanChoiceText(value) {
-    var t = stripMarks(value);
+    var t = stripMarks(value).replace(/\u2212/g, "-");
     t = t.replace(/\s*(?:J\w*\\?\s*)?DELTA\s+UNIVERSITY[\s\S]*$/i, "")
          .replace(/\s+\S{0,5}ELTA\s+\S*UNIVERSITY[\s\S]*$/i, "")
          .replace(/\s+J\w*\\[\s\S]*$/, "")
@@ -57,7 +57,8 @@
       t = t.replace(/^[\s=\-–—_+|/\\©¢]+(?=[a-hA-H]\s*[\)\]\.\-:：])/, "")
            .replace(/^==+\s*\)\s*(?:[a-hA-H]\s*[\)\]\.\-:：])?\s*[-–—]?\s*/, "")
            .replace(/^[\(\[]?\s*[a-hA-H©¢]\s*[\)\]\.\-:：]\s*/, "")
-           .replace(/^[\s=\-–—_+|/\\]+/, "")
+           .replace(/^[\s=_+|/\\]+/, "")
+           .replace(/^[-–—]+\s+(?![0-9])/, "")
            .trim();
       if (t === before) break;
     }
@@ -422,7 +423,7 @@
         var nextQ = (lines[li + 1] || "").match(QUESTION_RE);
         if (nextQ && parseInt(nextQ[1], 10) === parseInt(qm[1], 10) &&
             qm[2].length < 60 && !/[؟?]/.test(qm[2])) {
-          pushCurrent(); flushTF(); currentSection = stripMarks(qm[2]);
+          pushCurrent(); flushTF(); currentSection = stripMarks(qm[2]).replace(/^[:：\-\s]+/, "");
           sectionKind = ""; continue;
         }
         newQuestion(qm[2], parseInt(qm[1], 10)); continue;
@@ -464,7 +465,6 @@
     pushCurrent(); flushTF();
 
     if (keyLines.length) parseAnswerKey(keyLines.join("\n"), questions);
-    questions.forEach(function (q) { delete q.sourceNumber; });
     var out = questions.filter(function (q) {
       return q.text && (q.type === "essay" || q.choices.length >= 2);
     });
@@ -731,6 +731,55 @@
       }
     }
     return out;
+  }
+
+  /* صور الشكل بس: اللوجو في الترويسة أعلى الصفحة وأي صورة متكررة
+     بنفس المكان في صفحات كتير (لوجو/علامة مائية) مش صورة سؤال.
+     إحداثيات PDF أصلها أسفل الشمال، فأعلى الصفحة y كبير. */
+  function filterFigureRects(rectsByPage, pageSizes) {
+    var pages = Array.isArray(rectsByPage) ? rectsByPage : [];
+    var sizes = Array.isArray(pageSizes) ? pageSizes : [];
+    var seen = {};
+    pages.forEach(function (rects) {
+      var keys = {};
+      (rects || []).forEach(function (r) {
+        var k = [r.x1, r.y1, r.x2, r.y2].map(function (v) {
+          return Math.round(v / 4);
+        }).join(",");
+        if (!keys[k]) { keys[k] = 1; seen[k] = (seen[k] || 0) + 1; }
+      });
+    });
+    var repeatAt = Math.max(2, Math.ceil(pages.length / 2));
+    return pages.map(function (rects, pi) {
+      var pageH = sizes[pi] && sizes[pi].h ? sizes[pi].h : 0;
+      return (rects || []).filter(function (r) {
+        var k = [r.x1, r.y1, r.x2, r.y2].map(function (v) {
+          return Math.round(v / 4);
+        }).join(",");
+        if (pages.length > 1 && seen[k] >= repeatAt) return false;
+        if (pageH && r.y1 > pageH * 0.86) return false; /* ترويسة/لوجو */
+        if (pageH && r.y2 < pageH * 0.045) return false; /* تذييل */
+        return true;
+      }).sort(function (a, b) {
+        return (b.y2 - a.y2) || (a.x1 - b.x1); /* من فوق لتحت = ترتيب الملف */
+      });
+    });
+  }
+  /* كل صورة لأقرب سؤال فوقها في نفس الصفحة (الشكل بييجي تحت سؤاله)،
+     ولو الصورة فوق أول سؤال تروح لأقرب سؤال تحتها. anchors: [{y, q}] */
+  function assignFigureRects(rects, anchors) {
+    var list = (anchors || []).filter(function (a) { return a && a.q; });
+    if (!list.length) return [];
+    return (rects || []).map(function (r) {
+      var above = null, below = null;
+      list.forEach(function (a) {
+        var d = a.y - r.y2;
+        if (d >= -6 && (!above || d < above.d)) above = { q: a.q, d: d };
+        if (d < -6 && (!below || -d < below.d)) below = { q: a.q, d: -d };
+      });
+      var pick = above || below;
+      return pick ? { q: pick.q, rect: r } : null;
+    }).filter(Boolean);
   }
 
   function pdfAnnotationRects(annotations) {
@@ -1360,6 +1409,7 @@
     parseTextToQuestions: parseTextToQuestions, parseDelimited: parseDelimited,
     rowsToQuestions: rowsToQuestions, jsonToQuestions: jsonToQuestions,
     pdfHighlightRects: pdfHighlightRects, pdfAnnotationRects: pdfAnnotationRects, pdfImageRects: pdfImageRects,
+    filterFigureRects: filterFigureRects, assignFigureRects: assignFigureRects,
     isPdfItemHighlighted: isPdfItemHighlighted, pdfItemsToLines: pdfItemsToLines,
     escapeHtml: escapeHtml, textDirection: textDirection, choiceLabel: choiceLabel,
     normalizeMathText: normalizeMathText, formatMathHtml: formatMathHtml,

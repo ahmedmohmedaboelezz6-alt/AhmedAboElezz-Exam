@@ -447,7 +447,7 @@
     try {
       pdf = await loadingTask.promise;
       heartbeat();
-      var pagesText = [], pageImageRects = [], pageSizes = [];
+      var pagesText = [], pageImageRects = [], pageSizes = [], pageAnchors = [];
       for (var p = 1; p <= pdf.numPages; p++) {
         var page = await pdf.getPage(p);
         try {
@@ -471,6 +471,13 @@
           /* إعادة بناء الأسطر من الإحداثيات: كسور وأسس ومسافات زي الملف */
           var pageLines = window.ExamParser.pdfItemsToLines(content.items, markRects);
           pagesText.push(pageLines.join("\n"));
+          /* أماكن بدايات الأسئلة في الصفحة عشان كل صورة تروح لسؤالها */
+          pageAnchors[p - 1] = (content.items || []).filter(function (item) {
+            return item && /^\s*(?:question\s*)?[\(\[]?\s*\d{1,4}\s*[\)\]\.\-:]\s*\S/i
+              .test(String(item.str || ""));
+          }).map(function (item) {
+            return { y: item.transform[5], x: item.transform[4] };
+          }).sort(function (a, b) { return b.y - a.y; });
         } finally {
           if (page.cleanup) page.cleanup();
         }
@@ -558,48 +565,78 @@
       /* صور الأسئلة: نقصّ رسمة كل صفحة ونربطها بسؤالها (دايرة/شكل/جدول)
          مضغوطة، بسقف حجم يحمي مستند Firestore. فشل الصور ما يبوّظش الرفع */
       try {
-        var totalRects = pageImageRects.reduce(function (n, r) { return n + (r ? r.length : 0); }, 0);
-        if (questions.length && totalRects && totalRects <= 80) {
+        var filteredRects = window.ExamParser.filterFigureRects(pageImageRects, pageSizes);
+        var totalRects = filteredRects.reduce(function (n, r) { return n + (r ? r.length : 0); }, 0);
+        if (questions.length && totalRects <= 80) {
           var figRe = /figure|shown|circuit|diagram|graph|table|image|picture|الشكل|الصورة|الدائرة|الدايرة|الرسمة|الجدول|المخطط/i;
           var pageQs = pagesText.map(function (pt) {
             return window.ExamParser.parseTextToQuestions(pt);
           });
-          var flat = [];
-          pageImageRects.forEach(function (rects, pi) {
-            (rects || []).forEach(function (r) { flat.push({ page: pi + 1, rect: r }); });
-          });
-          var candidates = questions.filter(function (q) { return figRe.test(q.text || ""); });
           var plan = []; // {q, page, rect}
-          if (candidates.length && candidates.length === flat.length) {
-            candidates.forEach(function (q, i) { plan.push({ q: q, page: flat[i].page, rect: flat[i].rect }); });
-          } else {
-            var usedQ = new Set();
-            pageQs.forEach(function (pqs, pi) {
-              var rects = pageImageRects[pi] || [];
-              if (!rects.length || !pqs.length) return;
-              var targets = [];
-              pqs.forEach(function (pq) {
-                var match = questions.find(function (q) {
-                  return !usedQ.has(q) && pq.number && q.number === pq.number &&
-                    String(q.text || "").slice(0, 40) === String(pq.text || "").slice(0, 40);
-                }) || questions.find(function (q) {
-                  return !usedQ.has(q) && pq.number && q.number === pq.number;
-                });
-                if (match) { usedQ.add(match); targets.push(match); }
+          var usedQ = new Set();
+          pageQs.forEach(function (pqs, pi) {
+            var rects = filteredRects[pi] || [];
+            if (!rects.length || !pqs.length) return;
+            var targets = [];
+            pqs.forEach(function (pq) {
+              var match = questions.find(function (q) {
+                return !usedQ.has(q) && pq.number && q.number === pq.number &&
+                  String(q.text || "").slice(0, 40) === String(pq.text || "").slice(0, 40);
+              }) || questions.find(function (q) {
+                return !usedQ.has(q) && pq.number && q.number === pq.number;
               });
-              if (targets.length === 1 && rects.length >= 1) {
-                plan.push({ q: targets[0], page: pi + 1, rect: rects[0] });
-              } else if (targets.length === rects.length) {
-                targets.forEach(function (q, i) { plan.push({ q: q, page: pi + 1, rect: rects[i] }); });
-              } else {
-                targets.filter(function (q) { return figRe.test(q.text || ""); })
-                  .forEach(function (q, i) {
-                    if (rects[i]) plan.push({ q: q, page: pi + 1, rect: rects[i] });
-                  });
-              }
+              if (match) { usedQ.add(match); targets.push(match); }
             });
-          }
-          var budget = 650 * 1024;
+            if (!targets.length) return;
+            var anchors = pageAnchors[pi] || [];
+            if (anchors.length === targets.length) {
+              window.ExamParser.assignFigureRects(rects,
+                targets.map(function (q, i) { return { q: q, y: anchors[i].y }; }))
+                .forEach(function (a) {
+                  if (!plan.some(function (x) { return x.q === a.q; })) {
+                    plan.push({ q: a.q, page: pi + 1, rect: a.rect });
+                  }
+                });
+            } else if (targets.length === 1) {
+              /* سؤال واحد وصور كتير: الشكل اللي تحت السؤال، مش اللوجو فوق */
+              var anchorY = anchors.length ? anchors[0].y : null;
+              var below = anchorY == null ? rects
+                : rects.filter(function (r) { return r.y2 <= anchorY + 6; });
+              var pick = (below.length ? below : rects)[0];
+              if (pick) plan.push({ q: targets[0], page: pi + 1, rect: pick });
+            } else {
+              var figTargets = targets.filter(function (q) { return figRe.test(q.text || ""); });
+              var list = figTargets.length ? figTargets : targets;
+              list.forEach(function (q, i) {
+                if (rects[i]) plan.push({ q: q, page: pi + 1, rect: rects[i] });
+              });
+            }
+          });
+          /* شكل مرسوم بخطوط (مش صورة مضمّنة): نقصّ منطقة الصفحة
+             اللي تحت السؤال لحد السؤال اللي بعده، فالشكل يظهر برضه */
+          pageQs.forEach(function (pqs, pi) {
+            var anchors = pageAnchors[pi] || [];
+            var size = pageSizes[pi] || { w: 612, h: 792 };
+            pqs.forEach(function (pq, qi) {
+              if (!figRe.test(pq.text || "")) return;
+              var match = questions.find(function (q) {
+                return pq.number && q.number === pq.number &&
+                  String(q.text || "").slice(0, 40) === String(pq.text || "").slice(0, 40);
+              }) || questions.find(function (q) {
+                return pq.number && q.number === pq.number;
+              });
+              if (!match || match.image ||
+                  plan.some(function (x) { return x.q === match; })) return;
+              var anchorY = anchors[qi] ? anchors[qi].y
+                : (anchors.length ? anchors[anchors.length - 1].y : size.h * 0.8);
+              var nextY = anchors[qi + 1] ? anchors[qi + 1].y + 14 : 54;
+              var top = anchorY - 16;
+              if (top - nextY < 70) return;
+              plan.push({ q: match, page: pi + 1, rect: {
+                x1: 36, x2: size.w - 36, y1: nextY, y2: top } });
+            });
+          });
+        var budget = 650 * 1024;
           for (var pli = 0; pli < plan.length && budget > 0; pli++) {
             var item = plan[pli];
             if (item.q.image) continue;

@@ -374,7 +374,7 @@ body.message-open{overflow:hidden}
 .dulms-mobile-bar{display:none}
 .dulms-qs{padding:12px 10px;background:#fff}
 .dulms-q{display:flex;background:#d9edf7;border:1px solid #bcdff0;margin-bottom:22px;min-height:120px;scroll-margin-top:12px;color:#333;max-width:100%;box-sizing:border-box}
-.dulms-meta{width:100px;padding:12px 10px;font-size:9px;color:#444;border-right:1px solid #aac;flex:none;line-height:1.6;margin:12px 0}
+.dulms-meta{width:100px;min-width:78px;flex:0 1 100px;overflow-wrap:anywhere;padding:12px 10px;font-size:9px;color:#444;border-right:1px solid #aac;flex:none;line-height:1.6;margin:12px 0}
 .dulms-meta .dulms-flag,.dulms-meta .dulms-report{cursor:pointer;display:block;background:none;border:0;color:#444;font-size:9px;padding:0;min-height:0;box-shadow:none;text-align:left;font-weight:normal;border-radius:0}
 .dulms-meta .dulms-flag.on{color:#e67e22;font-weight:bold}
 .dulms-body{padding:12px 14px;flex:1 1 auto;font-size:10px;min-width:0;overflow-wrap:anywhere}
@@ -465,7 +465,7 @@ body.dulms-shell-on{padding-top:54px}
 }
 body.dulms-in-exam{padding-top:0}
 body.dulms-in-exam .dulms-shell-top,body.dulms-in-exam .dulms-shell-side{display:none}
-@media(min-width:901px){body.dulms-in-exam main{margin-left:0}}
+body.dulms-in-exam main{margin-left:auto;margin-right:auto;max-width:100%}
 .quiz-info{background:#f4f6f8;color:#444;text-align:left}
 .quiz-crumb{color:#888;font-size:13px;margin-bottom:8px}
 .quiz-info h2{color:#333;font-size:26px;margin:0}
@@ -489,10 +489,10 @@ body.dulms-in-exam .dulms-shell-top,body.dulms-in-exam .dulms-shell-side{display
 /* ترقيم متسلسل + منع قص النص يمين على الموبايل */
 .dulms,.dulms-app,.dulms-main,.dulms-qs,.dulms-q,.dulms-body{min-width:0;max-width:100%}
 .dulms-q{overflow:hidden}
-.dulms-meta{flex:0 1 100px;min-width:0;overflow-wrap:anywhere}
+.dulms-meta{flex:0 0 100px;min-width:100px;overflow-wrap:anywhere}
 .dulms-pr,.dulms-section,.dulms-o,.dulms-o .dulms-m{white-space:normal;word-break:break-word;overflow-wrap:anywhere;max-width:100%}
 .dulms-o .dulms-m{flex:1 1 0}
-@media(max-width:700px){.dulms-meta{flex-basis:62px}.dulms-body{flex:1 1 0}}
+@media(max-width:700px){.dulms-meta{flex:0 0 72px;min-width:72px}.dulms-body{flex:1 1 0}}
 
 /* استكمال امتحان ما خلّصش: شريط أصفر واضح */
 .resume-banner{background:#fff3b0;border:2px solid #f5b335;color:#5c4300;border-radius:16px;padding:16px;margin:14px 0;box-shadow:0 4px 16px rgba(245,179,53,.35)}
