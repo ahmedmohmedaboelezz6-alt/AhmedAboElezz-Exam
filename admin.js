@@ -899,6 +899,7 @@
           if (q.number) out.number = q.number;
           if (q.choiceLabels) out.choiceLabels = q.choiceLabels;
           if (q.section) out.section = q.section;
+          if (typeof q.image === "string" && /^data:image\//.test(q.image)) out.image = q.image;
           return out;
         }),
         questionCount: ready.length,

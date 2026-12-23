@@ -231,7 +231,7 @@
         }
         questions.push(current);
       } else if (current.text && wasExplicit &&
-          (kind === "essay" || /^(?:define|discuss|describe|explain|list|mention|compare|contrast|differentiate|enumerate|اشرح|ناقش|عرّف|عرف|اذكر|قارن)\b/i.test(current.text))) {
+          (kind === "essay" || /^(?:define|discuss|describe|explain|list|mention|compare|contrast|differentiate|enumerate|find|solve|calculate|determine|compute|derive|prove|draw|sketch|design|analy[sz]e|evaluate|obtain|show|verify|اشرح|ناقش|عرّف|عرف|اذكر|قارن|احسب|أوجد|اوجد|حل|ارسم|صمم|برهن|استنتج|بين|أثبت|اثبت)(?:\b|\s)/i.test(current.text) || /[؟?]\s*$/.test(current.text))) {
         /* المقالي يدخل بمجال إجابة بس، من غير إجابة جاهزة ولا درجة اختياري */
         current.type = "essay"; current.choices = []; current.correctIndex = -1;
         delete current.choiceLabels;
@@ -344,6 +344,8 @@
           line.length < 120 && !QUESTION_RE.test(line)) continue;
       line = line.replace(/\s*\|?\s*\S{0,4}DELTA\s+UNIVERSITY[\s\S]*$/i, "").trim();
       if (!line) continue;
+      if (/^[-_—–=·.\s]{8,}$/.test(line)) continue; /* سطور إجابة منقطة في الشيت */
+      if (/^\d{1,4}$/.test(line)) continue; /* رقم صفحة لوحده */
       if (/^LECTURE\s+\d+\s+OF\s+\d+/i.test(line)) { pushCurrent(); flushTF(); sectionKind = ""; continue; }
       if (/^\d+\s*MCQ\b/i.test(line) || /^Lecture\s+\d+\b.*\bMCQ\b/i.test(line)) continue;
       if (/^Contents\b/i.test(line) || /^Lectures\s+MCQ\b/i.test(line)) continue;
@@ -414,7 +416,17 @@
       }
 
       var qm = line.match(QUESTION_RE);
-      if (qm && qm[2].length > 2) { newQuestion(qm[2], parseInt(qm[1], 10)); continue; }
+      if (qm && qm[2].length > 2) {
+        /* عنوان قسم مرقّم («1. KVL & KCL») والسؤال اللي بعده بنفس الرقم:
+           العنوان قسم مش سؤال، والسؤال الحقيقي هو اللي بعده */
+        var nextQ = (lines[li + 1] || "").match(QUESTION_RE);
+        if (nextQ && parseInt(nextQ[1], 10) === parseInt(qm[1], 10) &&
+            qm[2].length < 60 && !/[؟?]/.test(qm[2])) {
+          pushCurrent(); flushTF(); currentSection = stripMarks(qm[2]);
+          sectionKind = ""; continue;
+        }
+        newQuestion(qm[2], parseInt(qm[1], 10)); continue;
+      }
       var sm = line.match(QUESTION_WORD_RE);
       if (sm) {
         newQuestion(line.replace(/^(?:سؤال|question)\s*\d*\s*[:：\-]?\s*/i, ""),
@@ -687,6 +699,40 @@
   }
 
   /* تعليقات التظليل/الخط/الدائرة من برامج PDF (Acrobat وغيره) */
+  /* مستطيلات الصور المضمّنة في صفحة PDF (رسمة دايرة/شكل/جدول):
+     الصورة بتترسم في مربع الوحدة تحت مصفوفة التحويل الحالية */
+  function pdfImageRects(fnArray, argsArray, OPS, pageW, pageH) {
+    if (!fnArray || !OPS) return [];
+    var ctm = [1, 0, 0, 1, 0, 0], stack = [], out = [];
+    function mul(m, n) {
+      return [m[0] * n[0] + m[1] * n[2], m[0] * n[1] + m[1] * n[3],
+              m[2] * n[0] + m[3] * n[2], m[2] * n[1] + m[3] * n[3],
+              m[4] * n[0] + m[5] * n[2] + n[4], m[4] * n[1] + m[5] * n[3] + n[5]];
+    }
+    var IMG_OPS = [OPS.paintImageXObject, OPS.paintInlineImageXObject,
+                   OPS.paintImageMaskXObject, OPS.paintJpegXObject].filter(function (x) { return x != null; });
+    for (var i = 0; i < fnArray.length; i++) {
+      var f = fnArray[i], a = argsArray[i];
+      if (f === OPS.save) stack.push(ctm.slice());
+      else if (f === OPS.restore) { var sv = stack.pop(); if (sv) ctm = sv; }
+      else if (f === OPS.transform && a) ctm = mul(a, ctm);
+      else if (IMG_OPS.indexOf(f) >= 0) {
+        var pts = [[0,0],[1,0],[0,1],[1,1]].map(function (pt) {
+          return [ctm[0]*pt[0] + ctm[2]*pt[1] + ctm[4],
+                  ctm[1]*pt[0] + ctm[3]*pt[1] + ctm[5]];
+        });
+        var xs = pts.map(function (pt) { return pt[0]; });
+        var ys = pts.map(function (pt) { return pt[1]; });
+        var r = { x1: Math.min.apply(null, xs), y1: Math.min.apply(null, ys),
+                  x2: Math.max.apply(null, xs), y2: Math.max.apply(null, ys) };
+        var w = r.x2 - r.x1, h = r.y2 - r.y1;
+        /* تجاهل أيقونات صغيرة وخلفية الصفحة الكاملة */
+        if (w >= 40 && h >= 30 && !(pageW && pageH && w > pageW * 0.92 && h > pageH * 0.92)) out.push(r);
+      }
+    }
+    return out;
+  }
+
   function pdfAnnotationRects(annotations) {
     var out = [];
     (annotations || []).forEach(function (ann) {
@@ -1305,7 +1351,7 @@
     HIGHLIGHT_MARK: HIGHLIGHT_MARK,
     parseTextToQuestions: parseTextToQuestions, parseDelimited: parseDelimited,
     rowsToQuestions: rowsToQuestions, jsonToQuestions: jsonToQuestions,
-    pdfHighlightRects: pdfHighlightRects, pdfAnnotationRects: pdfAnnotationRects,
+    pdfHighlightRects: pdfHighlightRects, pdfAnnotationRects: pdfAnnotationRects, pdfImageRects: pdfImageRects,
     isPdfItemHighlighted: isPdfItemHighlighted, pdfItemsToLines: pdfItemsToLines,
     escapeHtml: escapeHtml, textDirection: textDirection, choiceLabel: choiceLabel,
     normalizeMathText: normalizeMathText, formatMathHtml: formatMathHtml,
