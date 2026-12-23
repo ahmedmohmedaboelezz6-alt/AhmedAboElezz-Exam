@@ -391,19 +391,12 @@ match /examAppExams/{examId} {
   allow delete: if isAdmin();
 }
 
-// مفاتيح الإجابات: الطالب ينشئها مع امتحانه، والأدمن فقط يقرأها
+// مفاتيح الإجابات: الدرجة وPreview والأخطاء على طول في كل الامتحانات
+// (حتى القديمة اللي عمرها ما اتوافق عليها)، فالمفتاح مقروء للمسجلين
+// عشان الدرجة تتحسب محليًا فورًا من غير موافق ونشر من الإدارة.
+// درجة المقال بس يدوية من الأدمن.
 match /examAppAnswerKeys/{examId} {
-  // امتحان ملف مرفوع: الدرجة وPreview على طول، فالمفتاح مقروء للمسجلين.
-  // امتحان لوحة التحكم/الإجباري: المفتاح للأدمن بس.
-  allow get: if isAdmin()
-    || (examAppSignedIn()
-        && exists(/databases/$(database)/documents/examAppExams/$(examId))
-        && get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('examSource', '')
-           != 'admin'
-        && get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('mandatory', false)
-           != true
-        && get(/databases/$(database)/documents/examAppExams/$(examId)).data.get('createdByLevel', 1)
-           != 0);
+  allow get: if isAdmin() || examAppSignedIn();
   allow list: if isAdmin();
   allow create: if ((examAppNotBlocked() && examAppUploadsEnabled()) || isAdmin())
     && request.resource.data.createdBy == request.auth.uid
@@ -415,7 +408,8 @@ match /examAppAnswerKeys/{examId} {
   allow update, delete: if isAdmin();
 }
 
-// النتائج: الطالب يسلّم بلا درجة وبلا نشر، والأدمن فقط يوافق وينشر
+// النتائج: الطالب يسلّم، والدرجة الاختيارية تتحسب محليًا وتظهر على طول؛
+// الأدمن يكتب درجة المقال اليدوية بس لو موجودة
 // التسليم مقفول لو الامتحانات موقوفة أو الطالب محظور، وفي وضع عرض الأسئلة
 // بس الاستثناء الوحيد هو الامتحان الإجباري المستهدف للطالب ده. نتيجة
 // الإجباري لازم attemptId/attemptNumber مربوطين بمحاولة بدأت، ومعرّف
