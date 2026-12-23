@@ -358,18 +358,74 @@ function localAiAnswer(q){
  }
  return null;
 }
-async function wikiAi(q){
+function cleanAiText(txt){
+ /* ما نعرضش أبدًا نص خطأ/كوتا خام من الخدمة */
+ var t=String(txt||"").replace(/<[^>]+>/g," ")
+  .replace(/&quot;/g,'"').replace(/&amp;/g,"&").replace(/&#39;|&apos;/g,"'")
+  .replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&nbsp;/g," ")
+  .replace(/\s+/g," ").trim();
+ if(/free limit|quota|payment required|api key|rate.?limit|too many requests|unauthorized/i.test(t))return "";
+ return t;
+}
+function sleepAi(ms){return new Promise(function(r){setTimeout(r,ms)})}
+async function pollinationsOnce(messages,timeoutMs){
+ var ctrl=new AbortController(),timer=setTimeout(function(){ctrl.abort()},timeoutMs);
  try{
-  var res=await fetch("https://ar.wikipedia.org/w/api.php?action=query&list=search&format=json&origin=*&srlimit=3&srsearch="+encodeURIComponent(q.slice(0,120)));
-  var data=await res.json(),hits=((data.query||{}).search||[]);
-  if(!hits.length){
-   res=await fetch("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&origin=*&srlimit=3&srsearch="+encodeURIComponent(q.slice(0,120)));
-   data=await res.json();hits=((data.query||{}).search||[]);
+  var res=await fetch("https://text.pollinations.ai/openai",{method:"POST",
+   headers:{"Content-Type":"application/json"},signal:ctrl.signal,
+   body:JSON.stringify({model:"openai-fast",messages:messages})});
+  var raw=await res.text(),data=null;
+  try{data=JSON.parse(raw)}catch(e){}
+  if(res.ok&&data){
+   var ans=cleanAiText(data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content);
+   if(ans)return {answer:ans};
+   return {retry:true};
   }
-  if(!hits.length)return null;
-  return hits.map(function(h){return "• "+h.title+": "+h.snippet.replace(/<[^>]+>/g,"")}).join("\n")+
-   "\n\n(من ويكيبيديا، لأن خدمة الذكاء الاصطناعي مش متاحة دلوقتي)";
- }catch(e){return null}
+  var msg=String((data&&data.error&&data.error.message)||raw||"");
+  /* حد مجاني يومي/كوتا: إعادة المحاولة مش هتفيد، نروح للبديل على طول */
+  if(res.status===402||/free limit|quota/i.test(msg))return {quota:true};
+  if(res.status===429||res.status>=500)return {retry:true};
+  return {};
+ }catch(e){return {retry:true}}
+ finally{clearTimeout(timer)}
+}
+async function pollinationsAnswer(q){
+ var messages=[{role:"system",content:"انت مساعد ذكي في منصة امتحانات المهندس احمد ابو العز. جاوب بالعربي المصري البسيط وباختصار مفيد، وساعد في المذاكرة والأسئلة العامة. لو مش متأكد قول كده."}]
+  .concat(aiHistory);
+ var delays=[0,1800,4500];
+ for(var i=0;i<delays.length;i++){
+  if(delays[i])await sleepAi(delays[i]);
+  var r=await pollinationsOnce(messages,i===0?30000:20000);
+  if(r.answer)return r.answer+"\n\n🌐 (المعلومة دي مش في المكتبة، جبتها من النت)";
+  if(r.quota||!r.retry)return null;
+ }
+ return null;
+}
+async function wikiAi(q){
+ /* نشيل كلمات السؤال عشان بحث ويكيبيديا يلاقي الموضوع نفسه */
+ var query=q.replace(/ايه|إيه|ما هو|ما هي|من هو|من هي|اشرح|شرح|يعني|عرف|تعريف|ازاي|إزاي|ليه|امتى|فين|كام|هل|لو سمحت|من فضلك|قولي|عاوز|عايز/g," ")
+  .replace(/[؟?!.،,]/g," ").replace(/\s+/g," ").trim()||q;
+ var langs=["ar","en"];
+ for(var li=0;li<langs.length;li++){
+  try{
+   var lang=langs[li];
+   var res=await fetch("https://"+lang+".wikipedia.org/w/api.php?action=query&list=search&format=json&origin=*&srlimit=3&srsearch="+encodeURIComponent(query.slice(0,120)));
+   if(!res.ok)continue;
+   var data=await res.json(),hits=((data.query||{}).search||[]);
+   if(!hits.length)continue;
+   /* ملخص المقالة الأولى أنضف من مقتطفات البحث */
+   var title=hits[0].title,extract="";
+   try{
+    var sres=await fetch("https://"+lang+".wikipedia.org/api/rest_v1/page/summary/"+encodeURIComponent(title));
+    if(sres.ok){var sdata=await sres.json();extract=cleanAiText(sdata.extract)}
+   }catch(e){}
+   var body=extract?("• "+title+": "+extract.slice(0,700)):
+    hits.map(function(h){return "• "+h.title+": "+cleanAiText(h.snippet)}).filter(function(x){return x.length>4}).join("\n");
+   if(!cleanAiText(body))continue;
+   return body+"\n\n📖 (جبت لك دي من ويكيبيديا على طول، جرّب تسألني تاني بعد شوية لو عاوز شرح أبسط)";
+  }catch(e){}
+ }
+ return null;
 }
 async function sendAi(){
  var input=document.getElementById("aiInput"),q=input.value.trim();
@@ -384,21 +440,9 @@ async function sendAi(){
   if(libAns){wait.textContent=libAns;aiHistory.push({role:"assistant",content:libAns});
    speakAi(libAns);document.getElementById("aiChat").scrollTop=1e9;return}
  }catch(e){}
- var answer=null;
- try{
-  var ctrl=new AbortController(),timer=setTimeout(function(){ctrl.abort()},45000);
-  var res=await fetch("https://text.pollinations.ai/openai",{method:"POST",
-   headers:{"Content-Type":"application/json"},signal:ctrl.signal,
-   body:JSON.stringify({model:"openai",messages:[
-    {role:"system",content:"انت مساعد ذكي في منصة امتحانات المهندس احمد ابو العز. جاوب بالعربي المصري البسيط وباختصار مفيد، وساعد في المذاكرة والأسئلة العامة. لو مش متأكد قول كده."}
-   ].concat(aiHistory)})});
-  clearTimeout(timer);
-  if(res.ok){var data=await res.json();
-   answer=(data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content)||null;
-   if(answer)answer+="\n\n🌐 (المعلومة دي مش في المكتبة، جبتها من النت)"}
- }catch(e){}
+ var answer=await pollinationsAnswer(q);
  if(!answer)answer=await wikiAi(q);
- if(!answer)answer="معرفتش أجاوب دلوقتي، ممكن النت أو الخدمة واقفة. جرّب تاني بعد شوية، أو دور في «📚 المكتبة» هتلاقي أدوات ومصطلحات كتير.";
+ if(!answer)answer="معرفتش أوصل لإجابة دلوقتي 🙏 جرّب تسألني تاني بعد شوية بصيغة أبسط، أو اسأل عن مصطلح/تحويل وهجاوبك من المكتبة على طول.";
  wait.textContent=answer;
  aiHistory.push({role:"assistant",content:answer});aiHistory=aiHistory.slice(-8);
  speakAi(answer);
