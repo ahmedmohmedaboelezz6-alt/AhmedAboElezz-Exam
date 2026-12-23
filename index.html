@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>المهندس احمد ابو العز — الامتحانات</title>
-<link rel="stylesheet" href="style.css?v=46">
+<link rel="stylesheet" href="style.css?v=47">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
@@ -136,11 +136,16 @@
         <button type="button" data-shell-tab="results">🏆 نتايج <small>Exams &amp; Grades</small></button>
         <button type="button" data-shell-tab="mistakes">📋 قايمة أخطائي <small>My Mistakes</small></button>
         <button type="button" data-shell-tab="messages">✉️ رسائلي <small>Messages</small></button>
-        <button type="button" data-shell-tab="audio">🎧 صوتيات <small>Audio</small></button>
         <button type="button" data-shell-tab="suggest">💡 اقتراح عمل للمطور <small>اطلب تطوير حاجة</small></button>
         <button type="button" data-shell-tab="profile">👤 بياناتي <small>Personal Information</small></button>
       </nav>
     </aside>
+<!-- صوتيات فوق على طول، مش في قائمة الجنب: صوت بس، من غير أي فيديو ظاهر -->
+    <section id="tab-audio" class="card audio-top">
+      <h2>🎧 صوتيات</h2>
+      <p class="muted small">دوس تشغيل واسمع الصوت بس، من غير فيديو.</p>
+      <div id="audioList"><p class="muted">بنحمّل الصوتيات…</p></div>
+    </section>
     <section class="card student-profile" id="studentProfileCard" dir="ltr">
       <div class="profile-head">
         <img id="whoPhoto" class="profile-photo hidden" alt="">
@@ -173,7 +178,6 @@
       <button data-tab="exams" class="active">الامتحانات</button>
       <button data-tab="upload">رفع ملف أسئلة</button>
       <button data-tab="messages">رسائلي <span class="badge count hidden" id="messagesBadge">0</span></button>
-      <button data-tab="audio">صوتيات</button>
       <button data-tab="results">نتائجي</button>
       <button data-tab="mistakes">أخطائي</button>
       <button data-tab="suggest">اقتراح عمل للمطور</button>
@@ -352,12 +356,6 @@
       <div id="messagesList"><p class="muted">بنحمّل رسائلك…</p></div>
     </section>
 
-    <!-- صوتيات: صوت بس، من غير أي فيديو ظاهر -->
-    <section id="tab-audio" class="card hidden">
-      <h2>صوتيات</h2>
-      <p class="muted small">دوس تشغيل واسمع الصوت بس، من غير فيديو.</p>
-      <div id="audioList"><p class="muted">بنحمّل الصوتيات…</p></div>
-    </section>
 
     <!-- اقتراح عمل للمطور: أي حد عاوز المهندس احمد ابو العز يطوّر أو
          يبني له حاجة يبعت طلبه هنا، ويوصل للإدارة ويقدر يرد عليه -->
@@ -432,7 +430,7 @@
 <script src="parser.js?v=19"></script>
 <script src="common.js?v=20"></script>
 <script src="parser-extra.js?v=4"></script>
-<script src="student.js?v=53"></script>
-<script src="app.js?v=4"></script>
+<script src="student.js?v=54"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

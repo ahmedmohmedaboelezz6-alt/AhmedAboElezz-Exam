@@ -1,0 +1,15 @@
+import assert from "node:assert";
+import fs from "node:fs";
+const html=fs.readFileSync(new URL("../index.html",import.meta.url),"utf8");
+const js=fs.readFileSync(new URL("../student.js",import.meta.url),"utf8");
+const app=fs.readFileSync(new URL("../app.js",import.meta.url),"utf8");
+const css=fs.readFileSync(new URL("../style.css",import.meta.url),"utf8");
+assert.ok(!html.includes('data-shell-tab="audio"'),"no audio in side menu");
+assert.ok(!html.includes('data-tab="audio"'),"no audio tab button");
+assert.ok(html.indexOf('id="tab-audio"')<html.indexOf('id="studentProfileCard"'),"audio at top");
+assert.ok(html.includes('class="card audio-top"')&&html.includes('id="audioList"'),"player list kept");
+assert.ok(!js.includes('"messages", "audio", "results"'),"tab switch keeps audio visible");
+assert.ok(!app.includes('"messages","audio","results"'),"assistant keeps audio visible");
+assert.ok(js.includes('$("tab-audio").classList.toggle("hidden", !pair[1])'),"admin show/hide still works");
+assert.ok(css.includes(".audio-top::before")&&css.includes(".audio-top::after"),"glowing sides");
+console.log("audio-top ok");

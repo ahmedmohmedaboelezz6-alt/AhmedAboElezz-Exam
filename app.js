@@ -171,7 +171,7 @@ function openAssistant(){
  ensureAssistantTab();
  document.querySelectorAll(".tabs button").forEach(function(b){b.classList.toggle("active",b.dataset.tab==="assistant")});
  document.querySelectorAll("[data-shell-tab]").forEach(function(b){b.classList.toggle("active",b.dataset.shellTab==="assistant")});
- ["exams","upload","messages","audio","results","suggest","library"].forEach(function(t){
+ ["exams","upload","messages","results","suggest","library"].forEach(function(t){
   var el=document.getElementById("tab-"+t);if(el)el.classList.add("hidden")});
  document.getElementById("tab-assistant").classList.remove("hidden");
  syncBottom("assistant");
