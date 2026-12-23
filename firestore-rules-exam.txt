@@ -15,7 +15,7 @@ function examAppStr(v, minLen, maxLen) {
   return v is string && v.size() >= minLen && v.size() <= maxLen;
 }
 function examAppLevel(v) {
-  return v is int && v >= 1 && v <= 4;
+  return v is int && v >= 1 && v <= 8;
 }
 // إعدادات التحكم: لو المستند لسه مش موجود، كل حاجة مفتوحة افتراضيًا
 function examAppUploadsEnabled() {
