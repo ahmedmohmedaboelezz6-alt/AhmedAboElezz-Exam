@@ -314,7 +314,8 @@ async function sendAi(){
    ].concat(aiHistory)})});
   clearTimeout(timer);
   if(res.ok){var data=await res.json();
-   answer=(data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content)||null}
+   answer=(data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content)||null;
+   if(answer)answer+="\n\n🌐 (المعلومة دي مش في المكتبة، جبتها من النت)"}
  }catch(e){}
  if(!answer)answer=await wikiAi(q);
  if(!answer)answer="معرفتش أجاوب دلوقتي، ممكن النت أو الخدمة واقفة. جرّب تاني بعد شوية، أو دور في «📚 المكتبة» هتلاقي أدوات ومصطلحات كتير.";
