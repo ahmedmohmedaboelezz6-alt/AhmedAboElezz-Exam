@@ -267,10 +267,20 @@
     if (!window.Tesseract) await loadScript(TESSERACT_SRC);
     if (!window.Tesseract) throw new Error("ocr-lib-missing");
     var sample = String(opts.textSample || "");
-    var arabic = (sample.match(/[\u0600-\u06FF]/g) || []).length;
-    var letters = (sample.match(/[A-Za-z\u0600-\u06FF]/g) || []).length;
-    var lang = (!letters || arabic > 20 && arabic / letters > 0.02)
-      ? "eng+ara" : "eng";
+    /* لغة الملف: اختيار الطالب من قائمة الرفع، أو كشف تلقائي من خط
+       النص (عربي/روسي/يوناني/عبري/صيني...)، وبيانات اللغة تتحمل
+       من CDN عند الحاجة بس عشان الرفع يفضل سريع */
+    var lang;
+    if (window.__examOcrLang && window.__examOcrLang !== "auto") {
+      lang = window.__examOcrLang;
+    } else if (window.detectExamOcrLang && sample.replace(/\s/g, "").length >= 40) {
+      lang = window.detectExamOcrLang(sample);
+    } else {
+      var arabic = (sample.match(/[\u0600-\u06FF]/g) || []).length;
+      var letters = (sample.match(/[A-Za-z\u0600-\u06FF]/g) || []).length;
+      lang = (!letters || arabic > 20 && arabic / letters > 0.02)
+        ? "eng+ara" : "eng";
+    }
     var total = pdf.numPages;
     var pages = new Array(total);
     var done = 0, failedPages = [];

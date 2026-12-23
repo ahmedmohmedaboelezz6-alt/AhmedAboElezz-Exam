@@ -4,7 +4,10 @@
   var LETTERS = ["أ", "ب", "ج", "د", "هـ", "و", "ز", "ح"];
   var LETTER_TO_INDEX = {
     "أ": 0, "إ": 0, "ا": 0, "آ": 0, "ب": 1, "ج": 2, "د": 3, "ه": 4, "هـ": 4, "و": 5, "ز": 6, "ح": 7,
-    a: 0, b: 1, c: 2, d: 3, e: 4, f: 5, g: 6, h: 7
+    a: 0, b: 1, c: 2, d: 3, e: 4, f: 5, g: 6, h: 7,
+    "α": 0, "β": 1, "γ": 2, "δ": 3, "ε": 4, "ζ": 5, "η": 6, "θ": 7,
+    "а": 0, "б": 1, "в": 2, "г": 3, "д": 4, "е": 5, "ж": 6, "з": 7,
+    "א": 0, "ב": 1, "ג": 2, "ד": 3, "ה": 4
   };
 
   function normalizeDigits(s) {
@@ -20,12 +23,19 @@
   var HIGHLIGHT_MARK = "\uE001";
   function stripMarks(s) {
     return clean(String(s || "").replace(/\*\*/g, "")
-      .replace(/[\uE001✓✔☑✅️]/g, "")
+      .replace(/[\uE001✓✔☑✅★☆●◉◎◍⬤🟢🟡🔴🔵🟠🟣]/g, "")
+      .replace(/__([^_]+)__/g, "$1")
+      .replace(/\[\s*[xX✓✔]\s*\]|\(\s*[xX✓✔]\s*\)|\{\s*[xX✓✔]\s*\}/g, " ")
+      .replace(/【\s*([^】]+?)\s*】/g, "$1")
       .replace(/\s+(?:Vv|VV|v\/|√|v|V)\s*$/, "")
       .replace(/^\*\s*/, ""));
   }
   function isMarked(s) {
-    return /\*\*[^*]+\*\*/.test(s) || /[\uE001✓✔☑✅]/.test(s) ||
+    return /\*\*[^*]+\*\*/.test(s) || /__[^_]+__/.test(s) ||
+      /[\uE001✓✔☑✅★●◉◎◍⬤🟢🟡🔴🔵🟠🟣]/.test(s) ||
+      /\[\s*[xX✓✔]\s*\]|\(\s*[xX✓✔]\s*\)|\{\s*[xX✓✔]\s*\}/.test(s) ||
+      /【[^】]+】/.test(s) || /^\s*(?:>>|»|➤|➜|→|←)\s*/.test(s) ||
+      /\(\s*(?:correct|right|الإجابة|الصحيحة|صحيحة)\s*\)/i.test(s) ||
       /\s(?:Vv|VV|v\/|√|v|V)\s*$/.test(String(s || "")) ||
       /^\s*\*/.test(s) || /\(\s*صح\s*\)/.test(s);
   }
@@ -73,10 +83,10 @@
   }
 
   /* علامة صح أو تظليل قبل حرف الاختيار: «✓ ب) القاهرة» */
-  var CHOICE_RE = /^\s*(?:[\uE001✓✔☑✅]|\*\*)?\s*[\(\[]?\s*([أإابجدهوزحa-hA-H])\s*([\)\]\.\-:：])\s*(.+)$/;
+  var CHOICE_RE = /^\s*(?:[\uE001✓✔☑✅★●◉◎⬤]|\*\*|__)?\s*[\(\[【]?\s*([أإابجدهوزحa-hA-Hαβγδεζηθабвгдежзאבגדה])\s*([\)\]\.\-:：】])\s*(.+)$/;
   var QUESTION_RE = /^\s*(?:سؤال|question|q)?\s*[\(\[]?\s*[A-Za-z]?(\d{1,4})\s*[\)\]\.\-:：]\s*(.+)$/i;
-  var ANSWER_RE = /^\s*(?:الإجابة\s*الصحيحة|الاجابة\s*الصحيحة|الإجابة\s*النهائية|الإجابة|الاجابة|الجواب|correct\s*answer|final\s*answer|answer|ans)\s*[:：\-]?\s*(.+)$/i;
-  var KEY_HEADER_RE = /(مفتاح\s*الإجابات|مفتاح\s*الاجابات|(?:final\s+)?answer\s*key|الإجابات\s*الصحيحة\s*[:：]?$|^Q#\s+Choice\b.*Final\s+Answer)/i;
+  var ANSWER_RE = /^\s*(?:الإجابة\s*الصحيحة|الاجابة\s*الصحيحة|الإجابة\s*النهائية|الإجابة|الاجابة|الجواب|الحل|correct\s*answer|final\s*answer|answer|ans|réponse|reponse|antwort|lösung|respuesta|solución|risposta|soluzione|cevap|yanıt|ответ|решение|відповідь|odpowiedź|resposta|antwoord|svaret|svar|vastaus|απάντηση|תשובה|उत्तर|คำตอบ|答え|答案|정답)\s*[:：\-»]?\s*(.+)$/i;
+  var KEY_HEADER_RE = /(مفتاح\s*الإجابات|مفتاح\s*الاجابات|نموذج\s*الإجابة|(?:final\s+)?answer\s*key|solutions?\s*key|الإجابات\s*الصحيحة\s*[:：]?$|corrigé|lösungen|respuestas\s*correctas|ключ\s*ответов|답안지|答案表|^Q#\s+Choice\b.*Final\s+Answer)/i;
   var FOOTER_RE = /(?:\bPage\s+\d+\s+of\s+\d+\s*$|صفحة\s+\d+\s+(?:من|\/)\s+\d+\s*$)/i;
   var SECTION_RE = /^\|?\s*(?:Part|Section|Chapter|الجزء|القسم|الباب)\s+[\dIVXivxأ-ي]+\s*[:：\-—]/i;
   /* «Question Bank» عنوان لا سؤال: كلمة سؤال/Question تحتاج رقمًا أو علامة */
@@ -147,8 +157,8 @@
     for (var i = 0; i < q.choices.length; i++) {
       if (stripMarks(q.choices[i]).toLowerCase() === target) { q.correctIndex = i; return true; }
     }
-    if (/^(صح|true|صواب)$/i.test(target) && q.choices.length === 2) { q.correctIndex = 0; return true; }
-    if (/^(خطأ|خطا|false)$/i.test(target) && q.choices.length === 2) { q.correctIndex = 1; return true; }
+    if (/^(صح|true|صواب|vrai|wahr|verdadero|vero|doğru|верно|правда|prawda|verdadeiro|waar|dogrudur|正しい|对|참)$/i.test(target) && q.choices.length === 2) { q.correctIndex = 0; return true; }
+    if (/^(خطأ|خطا|false|faux|falsch|falso|yanlış|неверно|ложь|fałsz|onwaar|間違い|错|거짓)$/i.test(target) && q.choices.length === 2) { q.correctIndex = 1; return true; }
     return false;
   }
 

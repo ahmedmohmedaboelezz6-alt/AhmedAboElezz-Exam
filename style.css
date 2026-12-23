@@ -90,6 +90,7 @@ button.ghost{background:transparent;border:1px solid var(--border);color:var(--t
 .badge.level{background:rgba(232,193,90,.16);color:var(--gold)}
 .badge.live{background:rgba(20,184,166,.16);color:var(--accent)}
 .badge.live::before{content:"● ";animation:pulseDot 1.6s ease-in-out infinite}
+.badge.count{background:#dc2626;color:#fff;min-width:22px;text-align:center;box-shadow:0 4px 12px rgba(220,38,38,.5)}
 .choice{display:block;width:100%;text-align:right;background:rgba(9,16,30,.8);border:2px solid var(--border);color:var(--text);margin:8px 0;font-weight:700;box-shadow:none}
 .choice:hover{border-color:var(--accent)}
 /* الاختيار أثناء الاختبار بلون محايد أزرق، مش أخضر، عشان ما يبانش كأنه إجابة صحيحة */
@@ -118,6 +119,36 @@ button.ghost{background:transparent;border:1px solid var(--border);color:var(--t
   border-radius:18px;padding:16px 18px;margin:16px 0;font-weight:800;animation:rise .5s ease both;
 }
 .notice{border:1px solid var(--border);background:rgba(9,16,30,.75);border-radius:16px;padding:16px;text-align:center;color:var(--muted);font-weight:700}
+/* شريط إشعارات الإدارة فوق خالص، ثابت وانت بتقلّب */
+.top-announce{
+  position:sticky;top:0;z-index:70;display:flex;align-items:center;gap:10px;
+  padding:10px 14px calc(10px + env(safe-area-inset-top,0px));
+  background:linear-gradient(90deg,rgba(185,138,46,.96),rgba(20,184,166,.94));
+  color:#08131f;font-weight:900;box-shadow:0 10px 28px rgba(0,0,0,.4);
+  animation:rise .45s ease both;overflow-wrap:anywhere;
+}
+.top-announce-bell{position:relative;flex:0 0 auto;font-size:23px;line-height:1}
+.announce-badge{
+  position:absolute;top:-9px;inset-inline-end:-11px;min-width:21px;height:21px;
+  padding:0 5px;border-radius:999px;background:#dc2626;color:#fff;border:2px solid #fff;
+  font-size:12px;font-weight:900;line-height:17px;text-align:center;
+  box-shadow:0 4px 12px rgba(220,38,38,.55);animation:pulseDot 1.4s ease-in-out infinite;
+}
+.top-announce-text{flex:1;min-width:0;font-size:15.5px;line-height:1.55;white-space:pre-wrap;cursor:pointer}
+.top-announce-count{flex:0 0 auto;color:rgba(8,19,31,.75);font-weight:900}
+.top-announce-close{
+  flex:0 0 auto;width:38px;height:38px;min-height:38px;padding:0;border-radius:50%;
+  background:rgba(8,19,31,.16);color:#08131f;font-size:24px;line-height:1;box-shadow:none;
+}
+.top-announce-close:hover{transform:none;box-shadow:none;background:rgba(8,19,31,.28)}
+@media(max-width:700px){.top-announce{padding-inline:10px;gap:8px}.top-announce-text{font-size:14.5px}}
+.visibility-options{display:grid;gap:8px;margin:8px 0}
+.visibility-options label{display:flex;align-items:center;gap:10px;margin:0;padding:13px 14px;
+  border:1px solid var(--border);border-radius:14px;background:rgba(9,16,30,.75);color:var(--text);cursor:pointer}
+.visibility-options input{width:22px;height:22px;min-height:22px;flex:0 0 auto;accent-color:var(--accent)}
+.visibility-students{max-height:240px;overflow:auto;border:1px solid var(--border);border-radius:14px;padding:8px;margin-top:8px}
+.visibility-students label{display:flex;align-items:center;gap:10px;margin:0;padding:10px;color:var(--text);cursor:pointer}
+.visibility-students input{width:22px;height:22px;min-height:22px;flex:0 0 auto;accent-color:var(--accent)}
 .switch-row{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:14px 0;border-bottom:1px solid rgba(120,150,200,.16)}
 .switch-row:last-child{border-bottom:0}
 .switch{position:relative;flex:0 0 auto;width:62px;height:34px}

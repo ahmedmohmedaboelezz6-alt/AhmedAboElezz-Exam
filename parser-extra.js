@@ -17,8 +17,14 @@ function normalizePatterns(text){
   if(m)return arMap[m[1]]+") "+m[2];
   m=line.match(/^\s*([1-6])\s*[\)\]]\s+(.+)$/);
   if(m&&line.length<220)return "abcdef"[+m[1]-1]+") "+m[2];
-  if(/^\s*(صح|صواب)\s*[\)\]\.]?\s*$/.test(line))return "a) True";
-  if(/^\s*(غلط|خطأ|خطا)\s*[\)\]\.]?\s*$/.test(line))return "b) False";
+  if(/^\s*(صح|صواب|true|vrai|wahr|verdadero|vero|doğru|верно|prawda|verdadeiro|waar)\s*[\)\]\.]?\s*$/i.test(line))return "a) True";
+  if(/^\s*(غلط|خطأ|خطا|false|faux|falsch|falso|yanlış|неверно|fałsz|onwaar)\s*[\)\]\.]?\s*$/i.test(line))return "b) False";
+  var circ=line.match(/^\s*([①②③④⑤⑥⑦⑧])\s*(.+)$/);
+  if(circ)return "abcdefgh"["①②③④⑤⑥⑦⑧".indexOf(circ[1])]+") "+circ[2];
+  var roman=line.match(/^\s*(i{1,3}|iv|v|vi{1,3})\s*[\)\.]\s+(.+)$/i);
+  if(roman&&line.length<220)return "abcdefgh"[{i:0,ii:1,iii:2,iv:3,v:4,vi:5,vii:6,viii:7}[roman[1].toLowerCase()]]+") "+roman[2];
+  line=line.replace(/\[\s*[xX]\s*\]\s*/g,"✓ ").replace(/\(\s*[xX]\s*\)\s*/g,"✓ ")
+    .replace(/[✗✘❌]/g,"").replace(/\s+[✗✘×]\s*$/,"");
   line=line.replace(/\(\s*([أبجدهو])\s*\)/g,function(_,c){return "("+arMap[c]+")"});
   line=line.replace(/\b(الإجابة|الاجابة|إجابة|Answer|Correct answer)\s*[:：]\s*([أبجدهو])\b/gi,function(_,k,c){return k+": "+arMap[c]});
   line=line.replace(/\b(الإجابة|الاجابة|إجابة|Answer|Correct answer)\s*[:：]\s*([1-6])\b/gi,function(_,k,c){return k+": "+"abcdef"[+c-1]});
@@ -103,7 +109,16 @@ function htmlText(html){
   if(/background[^;]*(yellow|#ff0|#ffff00|lime|green|#0f0)/i.test(x.getAttribute("style")||""))
    x.textContent=(window.ExamParser.HIGHLIGHT_MARK||"★")+x.textContent;
  });
- doc.querySelectorAll("mark").forEach(function(x){x.textContent=(window.ExamParser.HIGHLIGHT_MARK||"★")+x.textContent});
+ doc.querySelectorAll("mark,u,ins").forEach(function(x){x.textContent=(window.ExamParser.HIGHLIGHT_MARK||"★")+x.textContent});
+ doc.querySelectorAll("b,strong").forEach(function(x){
+   if(x.textContent.trim().length>1&&x.textContent.trim().length<220)
+     x.textContent="**"+x.textContent+"**";});
+ doc.querySelectorAll("[style]").forEach(function(x){
+  if(/background[^;]*(pink|orange|blue|red|cyan|magenta|#f0f|#0ff|#00f|#f00|rgb\(255,\s*255,\s*0\))/i.test(x.getAttribute("style")||""))
+   x.textContent=(window.ExamParser.HIGHLIGHT_MARK||"★")+x.textContent;
+  if(/text-decoration[^;]*underline|font-weight\s*:\s*(bold|[6-9]00)/i.test(x.getAttribute("style")||"")&&x.textContent.trim().length<220)
+   x.textContent="**"+x.textContent+"**";
+ });
  return (doc.body?doc.body.textContent:"")||"";
 }
 function rtfText(rtf){
@@ -111,10 +126,75 @@ function rtfText(rtf){
   .replace(/\\u(-?\d+)\??/g,function(_,n){return String.fromCharCode(+n<0?+n+65536:+n)})
   .replace(/\{\\\*[^}]*\}/g,"").replace(/\\[a-z]+-?\d* ?/gi,"").replace(/[{}]/g,"");
 }
+/* مكتبة لغات قراءة الملفات: لغات OCR بتتحمل بياناتها من CDN عند
+   الحاجة بس (lazy)، والاختيار من قائمة الرفع أو كشف تلقائي من خط النص */
+var OCR_LANGS=[
+ ["auto","🌐 كشف تلقائي"],["ara","العربية"],["eng","English"],["fra","Français"],
+ ["deu","Deutsch"],["spa","Español"],["ita","Italiano"],["por","Português"],
+ ["nld","Nederlands"],["rus","Русский"],["ukr","Українська"],["tur","Türkçe"],
+ ["fas","فارسی"],["urd","اردو"],["heb","עברית"],["ell","Ελληνικά"],
+ ["pol","Polski"],["ces","Čeština"],["slk","Slovenčina"],["hun","Magyar"],
+ ["ron","Română"],["bul","Български"],["srp","Српски"],["hrv","Hrvatski"],
+ ["slv","Slovenščina"],["dan","Dansk"],["swe","Svenska"],["nor","Norsk"],
+ ["fin","Suomi"],["isl","Íslenska"],["gle","Gaeilge"],["cym","Cymraeg"],
+ ["cat","Català"],["eus","Euskara"],["glg","Galego"],["lav","Latviešu"],
+ ["lit","Lietuvių"],["est","Eesti"],["mkd","Македонски"],["sqi","Shqip"],
+ ["aze","Azərbaycan"],["kaz","Қазақша"],["kir","Кыргызча"],["uzb","O'zbek"],
+ ["tgk","Тоҷикӣ"],["pus","پښتو"],["snd","سنڌي"],["hin","हिन्दी"],
+ ["ben","বাংলা"],["tam","தமிழ்"],["tel","తెలుగు"],["kan","ಕನ್ನಡ"],
+ ["mal","മലയാളം"],["mar","मराठी"],["nep","नेपाली"],["sin","සිංහල"],
+ ["tha","ไทย"],["lao","ລາວ"],["khm","ខ្មែរ"],["mya","မြန်မာ"],
+ ["vie","Tiếng Việt"],["ind","Bahasa Indonesia"],["msa","Bahasa Melayu"],
+ ["tgl","Tagalog"],["swa","Kiswahili"],["amh","አማርኛ"],["hau","Hausa"],
+ ["yor","Yorùbá"],["ibo","Igbo"],["som","Soomaali"],["chi_sim","中文简体"],
+ ["chi_tra","中文繁體"],["jpn","日本語"],["kor","한국어"],["mon","Монгол"],
+ ["kat","ქართული"],["hye","Հայերեն"],["bel","Беларуская"],["mlt","Malti"],
+ ["lat","Latina"],["grc","Ἑλληνική (قديم)"],["san","संस्कृतम्"],["yid","ייִדיש"]];
+window.ExamOcrLangs=OCR_LANGS;
+function detectOcrLang(sample){
+ var t=String(sample||"");
+ var counts={
+  ara:(t.match(/[\u0600-\u06FF]/g)||[]).length,
+  rus:(t.match(/[\u0400-\u04FF]/g)||[]).length,
+  ell:(t.match(/[\u0370-\u03FF]/g)||[]).length,
+  heb:(t.match(/[\u0590-\u05FF]/g)||[]).length,
+  chi_sim:(t.match(/[\u4E00-\u9FFF]/g)||[]).length,
+  jpn:(t.match(/[\u3040-\u30FF]/g)||[]).length,
+  kor:(t.match(/[\uAC00-\uD7AF]/g)||[]).length,
+  hin:(t.match(/[\u0900-\u097F]/g)||[]).length,
+  tha:(t.match(/[\u0E00-\u0E7F]/g)||[]).length,
+  eng:(t.match(/[A-Za-z]/g)||[]).length};
+ var best="eng",bestN=0;
+ Object.keys(counts).forEach(function(k){if(counts[k]>bestN){bestN=counts[k];best=k}});
+ if(best!=="eng"&&counts.eng>bestN*0.25)return best+"+eng";
+ if(best==="ara"&&counts.eng>20)return "ara+eng";
+ return bestN?best:"eng+ara";
+}
+window.detectExamOcrLang=detectOcrLang;
+function chosenOcrLang(sample){
+ var sel=window.__examOcrLang||"auto";
+ return sel&&sel!=="auto"?sel:detectOcrLang(sample);
+}
+/* ترميزات نص: UTF-8/16 وWindows-1256 العربي و1252 وغيرها */
+function decodeText(buffer){
+ var b=new Uint8Array(buffer);
+ if(b[0]===0xFF&&b[1]===0xFE)return new TextDecoder("utf-16le").decode(b);
+ if(b[0]===0xFE&&b[1]===0xFF)return new TextDecoder("utf-16be").decode(b);
+ var utf8=new TextDecoder("utf-8",{fatal:false}).decode(b);
+ var bad=(utf8.match(/\uFFFD/g)||[]).length;
+ if(bad>Math.max(4,utf8.length*0.01)){
+  var ar=new TextDecoder("windows-1256").decode(b);
+  var arCount=(ar.match(/[\u0600-\u06FF]/g)||[]).length;
+  if(arCount>10)return ar;
+  return new TextDecoder("windows-1252").decode(b);
+ }
+ return utf8;
+}
+window.decodeExamText=decodeText;
 async function imageOcr(file,onProgress){
  if(!window.Tesseract)await window.loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js");
  if(onProgress)onProgress(0,1,"بنقرأ الصورة بالتصوير (OCR)…");
- var worker=await window.Tesseract.createWorker("eng+ara");
+ var worker=await window.Tesseract.createWorker(chosenOcrLang(""));
  try{
   var res=await worker.recognize(file);
   if(onProgress)onProgress(1,1,"خلصت قراءة الصورة");
@@ -235,10 +315,19 @@ async function importMissingAnswers(qs,onProgress){
 }
 window.extractQuestionsFromFile=async function(file,onProgress){
  var ext=(file.name.split(".").pop()||"").toLowerCase(),qs=null;
- if(["html","htm","mhtml"].indexOf(ext)>=0)qs=window.ExamParser.parseTextToQuestions(htmlText(await file.text()));
- else if(ext==="md"||ext==="markdown")qs=window.ExamParser.parseTextToQuestions((await file.text()).replace(/^#+\s*/gm,"").replace(/\*\*/g,""));
- else if(ext==="rtf")qs=window.ExamParser.parseTextToQuestions(rtfText(await file.text()));
- else if(ext==="xml")qs=window.ExamParser.parseTextToQuestions(xmlText(await file.text()));
+ if(["html","htm","mhtml","xhtml"].indexOf(ext)>=0)qs=window.ExamParser.parseTextToQuestions(htmlText(decodeText(await file.arrayBuffer())));
+ else if(["md","markdown","org","wiki","tex","latex","log","ini","yaml","yml","srt","vtt"].indexOf(ext)>=0)
+  qs=window.ExamParser.parseTextToQuestions(decodeText(await file.arrayBuffer())
+   .replace(/^#+\s*/gm,"").replace(/\\textbf\{([^}]+)\}/g,"**$1**")
+   .replace(/\\underline\{([^}]+)\}/g,"**$1**").replace(/\\[a-zA-Z]+\{([^}]*)\}/g,"$1"));
+ else if(ext==="rtf")qs=window.ExamParser.parseTextToQuestions(rtfText(decodeText(await file.arrayBuffer())));
+ else if(ext==="xml")qs=window.ExamParser.parseTextToQuestions(xmlText(decodeText(await file.arrayBuffer())));
+ else if(ext==="epub"){
+  var chapters=await unzipText(await file.arrayBuffer(),function(n){return /\.(xhtml|html|htm)$/i.test(n)});
+  chapters.sort(function(a,b){return a.name.localeCompare(b.name,undefined,{numeric:true})});
+  qs=window.ExamParser.parseTextToQuestions(chapters.map(function(c){return htmlText(c.text)}).join("\n"));
+ }
+ else if(ext==="txt"||ext==="text")qs=window.ExamParser.parseTextToQuestions(decodeText(await file.arrayBuffer()));
  else if(ext==="pptx"){
   var slides=await unzipText(await file.arrayBuffer(),function(n){return /^ppt\/slides\/slide\d+\.xml$/.test(n)});
   slides.sort(function(a,b){return a.name.localeCompare(b.name,undefined,{numeric:true})});
@@ -259,5 +348,5 @@ window.extractQuestionsFromFile=async function(file,onProgress){
  try{qs=await importMissingAnswers(qs,onProgress)}catch(e){/* من غير نت تفضل للإدارة */}
  return qs;
 };
-window.ExamParserExtra={normalizePatterns:normalizePatterns,importMissingAnswers:importMissingAnswers,missingList:missingList};
+window.ExamParserExtra={normalizePatterns:normalizePatterns,importMissingAnswers:importMissingAnswers,missingList:missingList,ocrLangs:OCR_LANGS,detectOcrLang:detectOcrLang,decodeText:decodeText};
 })();

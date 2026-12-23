@@ -27,6 +27,7 @@
   var currentAttempt = null;
   var expiringAttemptIds = {};
   var scheduleWakeTimer = null;
+  var announceIndex = 0, announceKnownIds = null, announceCurrentId = "";
   var sessionAnswerKeys = {}; // مفاتيح امتحانات رفعها الطالب في الجلسة دي، للمراجعة بعد التسليم بس
   var LETTERS = window.ExamParser.LETTERS;
   function storedQuestion(q) {
@@ -363,10 +364,7 @@
     }, function () {}));
   }
   function applySettings() {
-    var banner = $("broadcastBanner");
-    var broadcastDue = settings.broadcastStartsAtMs <= Date.now();
-    banner.textContent = settings.showMessages && broadcastDue ? (settings.broadcastMessage || "") : "";
-    banner.classList.toggle("hidden", !settings.showMessages || !broadcastDue || !settings.broadcastMessage);
+    renderTopAnnounce();
     scheduleWake();
     /* إظهار/إخفاء الأقسام من لوحة التحكم، لحظيًا */
     [["audio", settings.showAudio], ["messages", settings.showMessages],
@@ -429,7 +427,126 @@
     saveDismissedMessageIds(ids);
   }
 
+  /* ---------- شريط إشعارات الإدارة فوق ----------
+     الإشعار اللي أحمد يكتبه من لوحة التحكم (رسالة عامة ثابتة أو رسالة
+     لكل الطلبة أو لطالب بعينه) يوصل هنا فوق خالص، ويتبدّل كل شوية،
+     والعدّاد الأحمر على الجرس بعدد اللي لسه ما اتقراش (1، 2، ...).
+     دوس على الإشعار يفتح «رسائلي» ويصفّر العدّاد، و× يخفي الإشعار ده
+     بس، وأي إشعار جديد يظهر على طول ويزوّد العدّاد. */
+  function announceKey(kind) {
+    return "examAnnounce" + kind + ":" + (me ? me.uid : "guest");
+  }
+  function announceStoredIds(kind) {
+    try {
+      var ids = JSON.parse(localStorage.getItem(announceKey(kind)) || "[]");
+      return Array.isArray(ids) ? ids.map(String) : [];
+    } catch (e) { return []; }
+  }
+  function announceSaveIds(kind, ids) {
+    try { localStorage.setItem(announceKey(kind), JSON.stringify(ids.slice(-500))); } catch (e) {}
+  }
+  function topAnnouncements() {
+    if (!settings.showMessages) return [];
+    var list = [], seen = {};
+    if (settings.broadcastMessage && settings.broadcastStartsAtMs <= Date.now()) {
+      var bid = String(L.broadcastMessageId(settings.broadcastMessage));
+      list.push({ id: bid, text: settings.broadcastMessage, broadcast: true,
+        at: Number(settings.broadcastStartsAtMs) || 0 });
+      seen[bid] = true;
+    }
+    if (me) {
+      visibleMessages().forEach(function (m) {
+        if (seen[String(m.id)] || !m.text) return;
+        seen[String(m.id)] = true;
+        list.push({ id: String(m.id), text: m.text,
+          at: ((m.createdAt && m.createdAt.seconds) || 0) * 1000 });
+      });
+    }
+    return list.sort(function (a, b) { return b.at - a.at; });
+  }
+  function announceReadIds() {
+    var read = announceStoredIds("Read");
+    if (me) (dismissedMessageIds() || []).forEach(function (id) {
+      if (read.indexOf(String(id)) < 0) read.push(String(id));
+    });
+    return read;
+  }
+  function renderTopAnnounce() {
+    var bar = $("broadcastBanner");
+    if (!bar) return;
+    var all = topAnnouncements();
+    /* إشعار جديد وصل والبرنامج مفتوح: تنبيه فوري والعدّاد يزيد */
+    if (announceKnownIds === null) {
+      announceKnownIds = all.map(function (a) { return a.id; });
+    } else {
+      var fresh = all.filter(function (a) {
+        return announceKnownIds.indexOf(a.id) < 0;
+      });
+      if (fresh.length) {
+        announceKnownIds = all.map(function (a) { return a.id; });
+        announceCurrentId = fresh[0].id;
+        toast("🔔 إشعار جديد من الإدارة: " +
+          String(fresh[0].text).slice(0, 90));
+      }
+    }
+    var dismissed = announceStoredIds("Dismissed");
+    var list = all.filter(function (a) { return dismissed.indexOf(a.id) < 0; });
+    var read = announceReadIds();
+    var unread = all.filter(function (a) {
+      return read.indexOf(a.id) < 0 && dismissed.indexOf(a.id) < 0;
+    }).length;
+    var badge = $("announceBadge");
+    badge.textContent = unread > 99 ? "99+" : String(unread);
+    badge.classList.toggle("hidden", unread === 0);
+    if (!list.length) {
+      bar.classList.add("hidden");
+      announceCurrentId = "";
+      return;
+    }
+    var idx = list.findIndex(function (a) { return a.id === announceCurrentId; });
+    if (idx < 0) idx = announceIndex % list.length;
+    announceIndex = idx;
+    announceCurrentId = list[idx].id;
+    $("announceText").textContent = list[idx].text;
+    $("announceCount").textContent = list.length > 1
+      ? (idx + 1) + " / " + list.length : "";
+    bar.classList.remove("hidden");
+  }
+  function markAnnouncementsRead() {
+    var read = announceReadIds();
+    topAnnouncements().forEach(function (a) {
+      if (read.indexOf(a.id) < 0) read.push(a.id);
+    });
+    announceSaveIds("Read", read);
+    renderTopAnnounce();
+  }
+  $("announceClose").onclick = function () {
+    if (!announceCurrentId) return;
+    var dismissed = announceStoredIds("Dismissed");
+    if (dismissed.indexOf(announceCurrentId) < 0) dismissed.push(announceCurrentId);
+    announceSaveIds("Dismissed", dismissed);
+    markAnnouncementsRead();
+  };
+  $("announceText").onclick = function () {
+    markAnnouncementsRead();
+    if (me && settings.showMessages) openTab("messages");
+  };
+  /* تبديل الإشعارات كل 6 ثواني، وإعادة فحص كل 30 ثانية عشان أي
+     إشعار مجدول أو جديد يظهر من غير تحديث الصفحة (غير التحديث اللحظي) */
+  setInterval(function () {
+    var list = topAnnouncements().filter(function (a) {
+      return announceStoredIds("Dismissed").indexOf(a.id) < 0;
+    });
+    if (list.length > 1) {
+      announceIndex = (announceIndex + 1) % list.length;
+      announceCurrentId = list[announceIndex].id;
+    }
+    renderTopAnnounce();
+  }, 6000);
+  setInterval(function () { renderTopAnnounce(); scheduleWake(); }, 30000);
+
   function subscribeMessages() {
+    announceKnownIds = null;
     messagesById = {}; allMessagesById = {}; privateMessagesById = {};
     messagesReady = { all: false, student: false };
     messageQueue = []; activeMessage = null;
@@ -543,6 +660,7 @@
   $("messageModalClose").onclick = function () {
     if (!activeMessage || !me) return;
     markMessageDismissed(activeMessage.id);
+    renderTopAnnounce();
     activeMessage = null;
     if (messageQueue.length) showNextMessage();
     else {
@@ -577,7 +695,10 @@
       dismissed = pruned;
     }
     var unseen = dismissed === null ? [] : L.unseenMessages(list, dismissed);
-    $("messagesBadge").classList.toggle("hidden", unseen.length === 0);
+    var mb = $("messagesBadge");
+    mb.textContent = unseen.length > 99 ? "99+" : String(unseen.length);
+    mb.classList.toggle("hidden", unseen.length === 0);
+    renderTopAnnounce();
     $("messagesList").innerHTML = list.length ? list.map(function (m) {
       return '<div class="message-item"><div><span class="badge ' +
         (m.targetType === "all" ? "level" : "live") + '">' +
@@ -1095,7 +1216,7 @@
       });
       if (btn.dataset.tab === "exams") loadExams();
       if (btn.dataset.tab === "results") loadResults();
-      if (btn.dataset.tab === "messages") renderMessages();
+      if (btn.dataset.tab === "messages") { renderMessages(); markAnnouncementsRead(); }
     };
   });
   function openTab(name) {
@@ -1422,6 +1543,86 @@
   /* ---------- الامتحانات المحفوظة ---------- */
   /* اشتراك لحظي: تعديل الأدمن لامتحان وهو شغال (عنوان/مدة/فتح/قفل/
      استهداف/إجباري) يوصل للطلبة فورًا من غير تحديث الصفحة */
+  /* ظهور الامتحان: عام للكل، أو لنفسه بس، أو ناس معينين يختارهم.
+     الامتحانات القديمة بلا حقل ظهور = عامة زي ما كانت. */
+  function examVisibleToMe(ex) {
+    if (!ex || L.isMandatoryExam(ex)) return true;
+    var v = ex.visibility || "public";
+    if (v === "public") return true;
+    if (!me) return false;
+    if (String(ex.createdBy) === String(me.uid)) return true;
+    if (v === "private") return false;
+    var ids = (Array.isArray(ex.visibilityStudentIds) ? ex.visibilityStudentIds : []).map(String);
+    return ids.indexOf(String(me.uid)) >= 0 ||
+      ids.indexOf(String(me.universityId || "")) >= 0;
+  }
+  function visibilityBadge(ex) {
+    var v = ex.visibility || "public";
+    if (v === "private") return ' <span class="badge blocked">🔒 لنفسك بس</span>';
+    if (v === "specific") return ' <span class="badge level">👥 ناس معينين (' +
+      (Array.isArray(ex.visibilityStudentIds) ? ex.visibilityStudentIds.length : 0) + ")</span>";
+    return ' <span class="badge published">🌍 عام</span>';
+  }
+  var visibilityStudentsCache = null;
+  function chosenVisibility() {
+    var r = document.querySelector('input[name="examVisibility"]:checked');
+    return r ? r.value : "public";
+  }
+  function chosenVisibilityIds() {
+    var ids = [];
+    document.querySelectorAll("#visibilityStudents input[type=checkbox]:checked")
+      .forEach(function (c) { ids.push(c.value); });
+    String($("visibilityManualIds").value || "").split(/[\s,،;]+/)
+      .forEach(function (x) { if (x.trim()) ids.push(x.trim()); });
+    return Array.from(new Set(ids)).slice(0, 500);
+  }
+  async function loadVisibilityStudents() {
+    var box = $("visibilityStudents");
+    if (visibilityStudentsCache) return renderVisibilityStudents();
+    try {
+      var snap = await db.collection("examAppStudents").limit(500).get();
+      visibilityStudentsCache = snap.docs.map(function (d) {
+        var x = d.data();
+        return { uid: d.id, name: x.name || "", universityId: x.universityId || "",
+          level: x.level || "" };
+      }).filter(function (x) { return !me || x.uid !== me.uid; });
+    } catch (e) {
+      visibilityStudentsCache = [];
+      box.innerHTML = '<p class="muted small">قائمة الطلبة مش متاحة دلوقتي، ' +
+        "اكتب ID الجامعة بتاع الناس اللي عاوزهم تحت على طول.</p>";
+      return;
+    }
+    renderVisibilityStudents();
+  }
+  function renderVisibilityStudents() {
+    var q = String($("visibilitySearch").value || "").trim().toLowerCase();
+    var list = (visibilityStudentsCache || []).filter(function (x) {
+      return !q || (x.name + " " + x.universityId).toLowerCase().indexOf(q) >= 0;
+    }).slice(0, 100);
+    $("visibilityStudents").innerHTML = list.length ? list.map(function (x) {
+      return '<label><input type="checkbox" value="' + esc(x.uid) + '"> ' +
+        esc(x.name) + ' <span class="muted small">🪪 ' + esc(x.universityId) +
+        (x.level ? " · " + L.levelLabel(x.level) : "") + "</span></label>";
+    }).join("") : '<p class="muted small">مافيش طالب مطابق، جرّب بحث تاني أو اكتب الـID تحت.</p>';
+  }
+  document.querySelectorAll('input[name="examVisibility"]').forEach(function (r) {
+    r.onchange = function () {
+      $("visibilityPeople").classList.toggle("hidden", chosenVisibility() !== "specific");
+      if (chosenVisibility() === "specific") loadVisibilityStudents();
+    };
+  });
+  $("visibilitySearch").oninput = renderVisibilityStudents;
+  /* قائمة لغات قراية الملفات */
+  (function fillOcrLangs() {
+    var sel = $("ocrLangSelect");
+    if (!sel || !window.ExamOcrLangs) return;
+    sel.innerHTML = window.ExamOcrLangs.map(function (x) {
+      return '<option value="' + x[0] + '">' + x[1] + "</option>";
+    }).join("");
+    sel.onchange = function () { window.__examOcrLang = sel.value; };
+    window.__examOcrLang = "auto";
+  })();
+
   function loadExams() {
     if (!me || examsSubscribed) { renderExams(); return; }
     examsSubscribed = true;
@@ -1487,8 +1688,8 @@
     /* الإجباري قبل وقت فتحه ما يظهرش خالص، ولغير المستهدفين ما يظهرش أصلًا،
        وبعد وقت قفله يظهر إنه قفل وما يبدأش */
     var visible = exams.filter(function (ex) {
-      return !L.isMandatoryExam(ex) ||
-        (L.mandatoryAppliesTo(ex, me) && L.mandatoryWindowState(ex) !== "before");
+      return examVisibleToMe(ex) && (!L.isMandatoryExam(ex) ||
+        (L.mandatoryAppliesTo(ex, me) && L.mandatoryWindowState(ex) !== "before"));
     }).slice().sort(function (a, b) {
       return (L.isMandatoryExam(b) ? 1 : 0) - (L.isMandatoryExam(a) ? 1 : 0);
     });
@@ -1518,6 +1719,7 @@
         (mandatory ? '<span class="badge blocked">إجباري · ' + L.mandatoryDuration(ex) +
           " دقيقة ثابتة</span> " : "") +
         '<span class="badge level">محاولاتك ' + attemptState.used + " من " + attemptState.limit + "</span>" +
+        visibilityBadge(ex) +
         (done ? ' <span class="badge published">اتسلّم</span>' : "") +
         (attemptState.exhausted && !closed
           ? ' <span class="badge blocked">خلصت محاولاتك، ما ينفعش تعيده تاني</span>' : "") +
@@ -2238,13 +2440,13 @@
     localStorage.setItem(sessionKey(me.uid), String(me.sessionVersion));
   }
 
-  async function commitExamChunk(title, questions) {
+  async function commitExamChunk(title, questions, visibility, visibilityIds) {
     var examRef = db.collection("examAppExams").doc();
     var createdByName = L.clampText(me.name, 80, "طالب");
     var lastError = null;
     for (var attempt = 0; attempt < 3; attempt++) {
       var batch = db.batch();
-      batch.set(examRef, {
+      var examDoc = {
         title: title,
         questions: questions.map(storedQuestion),
         questionCount: questions.length,
@@ -2252,7 +2454,15 @@
         createdByName: createdByName,
         createdByLevel: Number(me.level),
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
-      });
+      };
+      if (visibility && visibility !== "public") {
+        examDoc.visibility = visibility;
+        examDoc.visibilityStudentIds = visibilityIds || [];
+      } else if (visibility === "public") {
+        examDoc.visibility = "public";
+        examDoc.visibilityStudentIds = [];
+      }
+      batch.set(examRef, examDoc);
       batch.set(db.collection("examAppAnswerKeys").doc(examRef.id), {
         examId: examRef.id,
         correct: questions.map(function (q) { return q.type === "essay" ? -2 : q.correctIndex; }),
@@ -2271,6 +2481,16 @@
           if (existing.exists) { lastError = null; break; }
         } catch (checkError) { /* نكمّل حسب الخطأ الأصلي */ }
         var code = String((e && e.code) || "").toLowerCase();
+        if (code.indexOf("permission-denied") >= 0 && visibility === "public" && attempt === 0) {
+          /* قواعد قديمة لسه ما تعرفش حقل الظهور: العام يتحفظ من غيره */
+          visibility = "";
+          continue;
+        }
+        if (code.indexOf("permission-denied") >= 0 && visibility && visibility !== "public") {
+          var visError = new Error("visibility-rules");
+          visError.code = "visibility-rules";
+          throw visError;
+        }
         var retryable = code.indexOf("unavailable") >= 0 || code.indexOf("deadline-exceeded") >= 0 ||
           code.indexOf("aborted") >= 0 || code.indexOf("internal") >= 0;
         if (!retryable || attempt === 2) break;
@@ -2283,6 +2503,7 @@
       questions: questions.map(storedQuestion),
       questionCount: questions.length,
       createdBy: me.uid, createdByName: createdByName, createdByLevel: Number(me.level),
+      visibility: visibility || "public", visibilityStudentIds: visibilityIds || [],
       correct: questions.map(function (q) { return q.type === "essay" ? -2 : q.correctIndex; })
     };
   }
@@ -2328,6 +2549,13 @@
       button.textContent = "بنتأكد من حسابك…";
       await ensureStudentProfileForUpload();
 
+      var visibility = chosenVisibility();
+      var visibilityIds = visibility === "specific" ? chosenVisibilityIds() : [];
+      if (visibility === "specific" && !visibilityIds.length) {
+        $("uploadStatus").textContent = "اختار طالب واحد على الأقل أو اكتب ID الجامعة بتاعه";
+        toast("اختار الناس المعينين الأول", true);
+        return;
+      }
       var baseTitle = L.clampText($("examTitle").value ||
         (pickedFile ? pickedFile.name.replace(/\.[^.]+$/, "") : "امتحان جديد"), 140, "امتحان جديد");
       var chunks = L.chunkReadyQuestions(ready, baseTitle, me.name);
@@ -2340,7 +2568,7 @@
         button.textContent = chunks.length > 1
           ? "بنحفظ جزء " + (i + 1) + " من " + chunks.length + "…"
           : "بنحفظ الاختبار…";
-        savedExams.push(await commitExamChunk(partTitle, chunks[i]));
+        savedExams.push(await commitExamChunk(partTitle, chunks[i], visibility, visibilityIds));
       }
       var savedExam = savedExams[0];
       savedExams.forEach(function (exam) { sessionAnswerKeys[exam.id] = exam.correct; });
@@ -2355,7 +2583,10 @@
       var essayIn = essaySaved;
       if (essayIn) notes.push(essayIn + " سؤال مقالي بمجال إجابة ودرجته لوحدها");
       if (savedExams.length > 1) notes.push("اتقسم على " + savedExams.length + " أجزاء عشان الحجم");
-      $("uploadStatus").textContent = "اتعمل الاختبار بنجاح ✅";
+      $("uploadStatus").textContent = "اتعمل الاختبار بنجاح ✅ · الظهور: " +
+        (visibility === "private" ? "🔒 لنفسك بس"
+          : visibility === "specific" ? "👥 ناس معينين (" + visibilityIds.length + ")"
+          : "🌍 عام لكل الطلبة");
       toast("اتعملك اختبار " + savedExams.reduce(function (sum, exam) {
         return sum + exam.questionCount;
       }, 0) + " سؤال" + (notes.length ? " · " + notes.join(" · ") : ""));
@@ -2364,7 +2595,9 @@
       if (mode === "test") askDuration(savedExam.id);
       else if (mode === "view-only") viewQuestions(savedExam.id);
     } catch (e) {
-      var uploadError = L.uploadErrorMessage(stage, e);
+      var uploadError = e && e.code === "visibility-rules"
+        ? "اختيار الظهور (لنفسك/ناس معينين) محتاج نشر قواعد الحفظ الجديدة الأول، فالامتحان ما اتحفظش عشان ما يبقاش عام بالغلط. انشر القواعد وجرّب تاني، أو اختار «عام» دلوقتي."
+        : L.uploadErrorMessage(stage, e);
       $("uploadStatus").textContent = uploadError;
       toast(uploadError, true);
     } finally {

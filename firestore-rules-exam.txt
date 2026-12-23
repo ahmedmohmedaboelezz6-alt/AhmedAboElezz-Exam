@@ -137,7 +137,8 @@ match /examAppSettings/{docId} {
 // الطالب لا يفك حظره ولا يغيّر رقم جلسته؛ الأدمن فقط يحظر ويخرّج ويعدّل
 match /examAppStudents/{uid} {
   allow get: if isAdmin() || (examAppSignedIn() && request.auth.uid == uid);
-  allow list: if isAdmin();
+  // قائمة الطلبة للمسجلين عشان اختيار «ناس معينين» عند رفع امتحان
+  allow list: if isAdmin() || examAppSignedIn();
   allow create: if examAppSignedIn() && request.auth.uid == uid
     && request.resource.data.uid == uid
     && examAppStr(request.resource.data.name, 2, 80)
@@ -239,7 +240,17 @@ match /examAppSuggestions/{suggestionId} {
 // والمنشئ ما يتغيروش من التعديل. تفعيل الإجباري لازم يبعت كل حقوله
 // سليمة، وإلغاؤه mandatory=false بس.
 match /examAppExams/{examId} {
-  allow get, list: if examAppSignedIn();
+  // الظهور: عام للكل، خاص لصاحبه، معينين للمختارين وصاحبه، والأدمن دايمًا.
+  // القائمة للمسجلين والفلترة في الواجهة (قواعد Firestore مش فلتر للقوائم)،
+  // والقراءة المباشرة لمستند واحد محكومة بالظهور هنا.
+  allow get: if isAdmin() || (examAppSignedIn()
+    && (resource.data.get('visibility', 'public') == 'public'
+        || resource.data.createdBy == request.auth.uid
+        || (resource.data.get('visibility', 'public') == 'specific'
+            && (request.auth.uid in resource.data.get('visibilityStudentIds', [])
+                || get(/databases/$(database)/documents/examAppStudents/$(request.auth.uid)).data.get('universityId', '')
+                   in resource.data.get('visibilityStudentIds', [])))));
+  allow list: if examAppSignedIn();
   allow create: if (examAppNotBlocked() && examAppUploadsEnabled()
     && request.resource.data.createdBy == request.auth.uid
     && examAppStr(request.resource.data.title, 1, 160)
@@ -249,8 +260,16 @@ match /examAppExams/{examId} {
     && request.resource.data.questions.size() >= 1
     && request.resource.data.questions.size() <= 500
     && request.resource.data.questionCount == request.resource.data.questions.size()
+    && (!('visibility' in request.resource.data)
+        || request.resource.data.visibility in ['public', 'private', 'specific'])
+    && (!('visibilityStudentIds' in request.resource.data)
+        || (request.resource.data.visibilityStudentIds is list
+            && request.resource.data.visibilityStudentIds.size() <= 500))
+    && (request.resource.data.get('visibility', 'public') != 'specific'
+        || request.resource.data.visibilityStudentIds.size() >= 1)
     && request.resource.data.keys().hasOnly(
-      ['title', 'questions', 'questionCount', 'createdBy', 'createdByName', 'createdByLevel', 'createdAt']))
+      ['title', 'questions', 'questionCount', 'createdBy', 'createdByName', 'createdByLevel',
+       'visibility', 'visibilityStudentIds', 'createdAt']))
     || (isAdmin()
     && request.resource.data.createdBy == request.auth.uid
     && examAppStr(request.resource.data.title, 1, 160)
@@ -292,12 +311,12 @@ match /examAppExams/{examId} {
       ['title', 'questions', 'questionCount', 'createdBy', 'createdByName',
        'createdByLevel', 'mandatory', 'durationMinutes', 'mandatoryAttempts', 'reviewEnabled',
        'mandatoryTargetType', 'mandatoryTargetLevel', 'mandatoryTargetStudentIds',
-       'startsAtMs', 'opensAtMs', 'closesAtMs', 'createdAt']));
+       'startsAtMs', 'opensAtMs', 'closesAtMs', 'visibility', 'visibilityStudentIds', 'createdAt']));
   allow update: if isAdmin()
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
       ['title', 'mandatory', 'durationMinutes', 'mandatoryAttempts', 'reviewEnabled', 'mandatoryTargetType',
        'mandatoryTargetLevel', 'mandatoryTargetStudentIds', 'startsAtMs',
-       'opensAtMs', 'closesAtMs', 'updatedAt', 'updatedBy'])
+       'opensAtMs', 'closesAtMs', 'visibility', 'visibilityStudentIds', 'updatedAt', 'updatedBy'])
     && examAppStr(request.resource.data.title, 1, 160)
     && (!('mandatory' in request.resource.data)
         || request.resource.data.mandatory is bool)
@@ -361,7 +380,8 @@ match /examAppExams/{examId} {
       ['title', 'questions', 'questionCount', 'createdBy', 'createdByName',
        'createdByLevel', 'mandatory', 'durationMinutes', 'mandatoryAttempts', 'reviewEnabled',
        'mandatoryTargetType', 'mandatoryTargetLevel', 'mandatoryTargetStudentIds',
-       'startsAtMs', 'opensAtMs', 'closesAtMs', 'createdAt', 'updatedAt', 'updatedBy']);
+       'startsAtMs', 'opensAtMs', 'closesAtMs', 'visibility', 'visibilityStudentIds',
+       'createdAt', 'updatedAt', 'updatedBy']);
   allow delete: if isAdmin();
 }
 
