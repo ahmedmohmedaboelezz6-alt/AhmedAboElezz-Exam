@@ -1714,13 +1714,33 @@
       .finally(function () { immediateGradesInFlight = null; });
     return immediateGradesInFlight;
   }
+  /* حذف خطأ من «قايمة أخطائي»: إخفاء محلي على جهاز الطالب بس،
+     النتيجة والدرجة والمراجعة ما بيتمسوش. المفتاح: نتيجة + رقم السؤال */
+  function hiddenMistakesKey() {
+    return "examHiddenMistakes:" + (me ? (me.universityId || me.uid) : "guest");
+  }
+  function loadHiddenMistakes() {
+    try {
+      var v = JSON.parse(localStorage.getItem(hiddenMistakesKey()) || "[]");
+      return Array.isArray(v) ? v : [];
+    } catch (e) { return []; }
+  }
+  function saveHiddenMistakes(list) {
+    try { localStorage.setItem(hiddenMistakesKey(), JSON.stringify(list.slice(-2000))); }
+    catch (e) {}
+  }
+  function mistakeKey(resultId, qIndex) { return String(resultId) + ":" + qIndex; }
+  function isMistakeHidden(resultId, qIndex) {
+    return loadHiddenMistakes().indexOf(mistakeKey(resultId, qIndex)) >= 0;
+  }
   function mistakesItemsHtml(exam, chosen, correct, resultId) {
     var qs = exam.questions || [];
     var wrong = orderedIndices(qs).filter(function (i) {
-      return qs[i].type !== "essay" && correct && correct[i] >= 0 && chosen[i] !== correct[i];
+      return qs[i].type !== "essay" && correct && correct[i] >= 0 && chosen[i] !== correct[i] &&
+        !(resultId && isMistakeHidden(resultId, i));
     });
     if (!wrong.length) {
-      return '<p class="muted small">🎉 ما فيش أخطاء في الاختياري، كله صح.</p>';
+      return '<p class="muted small">🎉 ما فيش أخطاء ظاهرة في الاختياري هنا.</p>';
     }
     return wrong.map(function (i) {
       var q = qs[i], unanswered = !(chosen[i] >= 0);
@@ -1735,12 +1755,17 @@
             window.ExamParser.formatMathHtml(choiceLabel(q, chosen[i]) || "") + "</p>") +
         '<p class="mistake-correct">✓ الإجابة الصح: ' +
         window.ExamParser.formatMathHtml(choiceLabel(q, correct[i]) || "") + "</p>" +
-        (resultId ? '<p class="mistake-open">دوس عشان تروح للسؤال 👆</p>' : "") + "</div>";
+        (resultId ? '<p class="mistake-open">دوس عشان تروح للسؤال 👆</p>' +
+          '<button type="button" class="mistake-delete" data-delete-mistake="' +
+          esc(resultId) + '" data-delete-q="' + i +
+          '" title="احذف الخطأ ده من قايمة أخطائي">🗑 احذف الخطأ</button>' : "") + "</div>";
     }).join("");
   }
-  function essayAnswersHtml(exam, chosen) {
+  function essayAnswersHtml(exam, chosen, resultId) {
     var qs = exam.questions || [];
-    var essay = orderedIndices(qs).filter(function (i) { return qs[i].type === "essay"; });
+    var essay = orderedIndices(qs).filter(function (i) {
+      return qs[i].type === "essay" && !(resultId && isMistakeHidden(resultId, i));
+    });
     if (!essay.length) return "";
     return "<h4>المقالي (بيتصحح يدوي، درجته لوحدها)</h4>" + essay.map(function (i) {
       var q = qs[i], mine = typeof chosen[i] === "string" ? chosen[i].trim() : "";
@@ -1748,23 +1773,20 @@
         '<div class="mistake-q">سؤال ' + questionNumber(q, i, qs) + ": " +
         window.ExamParser.formatMathHtml(q.text) + "</div>" +
         (mine ? '<p>إجابتك: ' + esc(mine) + "</p>"
-          : '<p><span class="badge blocked">من غير إجابة</span></p>') + "</div>";
+          : '<p><span class="badge blocked">من غير إجابة</span></p>') +
+        (resultId ? '<button type="button" class="mistake-delete" data-delete-mistake="' +
+          esc(resultId) + '" data-delete-q="' + i +
+          '" title="احذف ده من قايمة أخطائي">🗑 احذف</button>' : "") + "</div>";
     }).join("");
   }
-  function mistakesBoxHtml(exam, chosen, correct, title) {
-    return '<div class="mistakes-box"><h3>📋 قائمة أخطائك' +
-      (title ? " — " + esc(title) : "") + "</h3>" +
-      mistakesItemsHtml(exam, chosen, correct) +
-      essayAnswersHtml(exam, chosen) + "</div>";
-  }
-  /* القائمة الثابتة في خانة «نتايج»: متجمعة حسب الامتحان والمحاولة */
+  /* «قايمة أخطائي» لوحدها: متجمعة حسب الامتحان والمحاولة.
+     «نتايجي» ما فيهاش أسئلة غلط خالص، كروت محاولات بس. */
   function renderMistakes() {
-    var boxes = [$("mistakesList"), $("mistakesPageList")].filter(Boolean);
+    var boxes = [$("mistakesPageList")].filter(Boolean);
     if (!boxes.length || !me) return;
     if (!myResults.length) {
       boxes.forEach(function (box) {
-        box.innerHTML = box.id === "mistakesPageList"
-          ? '<p class="muted">لسه مفيش أخطاء. أي سؤال تغلط فيه هيظهر هنا.</p>' : "";
+        box.innerHTML = '<p class="muted">لسه مفيش أخطاء. أي سؤال تغلط فيه هيظهر هنا.</p>';
       });
       return;
     }
@@ -1795,22 +1817,55 @@
         return sub.answers[i] !== undefined ? sub.answers[i]
           : (sub.details[i] ? sub.details[i].chosen : -1);
       });
-      return '<div class="mistake-group">' + head +
-        mistakesItemsHtml(sub.exam, chosenFull, correct, r.id) +
-        essayAnswersHtml(sub.exam, chosenFull) + "</div>";
+      var items = mistakesItemsHtml(sub.exam, chosenFull, correct, r.id);
+      var essay = essayAnswersHtml(sub.exam, chosenFull, r.id);
+      /* محاولة أخطاؤها كلها اتحذفت من القايمة: ما تظهرش فاضية */
+      if (items.indexOf("mistake-item") < 0 && !essay) return "";
+      return '<div class="mistake-group">' + head + items + essay + "</div>";
     }).join("");
+    var hasMistakes = groups.indexOf("data-delete-mistake") >= 0;
     var html = '<div class="mistakes-box"><h3>📋 قايمة أخطائي</h3>' +
       '<p class="muted small">كل اللي غلطت فيه متجمع هنا حسب الامتحان والمحاولة، ' +
-      "واللي من غير إجابة متعلم لوحده. دوس على أي خطأ وهيوديك لسؤاله.</p>" + groups + "</div>";
+      "واللي من غير إجابة متعلم لوحده. دوس على أي خطأ وهيوديك لسؤاله، " +
+      "وتقدر تحذف أي خطأ أو كل الأخطاء من القايمة دي بس، من غير ما نتيجتك ودرجتك يتمسوا.</p>" +
+      (hasMistakes
+        ? '<button type="button" class="mistakes-clear-all" data-clear-mistakes="1">' +
+          "🗑 احذف كل الأخطاء</button>" : "") +
+      (groups || '<p class="muted">🎉 ما فيش أخطاء ظاهرة دلوقتي.</p>') + "</div>";
     boxes.forEach(function (box) { box.innerHTML = html; });
     boxes.forEach(function (box) {
       box.querySelectorAll("[data-mistake-result]").forEach(function (item) {
-        var go = function () {
+        var go = function (e) {
+          if (e && e.target && e.target.closest("[data-delete-mistake]")) return;
           openMistake(item.dataset.mistakeResult, Number(item.dataset.mistakeQ));
         };
         item.onclick = go;
-        item.onkeydown = function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
+        item.onkeydown = function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(e); } };
       });
+      box.querySelectorAll("[data-delete-mistake]").forEach(function (btn) {
+        btn.onclick = function (e) {
+          e.stopPropagation();
+          if (!confirm("تحذف الخطأ ده من قايمة أخطائي؟\nنتيجتك ودرجتك مش هيتمسوا.")) return;
+          var list = loadHiddenMistakes();
+          var key = mistakeKey(btn.dataset.deleteMistake, Number(btn.dataset.deleteQ));
+          if (list.indexOf(key) < 0) list.push(key);
+          saveHiddenMistakes(list);
+          renderMistakes();
+          toast("اتحذف الخطأ من قايمة أخطائي");
+        };
+      });
+      var clearBtn = box.querySelector("[data-clear-mistakes]");
+      if (clearBtn) clearBtn.onclick = function () {
+        if (!confirm("تحذف كل الأخطاء من قايمة أخطائي؟\nنتايجك ودرجاتك مش هيتمسوا.")) return;
+        var list = loadHiddenMistakes();
+        box.querySelectorAll("[data-delete-mistake]").forEach(function (btn) {
+          var key = mistakeKey(btn.dataset.deleteMistake, Number(btn.dataset.deleteQ));
+          if (list.indexOf(key) < 0) list.push(key);
+        });
+        saveHiddenMistakes(list);
+        renderMistakes();
+        toast("اتحذفت كل الأخطاء من قايمة أخطائي");
+      };
     });
   }
 
@@ -2194,7 +2249,8 @@
     var gradeShown = published;
     /* Preview والأخطاء على طول، في كل الامتحانات والقديم كمان */
     var previewAllowed = reviewAllowed;
-    return '<div class="attempt-card"><div class="attempt-side">' +
+    return '<div class="attempt-card" data-attempt-result="' + esc(r.id) +
+      '"><div class="attempt-side">' +
       '<div><span class="dot"></span>Finished</div>' +
       (previewAllowed
         ? '<button data-preview="' + r.id + '">👁 Preview</button>'
@@ -2840,18 +2896,20 @@
             updatedAt: firebase.firestore.FieldValue.serverTimestamp()
           });
           await batch.commit();
-        } else {
-          await db.collection("examAppResults").add(resultData);
+          return currentAttempt.id;
         }
+        var ref = await db.collection("examAppResults").add(resultData);
+        return ref.id;
       }
+      var finishedResultId = null;
       try {
-        await writeResult(false);
+        finishedResultId = await writeResult(false);
       } catch (writeError) {
         /* القواعد المنشورة القديمة ما تعرفش objectiveTotal/essayTotal
            فبترفض التسليم كله؛ نعيد من غيرهم والأدمن يحسبهم من الامتحان */
         if (!writeError || String(writeError.code || "").indexOf("permission-denied") < 0)
           throw writeError;
-        await writeResult(true);
+        finishedResultId = await writeResult(true);
       }
       if (mandatory) {
         currentAttempt.status = "submitted";
@@ -2873,14 +2931,20 @@
       examSubmitted = true;
       clearAnswerDraft();
       renderExams();
-      toast("اتسلّم الاختبار، درجتك وأخطائك ظهروا على طول");
+      toast("اتسلّم الاختبار، درجتك ظهرت على طول في نتايجي");
       $("examCard").classList.add("hidden");
       document.body.classList.remove("dulms-in-exam");
       var finishedExam = currentExam, finishedAnswers = answers.slice();
+      var finishedInfo = {
+        resultId: finishedResultId,
+        attemptNumber: currentAttempt ? Number(currentAttempt.attemptNumber)
+          : (submittedCountsByExamId[String(finishedExam.id)] || 1),
+        alignedAnswers: alignedAnswers, questionIndices: selIdx || null,
+        objectiveTotal: payloadInput.objectiveTotal,
+        essayTotal: payloadInput.essayTotal
+      };
       await loadResults(true);
-      openTab("exams");
-      askDuration(finishedExam.id);
-      showAnswersAfterFinish(finishedExam, finishedAnswers);
+      await showAttemptCardAfterFinish(finishedExam, finishedAnswers, finishedInfo);
     } catch (e) {
       /* الأسئلة تفضل مقفولة، والتسليم نفسه بس اللي يتعاد */
       toast(L.submitErrorMessage(e), true);
@@ -3167,66 +3231,52 @@
     }
   };
 
-  /* الدرجة والإجابات الصح والأخطاء على طول بعد التسليم، من غير موافقة أدمن */
-  async function showAnswersAfterFinish(exam, chosen) {
-    var reviewAllowed = L.reviewEnabled(exam);
-    /* الدرجة والصح والغلط على طول من مفتاح الإجابات، من غير نشر إدارة */
-    var key = await fetchAnswerKey(exam.id);
-    var total = L.objectiveCount(exam.questions);
-    var answered = exam.questions.filter(function (q, i) {
-      return q.type !== "essay" && chosen[i] >= 0;
-    }).length;
-    var summary;
-    if (key) {
-      var correct = chosen.filter(function (a, i) {
+  /* بعد Finish على طول: كارت المحاولة نفسه (Finished / Preview / الدرجة)
+     في «نتايجي»، من غير قايمة أسئلة غلط. الغلط في «قايمة أخطائي» بس،
+     وPreview لما يدوس عليه يعرض مراجعة إجاباته. */
+  async function showAttemptCardAfterFinish(exam, chosen, info) {
+    info = info || {};
+    var result = myResults.find(function (r) {
+      return info.resultId && String(r.id) === String(info.resultId);
+    }) || myResults.filter(function (r) {
+      return String(r.examId) === String(exam.id);
+    }).sort(function (a, b) {
+      return ((b.createdAt && b.createdAt.seconds) || 0) -
+        ((a.createdAt && a.createdAt.seconds) || 0);
+    })[0];
+    if (!result) {
+      /* النتيجة اتسلّمت بس تحميل النتايج فشل: نعرض الكارت من اللي معانا */
+      var key = await fetchAnswerKey(exam.id);
+      var correctNow = key ? chosen.filter(function (a, i) {
         var orig = exam.questions[i].__origIndex != null ? exam.questions[i].__origIndex : i;
         return exam.questions[i].type !== "essay" && a === key[orig];
-      }).length;
-      summary = "النتيجة: صح " + correct + " · غلط " + (answered - correct) +
-        " · من غير إجابة " + (total - answered) + " من " + total;
-    } else {
-      summary = "النتيجة: جاوبت " + answered + " · من غير إجابة " + (total - answered) +
-        " من " + total + "، وبنحسب الصح والغلط على طول";
+      }).length : null;
+      var total = info.objectiveTotal != null
+        ? info.objectiveTotal : L.objectiveCount(exam.questions);
+      result = {
+        id: info.resultId || "just-finished", examId: exam.id,
+        examTitle: exam.title, attemptNumber: info.attemptNumber || 1,
+        answers: info.alignedAnswers || chosen,
+        questionIndices: info.questionIndices || null,
+        totalQuestions: exam.questions.length,
+        objectiveTotal: total, essayTotal: info.essayTotal || 0,
+        grade: correctNow,
+        percent: correctNow != null && total
+          ? Math.round(correctNow * 100 / total) : null,
+        createdAt: { seconds: Math.floor(Date.now() / 1000) }
+      };
+      myResults = [result].concat(myResults);
+      renderResults(myResults);
     }
-    var correctNow = key ? chosen.filter(function (a, i) {
-      var orig = exam.questions[i].__origIndex != null ? exam.questions[i].__origIndex : i;
-      return exam.questions[i].type !== "essay" && a === key[orig];
-    }).length : null;
-    var html = '<div class="card"><div class="grade">الدرجة: ' +
-      (correctNow != null ? correctNow + " / " + total : "—") + '</div>' +
-      '<p style="text-align:center;font-weight:900">' + summary + "</p>" +
-      (reviewAllowed ? "<h2>مراجعة إجاباتك</h2>" : "") +
-      '<p class="muted small">' + (!reviewAllowed
-        ? "مراجعة الإجابات مقفولة من الإدارة في الامتحان ده، والدرجة بس اللي هتظهر لك."
-        : key
-        ? "دي درجتك وإجاباتك الصح على طول، من غير ما تستنى موافقة الإدارة."
-        : "بنحسب درجتك وأخطائك على طول…") + "</p>" +
-      (L.essayCount(exam.questions)
-        ? '<p style="text-align:center;font-weight:900">درجة المقال: قيد المراجعة (لوحدها، مش محسوبة في درجة الاختياري)</p>' : "") +
-      (key ? mistakesBoxHtml(exam, chosen, exam.questions.map(function (q, i) {
-          return key[q.__origIndex != null ? q.__origIndex : i];
-        }), exam.title)
-        : reviewAllowed
-          ? '<div class="mistakes-box"><h3>📋 قائمة أخطائك</h3>' +
-            '<p class="muted small">هتظهر هنا وفي خانة «نتايج» على طول، ' +
-            "متجمعة فيها كل الأسئلة اللي غلطت فيها.</p></div>"
-          : "") +
-      (key ? orderedIndices(exam.questions).map(function (i) { var q = exam.questions[i];
-        if (q.type === "essay") {
-          return reviewQuestionHtml(q, i, exam.questions[i - 1],
-            essayAnswerHtml(q, i, chosen[i], true), exam.questions);
-        }
-        return reviewQuestionHtml(q, i, exam.questions[i - 1],
-          q.choices.map(function (c, ci) {
-            var orig = q.__origIndex != null ? q.__origIndex : i;
-            var cls = ci === key[orig] ? " correct" : (ci === chosen[i] ? " wrong" : "");
-            return choiceHtml(q, c, ci, cls,
-              ci === key[orig] ? " ✓ الصح" : (ci === chosen[i] ? " ✗ إجابتك" : ""));
-          }).join(""), exam.questions);
-      }).join("") : "") + "</div>";
-    var target = !$("startCard").classList.contains("hidden") ? $("quizReview") : $("resultDetail");
-    target.innerHTML = html;
-    target.scrollIntoView({ behavior: "smooth" });
+    await ensureImmediateGrade(result);
+    renderResults(myResults);
+    openTab("results");
+    var card = $("resultsList").querySelector(
+      '[data-attempt-result="' + result.id + '"]');
+    if (card) {
+      card.style.outline = "3px solid var(--accent)";
+      card.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
   }
 
   /* ---------- النتائج ----------
@@ -3405,9 +3455,7 @@
           return sub.answers[i] !== undefined ? sub.answers[i]
             : (sub.details[i] ? sub.details[i].chosen : -1);
         });
-        html += mistakesBoxHtml(examObj, chosenFull,
-          sub.details.map(function (d) { return d ? d.correct : -1; }),
-          result.examTitle);
+        /* Preview مراجعة إجابات بس؛ قايمة الغلط في «قايمة أخطائي» لوحدها */
         html += orderedIndices(examQuestions).map(function (i) { var q = examQuestions[i];
           var d = sub.details[i] || {};
           if (q.type === "essay") {

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>المهندس احمد ابو العز — الامتحانات</title>
-<link rel="stylesheet" href="style.css?v=45">
+<link rel="stylesheet" href="style.css?v=46">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
@@ -382,10 +382,11 @@
       <div id="mistakeDetail"></div>
     </section>
 
-    <!-- النتائج -->
+    <!-- نتايجي: كروت المحاولات بالدرجة وPreview بس، من غير أسئلة غلط.
+         الأسئلة الغلط مكانها «قايمة أخطائي» لوحدها -->
     <section id="tab-results" class="card hidden">
-      <h2>صفحة النتائج</h2>
-      <div id="mistakesList"></div>
+      <h2>🏆 نتايجي</h2>
+      <p class="muted small">كل امتحان امتحنته في كارت لوحده بالدرجة، ودوس Preview عشان تشوف مراجعة إجاباتك. الأسئلة اللي غلطت فيها في «قايمة أخطائي».</p>
       <div id="resultsList"><div class="skeleton" aria-label="بنحمّل نتائجك"><i></i><i></i></div></div>
       <div id="resultDetail"></div>
     </section>
@@ -431,7 +432,7 @@
 <script src="parser.js?v=19"></script>
 <script src="common.js?v=20"></script>
 <script src="parser-extra.js?v=4"></script>
-<script src="student.js?v=52"></script>
+<script src="student.js?v=53"></script>
 <script src="app.js?v=4"></script>
 </body>
 </html>
