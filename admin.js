@@ -10,6 +10,25 @@
   var settings = L.defaultSettings();
   var editingExamId = "";
   var editExamSelectedStudentIds = [];
+  function busyBtn(btn, label) {
+    if (!btn) return function () {};
+    var old = btn.textContent;
+    btn.disabled = true; btn.textContent = label; btn.setAttribute("aria-busy", "true");
+    return function () { btn.disabled = false; btn.textContent = old; btn.removeAttribute("aria-busy"); };
+  }
+  function withTimeout(promise, ms, label) {
+    return Promise.race([promise, new Promise(function (_, reject) {
+      setTimeout(function () { var e = new Error(label || "timeout"); e.code = "timeout"; reject(e); }, ms || 20000);
+    })]);
+  }
+  function publishError(e, what) {
+    var code = String((e && (e.code || e.message)) || "");
+    if (/permission-denied/i.test(code)) return "معرفناش ننشر " + what + ": قواعد Firestore القديمة رفضت الحفظ. انشر قواعد firestore-rules-exam.txt الجديدة في Firebase Console وجرّب تاني";
+    if (/timeout|deadline/i.test(code)) return "معرفناش ننشر " + what + ": النت بطيء أو الخدمة ما ردتش، جرّب تاني";
+    if (/unavailable|network|offline/i.test(code)) return "معرفناش ننشر " + what + ": مفيش نت واصل دلوقتي";
+    if (/no-key/i.test(code)) return "معرفناش ننشر " + what + ": مفتاح إجابات الامتحان مش موجود";
+    return "معرفناش ننشر " + what + (code ? " (" + code + ")" : "") + "، جرّب تاني";
+  }
 
   /* جلسة الأدمن محفوظة محليًا: يسجّل مرة واحدة بس، ولا يخرج إلا بزر تسجيل الخروج */
   var adminAuthReady = auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL)
@@ -719,8 +738,8 @@
   }
 
   async function approve(result, btn) {
-    if (!result) return;
-    btn.disabled = true;
+    if (!result) return toast("النتيجة دي مش موجودة، حدّث القائمة وجرّب تاني", true);
+    var doneBtn = busyBtn(btn, "بننشر الدرجة…");
     try {
       var g = await graded(result);
       if (!g) throw new Error("no-key");
@@ -729,28 +748,34 @@
         var input = document.querySelector('[data-essay-grade="' + result.id + '"]');
         essayGrade = input && input.value !== "" ? Number(input.value) : NaN;
         if (!Number.isFinite(essayGrade) || essayGrade < 0 || essayGrade > g.essayTotal) {
-          btn.disabled = false;
+          doneBtn();
           return toast("اكتب درجة المقال لوحدها من 0 لـ " + g.essayTotal + " قبل النشر", true);
         }
       }
-      await db.collection("examAppResults").doc(result.id).update({
-        status: "published",
-        published: true,
-        grade: g.score,
-        percent: g.percent,
-        objectiveTotal: g.total,
-        essayGrade: essayGrade,
-        essayTotal: g.essayTotal,
+      var publishData = {
+        status: "published", published: true, grade: g.score, percent: g.percent,
+        objectiveTotal: g.total, essayGrade: essayGrade, essayTotal: g.essayTotal,
         details: g.details,
         publishedAt: firebase.firestore.FieldValue.serverTimestamp(),
         publishedBy: admin.email
-      });
+      };
+      try {
+        await withTimeout(db.collection("examAppResults").doc(result.id).update(publishData), 20000);
+      } catch (pubErr) {
+        if (!/permission-denied/i.test(String(pubErr && (pubErr.code || pubErr.message)))) throw pubErr;
+        /* قواعد قديمة ما تعرفش الحقول الجديدة: انشر الأساسي بس */
+        var basic = { status: "published", published: true, grade: g.score,
+          percent: g.percent, details: g.details,
+          publishedAt: firebase.firestore.FieldValue.serverTimestamp(),
+          publishedBy: admin.email };
+        await withTimeout(db.collection("examAppResults").doc(result.id).update(basic), 20000);
+        toast("اتنشرت الدرجة، بس درجة المقال محتاجة نشر قواعد Firestore الجديدة", true);
+      }
       toast("اتنشرت درجة " + result.studentName);
       loadPending(true); loadAll(true);
     } catch (e) {
-      toast("معرفناش ننشر الدرجة" + (e && e.code ? " (" + e.code + ")" : "") + (e && String(e.code||"").indexOf("permission-denied")>=0 ? ": انشر قواعد firestore-rules-exam.txt الجديدة في Firebase Console وبعدين جرّب تاني" : "، جرّب تاني"), true);
-      btn.disabled = false;
-    }
+      toast(publishError(e, "الدرجة"), true);
+    } finally { doneBtn(); }
   }
 
   function bindDeleteResults(container) {
@@ -794,21 +819,21 @@
     var err = L.validateAudioLink(title, url);
     if (err) return toast(err, true);
     var info = L.classifyAudioLink(url);
-    this.disabled = true;
+    var doneAudio = busyBtn(this, "بننشر الرابط…");
     try {
-      await db.collection("examAppAudioLinks").add({
+      await withTimeout(db.collection("examAppAudioLinks").add({
         title: title.slice(0, 80),
         url: info.url.slice(0, 1000),
         kind: info.kind,
         createdBy: admin.email,
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
-      });
+      }), 20000);
       $("audioTitle").value = ""; $("audioUrl").value = "";
       toast("اتنشر الرابط الصوتي عند الطلبة");
       loadAudioLinks(true);
     } catch (e) {
-      toast("معرفناش ننشر الرابط. اتأكد إن قواعد Firestore الجديدة منشورة.", true);
-    } finally { this.disabled = false; }
+      toast(publishError(e, "الرابط"), true);
+    } finally { doneAudio(); }
   };
   async function loadAudioLinks() {
     try {
@@ -873,16 +898,19 @@
       ? Array.from($("mandatoryTargetStudents").selectedOptions).map(function (o) { return o.value; })
       : [];
     var file = $("mandatoryFile").files && $("mandatoryFile").files[0];
+    if (!admin) { $("mandatoryStatus").textContent = "سجّل دخول الأدمن الأول"; return toast("سجّل دخول الأدمن الأول", true); }
     if (!file && !$("mandatoryPaste").value.trim()) {
+      $("mandatoryStatus").textContent = "اختار ملف أسئلة أو الصق الأسئلة الأول";
       return toast("اختار ملف أسئلة أو الصق الأسئلة الأول", true);
     }
     if (targetType === "students" && !targetIds.length) {
+      $("mandatoryStatus").textContent = "اختار طالب واحد على الأقل للامتحان الإجباري";
       return toast("اختار طالب واحد على الأقل للامتحان الإجباري", true);
     }
     var err = L.validateMandatoryExam(title, duration, 1, attempts) ||
       L.validateMandatoryWindow(opensAtMs, closesAtMs);
-    if (err) return toast(err, true);
-    this.disabled = true;
+    if (err) { $("mandatoryStatus").textContent = err; return toast(err, true); }
+    var doneMandatory = busyBtn(this, "بننشر الامتحان…");
     $("mandatoryStatus").textContent = "بنقرأ ملف الأسئلة…";
     try {
       var extracted = file
@@ -898,18 +926,18 @@
       var firstCount = countModeEl && countModeEl.value === "first"
         ? Math.floor(Number($("mandatoryQuestionCount").value) || 0) : 0;
       if (countModeEl && countModeEl.value === "first" && !(firstCount >= 1)) {
-        $("mandatoryStatus").textContent = "";
+        $("mandatoryStatus").textContent = "اكتب عدد الأسئلة الأول (مثال: 20)";
         return toast("اكتب عدد الأسئلة الأول (مثال: 20)", true);
       }
       var ready = L.selectQuestions(sanitized.ready,
         orderEl ? orderEl.value : "file", firstCount);
       err = L.validateMandatoryExam(title, duration, ready.length, attempts);
       if (err) {
-        $("mandatoryStatus").textContent = "";
+        $("mandatoryStatus").textContent = err;
         return toast(err + (skippedEssay ? " (وفيه " + skippedEssay + " سؤال مقالي اتخطى)" : ""), true);
       }
       if (L.chunkReadyQuestions(ready, title, admin.displayName || "الأدمن").length > 1) {
-        $("mandatoryStatus").textContent = "";
+        $("mandatoryStatus").textContent = "الملف كبير قوي لامتحان إجباري واحد، قسّمه أو قلّل الأسئلة";
         return toast("الملف كبير قوي لامتحان إجباري واحد، قسّمه أو قلّل الأسئلة", true);
       }
       /* امتحان إجباري نشط واحد: القديم يتلغي إجباره قبل نشر الجديد */
@@ -953,7 +981,7 @@
         createdBy: admin.uid,
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
       });
-      try { await batch.commit(); } catch (commitError) {
+      try { await withTimeout(batch.commit(), 30000); } catch (commitError) {
         if (!/permission-denied/i.test(String(commitError && (commitError.code || commitError.message))))
           throw commitError;
         /* قواعد قديمة ما تعرفش حقل المصدر: الإجباري بيستنتج أدمن من mandatory */
@@ -985,7 +1013,7 @@
           createdBy: admin.uid,
           createdAt: firebase.firestore.FieldValue.serverTimestamp()
         });
-        await retryBatch.commit();
+        await withTimeout(retryBatch.commit(), 30000);
       }
       var completeness = L.completenessCheck(extracted);
       $("mandatoryStatus").textContent = "اتنشر الامتحان الإجباري: " + ready.length +
@@ -1002,11 +1030,11 @@
       $("mandatoryFile").value = ""; $("mandatoryPaste").value = "";
       loadExams(true);
     } catch (e) {
-      var mandatoryError = L.uploadErrorMessage("extract", e);
-      $("mandatoryStatus").textContent = mandatoryError +
-        " واتأكد إن قواعد Firestore الجديدة منشورة.";
+      var mandatoryError = /permission-denied|timeout|unavailable/i.test(String(e && (e.code || e.message)))
+        ? publishError(e, "الامتحان") : L.uploadErrorMessage("extract", e);
+      $("mandatoryStatus").textContent = mandatoryError;
       toast(mandatoryError, true);
-    } finally { this.disabled = false; }
+    } finally { doneMandatory(); }
   };
   /* ---------- تعديل امتحان موجود وهو شغال ---------- */
   function toDateTimeLocal(ms) {
