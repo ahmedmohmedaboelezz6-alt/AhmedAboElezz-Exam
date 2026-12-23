@@ -4,7 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>المهندس احمد ابو العز — الامتحانات</title>
-<link rel="stylesheet" href="style.css?v=33">
+<link rel="stylesheet" href="style.css?v=34">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b1628">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="intro-poster.jpg">
 <link rel="preload" as="image" href="intro-poster.jpg" fetchpriority="high">
 </head>
 <body class="student-page">
@@ -243,11 +250,11 @@
       <div id="uploadBody">
         <label for="examTitle">عنوان الامتحان</label>
         <input id="examTitle" type="text" placeholder="مثال: امتحان مادة …">
-        <label>ملف الأسئلة (PDF أو Word أو Excel أو نص)</label>
+        <label>ملف الأسئلة (PDF أو Word أو Excel أو PowerPoint أو HTML أو صورة أو نص)</label>
         <div class="drop" id="dropZone">
           اسحب الملف هنا أو
           <button type="button" id="pickFileBtn" class="secondary">اختار ملف</button>
-          <input id="fileInput" type="file" accept=".pdf,.docx,.xlsx,.txt,.csv,.tsv,.json" class="hidden">
+          <input id="fileInput" type="file" accept=".pdf,.docx,.xlsx,.txt,.csv,.tsv,.json,.html,.htm,.md,.rtf,.xml,.pptx,.odt,.ods,.odp,.doc,.png,.jpg,.jpeg,.webp,.bmp,.gif" class="hidden">
           <div class="small" id="fileName"></div>
         </div>
         <label for="pasteText">أو الصق الأسئلة كنص</label>
@@ -334,7 +341,9 @@
 <script src="firebase-config.js?v=3"></script>
 <script src="logic.js?v=29"></script>
 <script src="parser.js?v=13"></script>
-<script src="common.js?v=12"></script>
+<script src="common.js?v=13"></script>
+<script src="parser-extra.js?v=1"></script>
 <script src="student.js?v=36"></script>
+<script src="app.js?v=1"></script>
 </body>
 </html>
