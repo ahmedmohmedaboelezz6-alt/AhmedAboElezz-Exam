@@ -568,7 +568,14 @@
         var filteredRects = window.ExamParser.filterFigureRects(pageImageRects, pageSizes);
         var totalRects = filteredRects.reduce(function (n, r) { return n + (r ? r.length : 0); }, 0);
         if (questions.length && totalRects <= 80) {
-          var figRe = /figure|shown|circuit|diagram|graph|table|image|picture|الشكل|الصورة|الدائرة|الدايرة|الرسمة|الجدول|المخطط/i;
+          /* الشكل يتلزق بس لو السؤال بيحيل لشكل فعلًا؛ كلمة circuit
+             لوحدها (سؤال حسابي عن دايرة) مش معناها فيه رسمة */
+          var figRe = /figure|fig\.|shown|diagram|graph|image|picture|circuit\s+(below|above|in\s+the\s+figure)|following\s+circuit|الشكل|الصورة|الرسمة|المخطط|الدائرة\s+(التالية|الموضحة|المبينة)|الجدول\s+(التالي|الموضح)/i;
+          var pageHOf = function (pi) { return (pageSizes[pi] && pageSizes[pi].h) || 792; };
+          var rectOk = function (r, pi) {
+            /* صورة بحجم الصفحة كلها مش رسمة سؤال */
+            return (r.y2 - r.y1) <= pageHOf(pi) * 0.45;
+          };
           var pageQs = pagesText.map(function (pt) {
             return window.ExamParser.parseTextToQuestions(pt);
           });
@@ -589,15 +596,18 @@
             });
             if (!targets.length) return;
             var anchors = pageAnchors[pi] || [];
+            rects = rects.filter(function (r) { return rectOk(r, pi); });
+            if (!rects.length) return;
             if (anchors.length === targets.length) {
               window.ExamParser.assignFigureRects(rects,
-                targets.map(function (q, i) { return { q: q, y: anchors[i].y }; }))
+                targets.map(function (q, i) { return { q: q, y: anchors[i].y }; })
+                  .filter(function (a) { return figRe.test(a.q.text || ""); }))
                 .forEach(function (a) {
                   if (!plan.some(function (x) { return x.q === a.q; })) {
                     plan.push({ q: a.q, page: pi + 1, rect: a.rect });
                   }
                 });
-            } else if (targets.length === 1) {
+            } else if (targets.length === 1 && figRe.test(targets[0].text || "")) {
               /* سؤال واحد وصور كتير: الشكل اللي تحت السؤال، مش اللوجو فوق */
               var anchorY = anchors.length ? anchors[0].y : null;
               var below = anchorY == null ? rects
@@ -605,8 +615,7 @@
               var pick = (below.length ? below : rects)[0];
               if (pick) plan.push({ q: targets[0], page: pi + 1, rect: pick });
             } else {
-              var figTargets = targets.filter(function (q) { return figRe.test(q.text || ""); });
-              var list = figTargets.length ? figTargets : targets;
+              var list = targets.filter(function (q) { return figRe.test(q.text || ""); });
               list.forEach(function (q, i) {
                 if (rects[i]) plan.push({ q: q, page: pi + 1, rect: rects[i] });
               });
@@ -627,13 +636,18 @@
               });
               if (!match || match.image ||
                   plan.some(function (x) { return x.q === match; })) return;
-              var anchorY = anchors[qi] ? anchors[qi].y
-                : (anchors.length ? anchors[anchors.length - 1].y : size.h * 0.8);
+              /* من غير مرساة مضبوطة لنفس السؤال ما نقصّش: القصّ
+                 الغلط بيجيب أسئلة تانية جوه الصورة */
+              if (anchors.length !== pqs.length || !anchors[qi]) return;
+              var anchorY = anchors[qi].y;
               var nextY = anchors[qi + 1] ? anchors[qi + 1].y + 14 : 54;
               var top = anchorY - 16;
-              if (top - nextY < 70) return;
+              /* سقف ارتفاع القصّ: الرسمة تحت سؤالها على طول،
+                 مش باقي الصفحة */
+              var bottom = Math.max(nextY, top - Math.min(250, size.h * 0.32));
+              if (top - bottom < 70) return;
               plan.push({ q: match, page: pi + 1, rect: {
-                x1: 36, x2: size.w - 36, y1: nextY, y2: top } });
+                x1: 36, x2: size.w - 36, y1: bottom, y2: top } });
             });
           });
         var budget = 650 * 1024;
@@ -657,9 +671,36 @@
               var sw = Math.min(canvas.width - sx, (item.rect.x2 - item.rect.x1 + pad * 2) * scale);
               var sh = Math.min(canvas.height - sy, (item.rect.y2 - item.rect.y1 + pad * 2) * scale);
               if (sw > 30 && sh > 20) {
+                /* تشذيب الفراغ الأبيض: الصورة على قد الرسمة بس */
+                try {
+                  var px = ctx.getImageData(Math.floor(sx), Math.floor(sy),
+                    Math.floor(sw), Math.floor(sh));
+                  var d = px.data, iw = px.width, ih = px.height;
+                  var minX = iw, minY = ih, maxX = -1, maxY = -1;
+                  for (var yy = 0; yy < ih; yy += 2) {
+                    for (var xx = 0; xx < iw; xx += 2) {
+                      var o = (yy * iw + xx) * 4;
+                      if (d[o] < 242 || d[o + 1] < 242 || d[o + 2] < 242) {
+                        if (xx < minX) minX = xx;
+                        if (xx > maxX) maxX = xx;
+                        if (yy < minY) minY = yy;
+                        if (yy > maxY) maxY = yy;
+                      }
+                    }
+                  }
+                  if (maxX > minX + 20 && maxY > minY + 12) {
+                    var tpad = 10;
+                    sx += Math.max(0, minX - tpad);
+                    sy += Math.max(0, minY - tpad);
+                    sw = Math.min(sw, maxX - minX + tpad * 2);
+                    sh = Math.min(sh, maxY - minY + tpad * 2);
+                  }
+                } catch (trimError) { /* من غير تشذيب أحسن من مفيش */ }
                 var outW = Math.min(900, Math.round(sw));
+                var outH = Math.max(1, Math.round(sh * outW / sw));
+                if (outH > 700) { outW = Math.round(outW * 700 / outH); outH = 700; }
                 var out = document.createElement("canvas");
-                out.width = outW; out.height = Math.max(1, Math.round(sh * outW / sw));
+                out.width = outW; out.height = outH;
                 var octx = out.getContext("2d");
                 octx.fillStyle = "#fff"; octx.fillRect(0, 0, out.width, out.height);
                 octx.drawImage(canvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
