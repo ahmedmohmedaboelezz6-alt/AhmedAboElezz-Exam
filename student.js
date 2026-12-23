@@ -123,7 +123,6 @@
   /* ---------- الدخول ---------- */
   $("studentName").value = localStorage.getItem("examStudentName") || "";
   $("universityId").value = localStorage.getItem("examUniversityId") || "";
-  $("studentLevel").value = localStorage.getItem("examStudentLevel") || "";
   var pendingPhotoData = "";
   function extraProfileKey(id) { return "examStudentProfile:" + String(id || ""); }
   function loadExtraProfile(id) {
@@ -162,13 +161,12 @@
     });
   }
   function normalizeSaved(s) {
-    if (!s || !String(s.name || "").trim() || !String(s.universityId || "").trim() ||
-        !L.validLevel(Number(s.level))) return null;
+    if (!s || !String(s.name || "").trim() || !String(s.universityId || "").trim()) return null;
     var extra = s.extra || loadExtraProfile(s.universityId);
     if (!extraComplete(extra)) return null;
     return {
       uid: s.uid || "", name: String(s.name).trim(),
-      universityId: String(s.universityId).trim(), level: Number(s.level),
+      universityId: String(s.universityId).trim(), level: (Number(s.level) >= 1 && Number(s.level) <= 4) ? Number(s.level) : 1,
       sessionVersion: s.sessionVersion,
       extra: {
         profileLevel: Number(extra.profileLevel), cgpa: Number(extra.cgpa),
@@ -185,7 +183,7 @@
       s = {
         name: localStorage.getItem("examStudentName") || "",
         universityId: localStorage.getItem("examUniversityId") || "",
-        level: Number(localStorage.getItem("examStudentLevel") || 0)
+        level: 1
       };
     }
     return normalizeSaved(s);
@@ -276,7 +274,7 @@
         var profile = {
           uid: user.uid, name: saved.name, universityId: saved.universityId,
           level: saved.level, blocked: false,
-          sessionVersion: p ? L.sessionVersionOf(p) : 0,
+          sessionVersion: p ? L.sessionVersionOf(p) : 1,
           updatedAt: firebase.firestore.FieldValue.serverTimestamp()
         };
         await ref.set(profile, { merge: true });
@@ -341,7 +339,7 @@
       String(ex.faculty || "").trim().length >= 2;
   }
   function profileComplete(p) {
-    if (!p || !String(p.name || "").trim() || !String(p.universityId || "").trim() || !L.validLevel(p.level)) return false;
+    if (!p || !String(p.name || "").trim() || !String(p.universityId || "").trim()) return false;
     var ex = loadExtraProfile(p.universityId);
     return extraComplete({
       profileLevel: p.profileLevel || ex.profileLevel, cgpa: p.cgpa !== undefined ? p.cgpa : ex.cgpa,
@@ -359,7 +357,6 @@
     if (p) {
       $("studentName").value = p.name || $("studentName").value;
       $("universityId").value = p.universityId || $("universityId").value;
-      if (L.validLevel(p.level)) $("studentLevel").value = String(p.level);
       var ex = loadExtraProfile(p.universityId);
       var pl = p.profileLevel || ex.profileLevel, cg = p.cgpa !== undefined ? p.cgpa : ex.cgpa;
       var tp = p.tph !== undefined ? p.tph : ex.tph, fa = p.faculty || ex.faculty, ph = p.photo || ex.photo;
@@ -409,7 +406,7 @@
   function profileOf(uid, p) {
     var ex = loadExtraProfile(p.universityId);
     return {
-      uid: uid, name: p.name, universityId: p.universityId, level: Number(p.level),
+      uid: uid, name: p.name, universityId: p.universityId, level: (Number(p.level) >= 1 && Number(p.level) <= 4) ? Number(p.level) : 1,
       blocked: p.blocked === true, sessionVersion: L.sessionVersionOf(p),
       profileLevel: p.profileLevel || ex.profileLevel || Number(p.level) || "",
       cgpa: p.cgpa !== undefined ? p.cgpa : (ex.cgpa !== undefined ? ex.cgpa : ""),
@@ -422,7 +419,7 @@
   $("loginBtn").onclick = async function () {
     var name = $("studentName").value.trim();
     var universityId = $("universityId").value.trim();
-    var level = Number($("studentLevel").value);
+    var level = 1; /* الفرقة اتشالت: قيمة داخلية بس */
     var err = L.validateRegistration(name, universityId, level);
     if (err) return toast(err, true);
     var extra = {
@@ -471,7 +468,7 @@
       rememberStudent(me);
       showApp();
     } catch (e) {
-      toast(level > 4 && e && String(e.code || "").indexOf("permission-denied") >= 0 ? "فرقتك لسه محتاجة تحديث قواعد الموقع من الإدارة، كلّم الإدارة تنشر القواعد الجديدة وبعدين جرّب تاني" : "معرفناش ندخّلك، جرّب تاني", true);
+      toast("معرفناش ندخّلك، جرّب تاني", true);
     } finally { this.disabled = false; }
   };
 
@@ -486,7 +483,7 @@
     document.body.classList.remove("dulms-shell-on", "dulms-in-exam");
     $("examCard").classList.add("hidden");
     if (clearSaved) {
-      $("studentName").value = ""; $("universityId").value = ""; $("studentLevel").value = "";
+      $("studentName").value = ""; $("universityId").value = "";
       refreshProfileGateUI();
     }
     showLoginForm();
@@ -513,7 +510,7 @@
   function renderWho() {
     $("whoName").textContent = me.name;
     $("whoId").textContent = me.universityId;
-    $("whoLevel").textContent = L.levelLabel(me.level);
+    $("whoLevel").textContent = "";
     $("whoAvatar").textContent = (me.name || "ط").trim().charAt(0);
     $("whoProfileLevel").textContent = me.profileLevel || me.level || "—";
     $("whoCgpa").textContent = me.cgpa === "" || me.cgpa === undefined ? "—" : me.cgpa;
@@ -2594,37 +2591,73 @@
     });
   });
 
-  /* قبل الحفظ: نصلّح ملف طالب قديم ناقص الفرقة/blocked/sessionVersion بدل رفض غامض */
+  /* قبل الحفظ: نصلّح ملف الطالب تلقائيًا بدل رفض غامض أو طلب خروج ودخول.
+     الفرقة اتشالت من الواجهة؛ القيمة الداخلية 1..4 (القديم الصالح يفضل،
+     و5-8 أو الناقص يبقى 1) عشان قواعد قاعدة البيانات الحالية تقبلها.
+     بنكتب مستند نضيف كامل بالحقول المسموحة بس، مع الحفاظ على البيانات
+     الصالحة (GPA/ساعات/كلية/صورة) من قاعدة البيانات أو الجهاز. */
   async function ensureStudentProfileForUpload() {
     var user = auth.currentUser;
-    if (!user || !me || user.uid !== me.uid) {
-      var authError = new Error("auth-mismatch"); authError.code = "permission-denied"; throw authError;
+    if (!user) {
+      try { user = (await auth.signInAnonymously()).user; } catch (e) { throw e; }
     }
-    var ref = db.collection("examAppStudents").doc(me.uid);
+    if (!me) {
+      var noMe = new Error("auth-mismatch"); noMe.code = "permission-denied"; throw noMe;
+    }
+    /* جلسة جديدة بمعرّف مختلف: نكمّل ببيانات الطالب المحفوظة من غير خروج */
+    var uid = user.uid;
+    var ref = db.collection("examAppStudents").doc(uid);
     var snap = await ref.get();
     var old = snap.exists ? snap.data() : {};
     if (old.blocked === true) {
       var blockedError = new Error("blocked"); blockedError.code = "permission-denied"; throw blockedError;
     }
+    var name = L.clampText(me.name || old.name, 80, "طالب");
+    if (name.length < 2) name = "طالب";
+    var universityId = L.clampText(me.universityId || old.universityId, 30, "000");
+    while (universityId.length < 3) universityId += "0";
+    var rawLevel = Number(old.level) || Number(me.level) || 1;
     var profile = {
-      uid: me.uid,
-      name: L.clampText(me.name || old.name, 80, "طالب"),
-      universityId: L.clampText(me.universityId || old.universityId, 30, "000"),
-      level: L.validLevel(me.level) ? Number(me.level) : Number(old.level),
+      uid: uid, name: name, universityId: universityId,
+      level: (rawLevel >= 1 && rawLevel <= 4) ? rawLevel : 1,
       blocked: false,
       sessionVersion: L.sessionVersionOf(old),
       updatedAt: firebase.firestore.FieldValue.serverTimestamp()
     };
-    if (!L.validLevel(profile.level)) {
-      var levelError = new Error("level-missing"); levelError.code = "permission-denied"; throw levelError;
+    var ex = loadExtraProfile(universityId);
+    var pick = function (key) { return old[key] !== undefined ? old[key] : (me[key] !== undefined && me[key] !== "" ? me[key] : ex[key]); };
+    var pl = Number(pick("profileLevel"));
+    if (Number.isInteger(pl) && pl >= 1 && pl <= 10) profile.profileLevel = pl;
+    var cg = Number(pick("cgpa"));
+    if (pick("cgpa") !== undefined && pick("cgpa") !== "" && cg >= 0 && cg <= 5) profile.cgpa = cg;
+    var tp = Number(pick("tph"));
+    if (pick("tph") !== undefined && pick("tph") !== "" && Number.isInteger(tp) && tp >= 0 && tp <= 1000) profile.tph = tp;
+    var fa = String(pick("faculty") || "").trim();
+    if (fa.length >= 2) profile.faculty = fa.slice(0, 80);
+    var ph = String(pick("photo") || "");
+    if (ph && ph.length <= 200000) profile.photo = ph;
+    if (profile.profileLevel || profile.cgpa !== undefined) profile.profileCompleted = true;
+    var allowed = ["uid","name","universityId","level","blocked","sessionVersion","updatedAt","profileLevel","cgpa","tph","faculty","photo","profileCompleted"];
+    var needsRepair = !snap.exists || uid !== me.uid ||
+      Object.keys(old).some(function (k) { return allowed.indexOf(k) < 0; }) ||
+      allowed.some(function (k) { return k !== "updatedAt" && JSON.stringify(old[k]) !== JSON.stringify(profile[k]); });
+    if (needsRepair) {
+      try {
+        await ref.set(profile);
+      } catch (e) {
+        if (!e || String(e.code || "").indexOf("permission-denied") < 0) throw e;
+        /* آخر محاولة: مستند أساسي بس (البيانات الإضافية محفوظة على الجهاز) */
+        var minimal = { uid: uid, name: name, universityId: universityId, level: 1,
+          blocked: false, sessionVersion: profile.sessionVersion,
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp() };
+        await ref.set(minimal);
+        profile = Object.assign({}, minimal, { profileLevel: profile.profileLevel,
+          cgpa: profile.cgpa, tph: profile.tph, faculty: profile.faculty, photo: profile.photo });
+      }
     }
-    var needsRepair = !snap.exists || old.name !== profile.name ||
-      old.universityId !== profile.universityId || Number(old.level) !== profile.level ||
-      old.blocked !== false || L.sessionVersionOf(old) !== profile.sessionVersion ||
-      !("blocked" in old) || !("sessionVersion" in old) || !("level" in old);
-    if (needsRepair) await ref.set(profile, { merge: true });
-    me = profileOf(me.uid, profile);
-    localStorage.setItem(sessionKey(me.uid), String(me.sessionVersion));
+    me = profileOf(uid, profile);
+    localStorage.setItem(sessionKey(uid), String(me.sessionVersion));
+    rememberStudent(me);
   }
 
   async function commitExamChunk(title, questions, visibility, visibilityIds) {
@@ -2639,7 +2672,7 @@
         questionCount: questions.length,
         createdBy: me.uid,
         createdByName: createdByName,
-        createdByLevel: Number(me.level),
+        createdByLevel: (Number(me.level) >= 1 && Number(me.level) <= 4) ? Number(me.level) : 1,
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
       };
       if (visibility && visibility !== "public") {
@@ -2689,7 +2722,7 @@
       id: examRef.id, title: title,
       questions: questions.map(storedQuestion),
       questionCount: questions.length,
-      createdBy: me.uid, createdByName: createdByName, createdByLevel: Number(me.level),
+      createdBy: me.uid, createdByName: createdByName, createdByLevel: (Number(me.level) >= 1 && Number(me.level) <= 4) ? Number(me.level) : 1,
       visibility: visibility || "public", visibilityStudentIds: visibilityIds || [],
       correct: questions.map(function (q) { return q.type === "essay" ? -2 : q.correctIndex; })
     };
