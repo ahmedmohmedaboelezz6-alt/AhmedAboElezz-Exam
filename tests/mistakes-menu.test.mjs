@@ -16,4 +16,4 @@ assert.doesNotMatch(admin,/editExamShowGrade|mandatoryShowGrade/);
 assert.doesNotMatch(logic,/showGradeImmediately/);
 assert.match(logic,/gradeVisible/);
 assert.match(js,/previewAllowed/);
-assert.match(js,/Preview هيفتح بعد موافق ونشر الدرجة/);
+assert.match(js,/ensureImmediateGrades/);

@@ -722,7 +722,7 @@
              : '<div class="muted">مفتاح إجابات الامتحان مش موجود</div>') +
           essayBlockHtml(r, examForEssay) +
           '</div><div class="row" style="flex:0 0 auto">' +
-          '<button data-approve="' + r.id + '"' + (g ? "" : " disabled") + ">موافقة ونشر الدرجة</button>" +
+          '<button data-approve="' + r.id + '"' + (g ? "" : " disabled") + ">" + (g && g.essayTotal > 0 ? "حفظ درجة المقال" : "اعتماد النتيجة (اختياري)") + "</button>" +
           '<button class="danger narrow" data-delete-result="' + r.id + '">حذف</button></div></div>');
       }));
       $("pendingList").innerHTML = rows.join("");
@@ -771,7 +771,7 @@
         await withTimeout(db.collection("examAppResults").doc(result.id).update(basic), 20000);
         toast("اتنشرت الدرجة، بس درجة المقال محتاجة نشر قواعد Firestore الجديدة", true);
       }
-      toast("اتنشرت درجة " + result.studentName);
+      toast("اتحفظت نتيجة " + result.studentName + " (الدرجة ظاهرة للطالب على طول أصلًا)");
       loadPending(true); loadAll(true);
     } catch (e) {
       toast(publishError(e, "الدرجة"), true);
@@ -1183,7 +1183,7 @@
       $("adminExamsList").innerHTML = examsCache.length ? examsCache.map(function (ex) {
         return '<div class="exam-item"><div><strong>' + esc(ex.title) + "</strong> " +
           '<span class="badge level">' + (L.isUploadedExam(ex)
-            ? "ملف مرفوع · محاولات مفتوحة · الدرجة بعد موافق ونشر"
+            ? "ملف مرفوع · محاولات مفتوحة · الدرجة على طول"
             : "لوحة التحكم · " + L.mandatoryAttemptsLimit(ex) + " محاولة لكل طالب") + "</span> " +
           '<span class="badge">' + (ex.visibility === "private" ? "🔒 خاص بصاحبه"
             : ex.visibility === "specific" ? "👥 ناس معينين (" +
@@ -1191,7 +1191,7 @@
             : "🌍 عام") + "</span> " +
           '<span class="badge' + (L.reviewEnabled(ex) ? " published" : " blocked") + '">المراجعة ' +
           (L.reviewEnabled(ex) ? "مفتوحة" : "مقفولة") + "</span> " +
-          '<span class="badge blocked">الدرجة بعد موافق ونشر بس</span> ' +
+          '<span class="badge published">الدرجة وPreview والأخطاء على طول</span> ' +
           (ex.mandatory ? '<span class="badge blocked">إجباري · ' + ex.durationMinutes +
             " دقيقة · " + mandatoryTargetLabel(ex) +
             (L.mandatoryWindowState(ex) === "closed" ? " · قفل " +
