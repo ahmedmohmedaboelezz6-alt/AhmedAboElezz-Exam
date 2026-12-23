@@ -130,6 +130,171 @@
   function saveExtraProfile(id, extra) {
     try { localStorage.setItem(extraProfileKey(id), JSON.stringify(extra)); } catch (e) {}
   }
+  /* ---------- الدخول التلقائي: سجّل مرة واحدة وادخل على طول بعد كده ----------
+     البيانات بتتحفظ على الجهاز (localStorage + نسخة احتياطية IndexedDB)،
+     وفورم الدخول ما بتظهرش تاني غير أول مرة أو بعد تسجيل خروج صريح. */
+  var SAVED_STUDENT_KEY = "examSavedStudent";
+  var AUTO_LOGIN_OFF_KEY = "examAutoLoginOff";
+  var autoLoginRunning = false;
+  function autoLoginOff() {
+    try { return localStorage.getItem(AUTO_LOGIN_OFF_KEY) === "1"; } catch (e) { return false; }
+  }
+  function idbAutoLogin(mode, value) {
+    return new Promise(function (resolve) {
+      try {
+        if (!window.indexedDB) return resolve(null);
+        var req = indexedDB.open("examAppAutoLogin", 1);
+        req.onupgradeneeded = function () { req.result.createObjectStore("kv"); };
+        req.onerror = function () { resolve(null); };
+        req.onsuccess = function () {
+          try {
+            var store = req.result.transaction("kv", mode === "get" ? "readonly" : "readwrite").objectStore("kv");
+            var op = mode === "get" ? store.get("student")
+              : mode === "put" ? store.put(value, "student") : store.delete("student");
+            op.onsuccess = function () { resolve(op.result || null); };
+            op.onerror = function () { resolve(null); };
+          } catch (e) { resolve(null); }
+        };
+      } catch (e) { resolve(null); }
+    });
+  }
+  function normalizeSaved(s) {
+    if (!s || !String(s.name || "").trim() || !String(s.universityId || "").trim() ||
+        !L.validLevel(Number(s.level))) return null;
+    var extra = s.extra || loadExtraProfile(s.universityId);
+    if (!extraComplete(extra)) return null;
+    return {
+      uid: s.uid || "", name: String(s.name).trim(),
+      universityId: String(s.universityId).trim(), level: Number(s.level),
+      sessionVersion: s.sessionVersion,
+      extra: {
+        profileLevel: Number(extra.profileLevel), cgpa: Number(extra.cgpa),
+        tph: Number(extra.tph), faculty: String(extra.faculty).trim(),
+        photo: extra.photo, profileCompleted: true
+      }
+    };
+  }
+  function savedStudentLocal() {
+    var s = null;
+    try { s = JSON.parse(localStorage.getItem(SAVED_STUDENT_KEY) || "null"); } catch (e) {}
+    if (!s) {
+      /* اللي سجّلوا قبل التحديث ده: بياناتهم متخزنة بالمفاتيح القديمة */
+      s = {
+        name: localStorage.getItem("examStudentName") || "",
+        universityId: localStorage.getItem("examUniversityId") || "",
+        level: Number(localStorage.getItem("examStudentLevel") || 0)
+      };
+    }
+    return normalizeSaved(s);
+  }
+  function rememberStudent(p) {
+    var s = normalizeSaved({
+      uid: p.uid, name: p.name, universityId: p.universityId, level: p.level,
+      sessionVersion: p.sessionVersion,
+      extra: p.extra || {
+        profileLevel: p.profileLevel, cgpa: p.cgpa, tph: p.tph,
+        faculty: p.faculty, photo: p.photo, profileCompleted: true
+      }
+    });
+    if (!s) return null;
+    try {
+      localStorage.setItem(SAVED_STUDENT_KEY, JSON.stringify(s));
+      localStorage.setItem("examStudentName", s.name);
+      localStorage.setItem("examUniversityId", s.universityId);
+      localStorage.setItem("examStudentLevel", String(s.level));
+      localStorage.removeItem(AUTO_LOGIN_OFF_KEY);
+    } catch (e) {}
+    saveExtraProfile(s.universityId, s.extra);
+    idbAutoLogin("put", s);
+    /* نطلب من المتصفح ما يمسحش الحفظ ده من نفسه (خصوصًا البرنامج المثبّت) */
+    try {
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+    } catch (e) {}
+    return s;
+  }
+  function forgetSavedStudent() {
+    try {
+      localStorage.removeItem(SAVED_STUDENT_KEY);
+      localStorage.removeItem("examStudentName");
+      localStorage.removeItem("examUniversityId");
+      localStorage.removeItem("examStudentLevel");
+    } catch (e) {}
+    idbAutoLogin("delete");
+  }
+  function showLoginForm() {
+    var hide = document.getElementById("autoLoginHide");
+    if (hide) hide.remove();
+    $("autoLoginCard").classList.add("hidden");
+    $("loginCard").classList.remove("hidden");
+  }
+  function showAutoLoginCard() {
+    $("loginCard").classList.add("hidden");
+    $("autoLoginCard").classList.remove("hidden");
+  }
+  /* الدخول على طول بالبيانات المتسجلة، من غير كتابة الاسم تاني.
+     لو جلسة Firebase اتمسحت من الجهاز، بنرجّع الحساب من الحفظ المحلي
+     ونزامنه مع Firestore؛ ولو النت قاطع بندخل بالحفظ المحلي برضه. */
+  async function autoEnterSaved() {
+    if (me || autoLoginRunning || autoLoginOff()) { if (autoLoginOff()) showLoginForm(); return; }
+    autoLoginRunning = true;
+    try {
+      var saved = savedStudentLocal() || normalizeSaved(await idbAutoLogin("get"));
+      if (!saved) { showLoginForm(); return; }
+      rememberStudent(saved);
+      showAutoLoginCard();
+      var user = auth.currentUser && auth.currentUser.isAnonymous ? auth.currentUser : null;
+      if (!user) {
+        try { await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); } catch (e) {}
+        user = (await auth.signInAnonymously()).user;
+      }
+      var ref = db.collection("examAppStudents").doc(user.uid);
+      var doc = await ref.get();
+      var p = doc.exists ? doc.data() : null;
+      if (p && String(p.universityId || "") === saved.universityId) {
+        var state = L.sessionState(p, localSession(user.uid));
+        if (state === "blocked") {
+          try { localStorage.setItem(AUTO_LOGIN_OFF_KEY, "1"); } catch (e) {}
+          await auth.signOut(); showLoginForm();
+          return toast("حسابك محظور، كلّم الإدارة", true);
+        }
+        if (state === "kicked") {
+          try { localStorage.setItem(AUTO_LOGIN_OFF_KEY, "1"); } catch (e) {}
+          await auth.signOut(); showLoginForm();
+          return toast("تم إخراجك من حسابك، سجّل دخول تاني", true);
+        }
+        if (!profileComplete(p)) {
+          /* نكمّل الناقص من الحفظ المحلي بدل ما نطلب البيانات تاني */
+          try { await ref.update(saved.extra); } catch (e) {}
+          p = Object.assign({}, p, saved.extra);
+        }
+        localStorage.setItem(sessionKey(user.uid), String(L.sessionVersionOf(p)));
+        me = profileOf(user.uid, p);
+      } else {
+        var profile = {
+          uid: user.uid, name: saved.name, universityId: saved.universityId,
+          level: saved.level, blocked: false,
+          sessionVersion: p ? L.sessionVersionOf(p) : 0,
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        };
+        await ref.set(profile, { merge: true });
+        try { await ref.update(saved.extra); } catch (e) {}
+        localStorage.setItem(sessionKey(user.uid), String(profile.sessionVersion));
+        me = profileOf(user.uid, Object.assign({}, profile, saved.extra));
+      }
+      rememberStudent(me);
+      showApp();
+    } catch (e) {
+      /* النت قاطع أو Firebase مش بيرد: ندخل بالبيانات المتسجلة على الجهاز */
+      var fallback = savedStudentLocal();
+      if (fallback && fallback.uid && !me) {
+        me = profileOf(fallback.uid, Object.assign({}, fallback, fallback.extra));
+        showApp();
+        toast("دخلت ببياناتك المتسجلة، بس النت مش واصل دلوقتي", true);
+      } else if (!me) {
+        showLoginForm();
+      }
+    } finally { autoLoginRunning = false; }
+  }
   function showPhotoPreview(src) {
     var img = $("studentPhotoPreview"); img.src = src; img.classList.remove("hidden");
   }
@@ -197,7 +362,7 @@
       if (ph) { pendingPhotoData = ph; showPhotoPreview(ph); }
     }
     $("app").classList.add("hidden");
-    $("loginCard").classList.remove("hidden");
+    showLoginForm();
     $("profileOnceFields").classList.remove("hidden");
     $("profileDoneNotice").classList.add("hidden");
     $("profileOnceNotice").classList.remove("hidden");
@@ -208,22 +373,29 @@
   refreshProfileGateUI();
 
   auth.onAuthStateChanged(async function (user) {
-    if (!user || user.isAnonymous === false || me) return;
+    if (me) return;
+    if (autoLoginOff()) { showLoginForm(); return; }
+    if (!user || user.isAnonymous === false) { autoEnterSaved(); return; }
     try {
       var doc = await db.collection("examAppStudents").doc(user.uid).get();
-      if (!doc.exists) return;
+      if (!doc.exists) { autoEnterSaved(); return; }
       var p = doc.data();
       var state = L.sessionState(p, localSession(user.uid));
-      if (state === "blocked") { await auth.signOut(); return toast("حسابك محظور، كلّم الإدارة", true); }
-      if (state === "kicked") { await auth.signOut(); return toast("تم إخراجك من حسابك، سجّل دخول تاني", true); }
+      if (state === "blocked" || state === "kicked") {
+        try { localStorage.setItem(AUTO_LOGIN_OFF_KEY, "1"); } catch (e) {}
+        await auth.signOut(); showLoginForm();
+        return toast(state === "blocked" ? "حسابك محظور، كلّم الإدارة" : "تم إخراجك من حسابك، سجّل دخول تاني", true);
+      }
       if (!profileComplete(p)) {
+        if (savedStudentLocal()) { autoEnterSaved(); return; }
         showMandatoryProfile(p);
         return toast("كمّل بياناتك مرة واحدة بس: اسمك وصورتك والـGPA وعدد الساعات وكليتك، وبعدها مش هتتطلب تاني", true);
       }
       localStorage.setItem(sessionKey(user.uid), String(L.sessionVersionOf(p)));
       me = profileOf(user.uid, p);
+      rememberStudent(me);
       showApp();
-    } catch (e) { /* لسه ما سجلش */ }
+    } catch (e) { autoEnterSaved(); }
   });
 
   function profileOf(uid, p) {
@@ -268,6 +440,7 @@
     if (!extra.photo) return toast("ابعت صورتك الشخصية الأول", true);
     this.disabled = true;
     try {
+      try { await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); } catch (e) {}
       var cred = auth.currentUser && auth.currentUser.isAnonymous
         ? { user: auth.currentUser }
         : await auth.signInAnonymously();
@@ -286,32 +459,38 @@
       await ref.set(profile, { merge: true });
       saveExtraProfile(universityId, extra);
       try { await ref.update(extra); } catch (e2) {}
-      localStorage.setItem("examStudentName", name);
-      localStorage.setItem("examUniversityId", universityId);
-      localStorage.setItem("examStudentLevel", String(level));
       localStorage.setItem(sessionKey(cred.user.uid), String(profile.sessionVersion));
       me = profileOf(cred.user.uid, Object.assign({}, profile, extra));
+      rememberStudent(me);
       showApp();
     } catch (e) {
       toast("معرفناش ندخّلك، جرّب تاني", true);
     } finally { this.disabled = false; }
   };
 
-  async function forceLogout(message) {
+  async function forceLogout(message, clearSaved) {
     stopAllAudio();
     stopTimer(); inExam = false; clearSubs(); hideMessageModal(); me = null;
+    /* الخروج الصريح بيوقف الدخول التلقائي، وتبديل الطالب بيمسح الحفظ كمان */
+    try { localStorage.setItem(AUTO_LOGIN_OFF_KEY, "1"); } catch (e) {}
+    if (clearSaved) forgetSavedStudent();
     try { await auth.signOut(); } catch (e) {}
     $("app").classList.add("hidden");
     document.body.classList.remove("dulms-shell-on", "dulms-in-exam");
     $("examCard").classList.add("hidden");
-    $("loginCard").classList.remove("hidden");
+    if (clearSaved) {
+      $("studentName").value = ""; $("universityId").value = ""; $("studentLevel").value = "";
+      refreshProfileGateUI();
+    }
+    showLoginForm();
     if (message) toast(message, true);
   }
-  $("logoutBtn").onclick = function () { forceLogout(""); };
+  $("logoutBtn").onclick = function () { forceLogout("", true); };
 
   function showApp() {
     if (me && !profileComplete(me)) return showMandatoryProfile(me);
     $("loginCard").classList.add("hidden");
+    $("autoLoginCard").classList.add("hidden");
     $("app").classList.remove("hidden");
     document.body.classList.add("dulms-shell-on");
     renderWho();

@@ -56,6 +56,37 @@
     </div>
   </section>
 
+  <!-- اللي سجّل مرة قبل كده على الجهاز ده بيدخل على طول من غير ما يكتب اسمه تاني -->
+  <section id="autoLoginCard" class="card hidden" role="status">
+    <h2>أهلًا بيك تاني 👋</h2>
+    <p class="muted">بياناتك متسجلة على الجهاز ده، بندخّلك على طول…</p>
+  </section>
+  <script>
+    /* قبل ما الصفحة ترسم: لو فيه طالب متسجل ومش عامل تسجيل خروج،
+       نخفي فورم الدخول خالص عشان ما تظهرش ولا لحظة */
+    (function () {
+      try {
+        if (localStorage.getItem("examAutoLoginOff") === "1") return;
+        var saved = null;
+        try { saved = JSON.parse(localStorage.getItem("examSavedStudent") || "null"); } catch (e) {}
+        var name = saved && saved.name || localStorage.getItem("examStudentName");
+        var id = saved && saved.universityId || localStorage.getItem("examUniversityId");
+        var level = saved && saved.level || localStorage.getItem("examStudentLevel");
+        var extra = saved && saved.extra || null;
+        if (!extra && id) {
+          try { extra = JSON.parse(localStorage.getItem("examStudentProfile:" + id) || "null"); } catch (e) {}
+        }
+        var complete = name && id && level && extra && extra.photo && extra.faculty &&
+          extra.profileLevel && extra.cgpa !== undefined && extra.cgpa !== "" &&
+          extra.tph !== undefined && extra.tph !== "";
+        if (complete) {
+          document.getElementById("autoLoginCard").classList.remove("hidden");
+          document.write('<style id="autoLoginHide">#loginCard{display:none!important}</style>');
+        }
+      } catch (e) {}
+    })();
+  </script>
+
   <!-- الدخول -->
   <section id="loginCard" class="card">
     <h2>دخول الطالب</h2>
@@ -88,6 +119,7 @@
     </div>
     <div style="height:14px"></div>
     <button id="loginBtn" style="width:100%">دخول</button>
+    <p class="muted small">تسجّل مرة واحدة بس على الجهاز ده، وبعدها هتدخل على طول من غير ما تكتب اسمك تاني. ملحوظة: البرنامج المثبّت على الشاشة الرئيسية والمتصفح كل واحد له حفظه لوحده، فافتح دايمًا من نفس المكان اللي سجّلت منه.</p>
   </section>
 
   <div id="app" class="hidden">
@@ -122,7 +154,7 @@
           <div class="muted small">🪪 <span id="whoId"></span></div>
           <span class="badge level" id="whoLevel"></span>
         </div>
-        <button id="logoutBtn" class="ghost narrow">تسجيل خروج</button>
+        <button id="logoutBtn" class="ghost narrow">تسجيل خروج / تبديل طالب</button>
       </div>
       <div class="profile-stats">
         <div><b id="whoProfileLevel">—</b><small>LEVEL</small></div>
@@ -366,7 +398,7 @@
 <script src="parser.js?v=14"></script>
 <script src="common.js?v=14"></script>
 <script src="parser-extra.js?v=2"></script>
-<script src="student.js?v=37"></script>
+<script src="student.js?v=38"></script>
 <script src="app.js?v=3"></script>
 </body>
 </html>
