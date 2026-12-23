@@ -43,8 +43,17 @@
   /* تنظيف نص اختيار جاي من OCR: شيل حروف الاختيارات المتسربة جواه
      («b)» / «==) d) -» / «©)») وعلامات الصح وبقايا ترويسة الصفحة،
      وصلّح غلطات OCR المشهورة في كلمة Illness. */
+  /* عنوان قسم («True False Questions») مش اختيار أبدًا: لو تسرب من OCR
+     أو من آخر الصفحة جوه خانة اختيار، يتشال عشان الاختيار الحقيقي يبان */
+  var HEADER_PHRASE_RE = /(?:part\s*[\dIVXivx]+\s*[:：\-—]?\s*)?(?:true\s*(?:\/|or|and|&)?\s*false|multiple\s*choice|mcqs?|essay|short\s*answer|fill\s*in(?:\s*the)?\s*blanks?)\s*questions?\b/gi;
+  function isSectionHeaderLine(line) {
+    var t = stripMarks(line).replace(/^[|\s]+|[|\s:：\-—]+$/g, "");
+    return /^(?:part\s*[\dIVXivx]+\s*[:：\-—]?\s*)?(?:true\s*(?:\/|or|and|&)?\s*false|multiple\s*choice|mcqs?|essay|short\s*answer|fill\s*in(?:\s*the)?\s*blanks?)\s*questions?$/i.test(t) ||
+      /^(?:true\s*(?:\/|or)\s*false|multiple\s*choice|essay\s*questions?)$/i.test(t);
+  }
   function cleanChoiceText(value) {
     var t = stripMarks(value).replace(/\u2212/g, "-");
+    t = clean(t.replace(HEADER_PHRASE_RE, " "));
     t = t.replace(/\s*(?:J\w*\\?\s*)?DELTA\s+UNIVERSITY[\s\S]*$/i, "")
          .replace(/\s+\S{0,5}ELTA\s+\S*UNIVERSITY[\s\S]*$/i, "")
          .replace(/\s+J\w*\\[\s\S]*$/, "")
@@ -79,6 +88,7 @@
     return t;
   }
   function isGarbageChoice(value) {
+    if (isSectionHeaderLine(value)) return true;
     var t = cleanChoiceText(value);
     return !t || t === "—" || t.length < 2 ||
       /^(?:[a-hA-H]\s*[\)\]\.\-:：]|==)/.test(String(value || "").trim()) && t.length < 3;
@@ -356,11 +366,24 @@
       if (KEY_HEADER_RE.test(line) && line.length < 100) { inKey = true; continue; }
       if (inKey) { keyLines.push(line); continue; }
       if (FOOTER_RE.test(line)) continue;
+      if (isSectionHeaderLine(line)) {
+        /* عنوان متسرب في نص سؤال اختياري (بين اختياراته): يتخطى بس،
+           والاختيار الحقيقي اللي بعده يكمل السؤال نفسه */
+        if (current && current.choices.length &&
+            [lines[li + 1], lines[li + 2]].some(function (n) {
+              return n && (CHOICE_RE.test(n) || splitInlineChoices(n));
+            })) continue;
+        pushCurrent(); flushTF(); inEssayAnswer = false;
+        currentSection = stripMarks(line); justSection = true;
+        sectionKind = /essay|short answer/i.test(line) ? "essay"
+          : /true/i.test(line) ? "tf" : "mcq";
+        continue;
+      }
       if (SECTION_RE.test(line)) {
         pushCurrent(); flushTF(); inEssayAnswer = false;
         currentSection = stripMarks(line); justSection = true;
         sectionKind = /essay|short answer|مقال/i.test(line) ? "essay"
-          : /true or false|true\s*\/\s*false/i.test(line) ? "tf" : "mcq";
+          : /true\s*(?:\/|or|and|&)?\s*false/i.test(line) ? "tf" : "mcq";
         continue;
       }
       if (/^No\.?\s+Statement\s+Answer/i.test(line)) { sectionKind = "tf"; continue; }
@@ -1215,7 +1238,7 @@
     function isMcq(q) { return q && q.type !== "essay" && !isTf(q); }
     function words(q) {
       return clean(q && q.text).toLowerCase().replace(/[^a-z0-9\u0600-\u06FF ]/g, " ")
-        .split(/\s+/).filter(function (w) { return w.length > 2; });
+        .split(/\s+/).filter(function (w) { return w.length > 2 || /\d/.test(w); }); /* الأرقام تفرق: Type 1 غير Type 2 */
     }
     function similarity(a, b) {
       var wa = words(a), wb = {};
@@ -1278,9 +1301,11 @@
       var labelIdx = labels.map(function (l) {
         return LETTER_TO_INDEX[String(l || "").charAt(0).toLowerCase()];
       }).filter(function (i) { return i != null; });
+      /* اختيارات OCR الزيادة عن خانات النص (عنوان متسرب + الاختيار الحقيقي)
+         ما تزودش خانة خامسة؛ الحقيقي منها يملأ الخانة الناقصة تحت */
       var expected = Math.max(base.choices.length,
-        donor ? donor.choices.length : 0,
-        labelIdx.length ? Math.max.apply(null, labelIdx) + 1 : 0);
+        labelIdx.length ? Math.max.apply(null, labelIdx) + 1 : 0,
+        base.choices.length >= 3 ? 0 : (donor ? donor.choices.length : 0));
       /* ملف العمودين: ٤ اختيارات a-d دايمًا لما أي مصدر شاف ٤ أو
          الحروف وصلت لـc والرابع هو المتظلل الناقص */
       if (expected === 3 && donor && donor.choices.length >= 3 &&
@@ -1300,7 +1325,7 @@
         var extras = donor.choices.map(cleanChoiceText).filter(function (c) {
           return c && !isGarbageChoice(c) && known.indexOf(c.toLowerCase()) < 0 &&
             !choices.some(function (x) {
-              return x && similarity({ text: x }, { text: c }) > 0.8;
+              return x && similarity({ text: x }, { text: c }) > 0.92;
             });
         });
         for (var j = 0; j < expected && extras.length; j++) {
@@ -1353,7 +1378,7 @@
               if (len > bestLen) { bestLen = len; bestAt = a; }
             }
           }
-          if (bestLen >= 4 && bestAt > 0) {
+          if (bestLen >= 4 && bestAt > 0 && targetWords.length - bestLen >= 3) { /* ما نمسحش الاختيار كله لو شبه اختيار تاني (Type 1/Type 2) */
             targetWords.splice(bestAt, bestLen);
             choices[base.correctIndex] = cleanChoiceText(targetWords.join(" "));
           }

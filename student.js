@@ -2797,7 +2797,8 @@
       }
     }
     if (examLocked) return submitExam(false);
-    showSubmitConfirmation();
+    try { showSubmitConfirmation(); }
+    catch (e) { toast("معرفناش نفتح تأكيد التسليم: " + (e && e.message || e), true); }
   };
   if ($("goEssayBtn")) $("goEssayBtn").onclick = function () {
     examPhase = "essay";
