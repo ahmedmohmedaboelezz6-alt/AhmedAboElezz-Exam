@@ -508,9 +508,9 @@
     subscribeMandatoryAttempts();
     loadExams();
     loadResults();
-    /* الصوتيات والاقتراحات مش لازمة لأول شاشة: تتجهّز وقت الفراغ
-       (أو فورًا لو الطالب فتح تبويبها)، فأول عرض يبقى أسرع. */
-    whenIdle(function () { subscribeSuggestions(); subscribeAudioLinks(); });
+    /* الصوتيات فوق على طول فتتجهّز فورًا، والاقتراحات وقت الفراغ */
+    subscribeAudioLinks();
+    whenIdle(function () { subscribeSuggestions(); });
   }
   function renderWho() {
     $("whoName").textContent = me.name;
@@ -561,7 +561,8 @@
       if (btn) btn.classList.toggle("hidden", !pair[1]);
       var sbtn = document.querySelector('[data-shell-tab="' + pair[0] + '"]');
       if (sbtn) sbtn.classList.toggle("hidden", !pair[1]);
-      if (!pair[1]) $("tab-" + pair[0]).classList.add("hidden");
+      if (pair[0] === "audio") $("tab-audio").classList.toggle("hidden", !pair[1]);
+      else if (!pair[1]) $("tab-" + pair[0]).classList.add("hidden");
       if (!pair[1] && btn && btn.classList.contains("active") && me && !inExam) openTab("exams");
     });
     /* intro تحت تحكم الأدمن: إخفاء/حذف/فيديو مرفوع/افتراضي.
@@ -1403,12 +1404,11 @@
       document.querySelectorAll("[data-shell-tab]").forEach(function (b) {
         b.classList.toggle("active", b.dataset.shellTab === btn.dataset.tab);
       });
-      ["exams", "upload", "messages", "audio", "results", "mistakes", "suggest"].forEach(function (t) {
+      ["exams", "upload", "messages", "results", "mistakes", "suggest"].forEach(function (t) {
         $("tab-" + t).classList.toggle("hidden", t !== btn.dataset.tab);
       });
       if (btn.dataset.tab === "exams") loadExams();
       if (btn.dataset.tab === "results" || btn.dataset.tab === "mistakes") { loadResults(); renderMistakes(); }
-      if (btn.dataset.tab === "audio") subscribeAudioLinks();
       if (btn.dataset.tab === "suggest") subscribeSuggestions();
       if (btn.dataset.tab === "messages") { renderMessages(); markAnnouncementsRead(); }
     };
