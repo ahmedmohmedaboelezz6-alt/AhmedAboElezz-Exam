@@ -28,7 +28,6 @@
   var expiringAttemptIds = {};
   var scheduleWakeTimer = null;
   var announceIndex = 0, announceKnownIds = null, announceCurrentId = "";
-  var sessionAnswerKeys = {}; // مفاتيح امتحانات رفعها الطالب في الجلسة دي، للمراجعة بعد التسليم بس
   var LETTERS = window.ExamParser.LETTERS;
   function storedQuestion(q) {
     var out = { text: q.text, choices: q.choices || [] };
@@ -1485,58 +1484,6 @@
       : "محاولاتك " + state.used + " من " + state.limit;
   }
 
-  /* درجة امتحان الملف المرفوع على طول: مفتاحه متاح للطلبة (قواعد
-     Firestore) أو من جلسة الرفع، فبنحسب الدرجة والأخطاء محليًا من
-     غير انتظار نشر الأدمن. امتحان لوحة التحكم ما يعديش من هنا. */
-  var uploadedGradeInFlight = {};
-  async function uploadedAnswerKey(exam) {
-    if (!exam || !L.isUploadedExam(exam)) return null;
-    if (sessionAnswerKeys[exam.id]) return sessionAnswerKeys[exam.id];
-    try {
-      var doc = await db.collection("examAppAnswerKeys").doc(String(exam.id)).get();
-      if (doc.exists && Array.isArray(doc.data().correct)) {
-        sessionAnswerKeys[exam.id] = doc.data().correct;
-        return sessionAnswerKeys[exam.id];
-      }
-    } catch (e) { /* قواعد قديمة: درجة اللي رفعه في جلسته بس لحد النشر */ }
-    return null;
-  }
-  function localGradeFor(result, exam, key) {
-    var qs = (exam && exam.questions) || [];
-    var answers = Array.isArray(result.answers) ? result.answers : [];
-    var details = qs.map(function (q, i) {
-      return { chosen: answers[i] === undefined ? -1 : answers[i],
-        correct: key && key[i] !== undefined ? key[i] : -1,
-        essay: q.type === "essay" };
-    });
-    var selected = details.filter(function (d) {
-      return !d.essay && d.chosen !== -2 && d.correct >= 0;
-    });
-    var grade = selected.filter(function (d) { return d.chosen === d.correct; }).length;
-    return { grade: grade, objectiveTotal: selected.length,
-      percent: selected.length ? Math.round(grade * 100 / selected.length) : 0,
-      details: details };
-  }
-  function ensureUploadedGrades() {
-    myResults.forEach(function (r) {
-      if (r.published || r.__localGrade || uploadedGradeInFlight[r.id]) return;
-      var ex = exams.find(function (e) {
-        return String(e.id) === String(r.examId) && (e.questions || []).length;
-      });
-      if (!ex || !L.isUploadedExam(ex)) return;
-      uploadedGradeInFlight[r.id] = true;
-      uploadedAnswerKey(ex).then(function (key) {
-        delete uploadedGradeInFlight[r.id];
-        if (!key) return;
-        r.__localGrade = localGradeFor(r, ex, key);
-        renderResults(myResults); renderMistakes();
-        if (currentExam && String(currentExam.id) === String(r.examId) &&
-            !$("startCard").classList.contains("hidden")) {
-          renderPreviousAttempts(currentExam.id);
-        }
-      });
-    });
-  }
   function attemptMetaKey(examId) { return "examAttemptMeta:" + me.uid + ":" + examId; }
   function saveAttemptMeta(examId, meta) {
     try {
@@ -1786,23 +1733,14 @@
           '<p class="muted small">بنحمّل أسئلة الامتحان…</p></div>';
       }
       var sub = subsetForResult(ex, r);
-      var localDetails = !r.published && L.isUploadedExam(ex) && r.__localGrade
-        ? subsetForResult(ex, Object.assign({}, r, { details: r.__localGrade.details })).details
-        : null;
-      if (!localDetails && (!r.published || !Array.isArray(r.details))) {
-        if (L.isUploadedExam(ex)) ensureUploadedGrades();
+      if (!L.gradeVisible(r) || !Array.isArray(r.details)) {
         return '<div class="mistake-group">' + head +
-          '<p class="muted small">' + (L.isUploadedExam(ex)
-            ? "بنحسب درجتك وأخطاءك على طول…"
-            : L.showGradeImmediately(ex)
-            ? "قائمة أخطائك هتظهر هنا بعد ما الإدارة تنشر النتيجة."
-            : "الدرجة وPreview والأخطاء هيظهروا هنا لما الإدارة تنشر النتيجة.") + '</p>' +
-          essayAnswersHtml(sub.exam, sub.answers) + "</div>";
+          '<p class="muted small">الدرجة وPreview والأخطاء هيظهروا هنا لما الإدارة تعمل موافق ونشر للنتيجة.</p></div>';
       }
-      var correct = (localDetails || sub.details).map(function (d) { return d ? d.correct : -1; });
+      var correct = sub.details.map(function (d) { return d ? d.correct : -1; });
       var chosenFull = sub.exam.questions.map(function (q, i) {
         return sub.answers[i] !== undefined ? sub.answers[i]
-          : ((localDetails || sub.details)[i] ? (localDetails || sub.details)[i].chosen : -1);
+          : (sub.details[i] ? sub.details[i].chosen : -1);
       });
       return '<div class="mistake-group">' + head +
         mistakesItemsHtml(sub.exam, chosenFull, correct, r.id) +
@@ -1835,10 +1773,10 @@
     var r = myResults.find(function (x) { return String(x.id) === String(resultId); });
     if (!r) return toast("الخطأ ده مش موجود دلوقتي", true);
     var ex = exams.find(function (e) { return String(e.id) === String(r.examId); });
-    if (ex && !r.published && !L.showGradeImmediately(ex)) {
+    if (!L.gradeVisible(r)) {
       openTab("mistakes");
       $("mistakeDetail").innerHTML = '<div class="card"><p class="muted">' +
-        "الدرجة لسه ما ظهرتش، وPreview والأخطاء هيفتحوا لما الإدارة تنشر النتيجة.</p></div>";
+        "الدرجة لسه ما ظهرتش، وPreview والأخطاء هيفتحوا لما الإدارة تعمل موافق ونشر للنتيجة.</p></div>";
       return;
     }
     if (ex && !L.reviewEnabled(ex)) {
@@ -2144,7 +2082,7 @@
         (mandatory ? '<span class="badge blocked">إجباري · ' + L.mandatoryDuration(ex) +
           " دقيقة ثابتة</span> " : "") +
         '<span class="badge level">' + attemptsLabel(attemptState) + "</span>" +
-        (L.isUploadedExam(ex) ? '<span class="badge published">ملف مرفوع · الدرجة على طول</span>' : "") +
+        (L.isUploadedExam(ex) ? '<span class="badge published">ملف مرفوع · الدرجة بعد موافق ونشر</span>' : "") +
         visibilityBadge(ex) +
         (done ? ' <span class="badge published">اتسلّم</span>' : "") +
         (attemptState.exhausted && !closed
@@ -2207,25 +2145,22 @@
     var ex = exams.find(function (e) { return String(e.id) === String(r.examId); });
     var canRetake = ex && !generalAttemptState(ex).exhausted && L.canTakeExam(settings, me, ex);
     var reviewAllowed = L.reviewEnabled(ex);
-    var localGrade = !published && ex && L.isUploadedExam(ex) ? r.__localGrade : null;
-    var gradeShown = published || localGrade ||
-      (L.showGradeImmediately(ex) && r.grade != null);
-    /* Preview والأخطاء مرتبطين بظهور الدرجة: قبل ما تظهر ما يفتحوش */
-    var previewAllowed = reviewAllowed && (published || L.showGradeImmediately(ex));
+    var gradeShown = published;
+    /* Preview والأخطاء بعد موافق ونشر بس، في كل الامتحانات والقديم كمان */
+    var previewAllowed = reviewAllowed && published;
     return '<div class="attempt-card"><div class="attempt-side">' +
       '<div><span class="dot"></span>Finished</div>' +
       (previewAllowed
         ? '<button data-preview="' + r.id + '">👁 Preview</button>'
         : '<span class="badge blocked">' + (reviewAllowed
-            ? "Preview هيفتح لما الدرجة تظهر" : "المراجعة مقفولة من الإدارة") + '</span>') + '</div>' +
+            ? "Preview هيفتح بعد موافق ونشر الدرجة" : "المراجعة مقفولة من الإدارة") + '</span>') + '</div>' +
       '<div class="attempt-body"><h3>' + esc(r.examTitle) + '</h3>' +
       '<p><b>Attempt Number ' + r.attemptNumber + '</b></p>' +
       '<p>Questions: ' + selectedCount(r) + '</p>' +
       '<p>Start Time: ' + fmtAttemptTime(startMs) + '</p>' +
       '<p>End Time: ' + fmtAttemptTime(endMs) + '</p>' +
       (r.objectiveTotal === 0 ? "" :
-        '<p>Grade: ' + (localGrade ? localGrade.grade + " / " + localGrade.objectiveTotal + " (" + localGrade.percent + "%)"
-          : gradeShown ? r.grade + " / " + (r.objectiveTotal || r.totalQuestions) + " (" + r.percent + "%)" : "— قيد المراجعة") + '</p>') +
+        '<p>Grade: ' + (gradeShown ? r.grade + " / " + (r.objectiveTotal || r.totalQuestions) + " (" + r.percent + "%)" : "— قيد المراجعة") + '</p>') +
       ((r.essayTotal || (ex && L.essayCount(ex.questions)))
         ? '<p>درجة المقال: ' + (published && r.essayGrade != null
             ? r.essayGrade + " / " + (r.essayTotal || L.essayTotalMarks(ex.questions))
@@ -2252,14 +2187,7 @@
     $("previousAttempts").innerHTML = list.length ? list.map(attemptCardHtml).join("")
       : '<p class="muted small">لسه ما فيش محاولات سابقة في الامتحان ده.</p>';
     bindAttemptCards($("previousAttempts"));
-    var gradeExam = exams.find(function (e) { return String(e.id) === String(examId); });
-    var published = list.filter(function (r) {
-      return r.__localGrade || (r.grade !== null && r.grade !== undefined &&
-        (r.published || L.showGradeImmediately(gradeExam)));
-    }).map(function (r) {
-      return r.__localGrade ? Object.assign({}, r, { grade: r.__localGrade.grade,
-        objectiveTotal: r.__localGrade.objectiveTotal }) : r;
-    });
+    var published = list.filter(function (r) { return L.gradeVisible(r); });
     $("qiStudentGrade").textContent = published.length
       ? Math.max.apply(null, published.map(function (r) { return Number(r.grade) || 0; })) +
         " / " + (published[0].objectiveTotal || published[0].totalQuestions || "")
@@ -3148,7 +3076,6 @@
         savedExams.push(await commitExamChunk(partTitle, chunks[i], visibility, visibilityIds));
       }
       var savedExam = savedExams[0];
-      savedExams.forEach(function (exam) { sessionAnswerKeys[exam.id] = exam.correct; });
       var essaySaved = ready.filter(function (q) { return q.type === "essay"; }).length;
       var readyCount = ready.length;
       var completeness = L.completenessCheck(extracted);
@@ -3197,9 +3124,8 @@
   /* الإجابات الصح تظهر بعد ما يخلّص ويسلّم بس، من غير درجة رسمية قبل موافقة الأدمن */
   async function showAnswersAfterFinish(exam, chosen) {
     var reviewAllowed = L.reviewEnabled(exam);
-    var gradeNow = L.showGradeImmediately(exam);
-    var key = reviewAllowed && gradeNow && exam
-      ? (sessionAnswerKeys[exam.id] || await uploadedAnswerKey(exam)) : null;
+    /* الدرجة والصح والغلط ما يظهروش إلا بعد موافق ونشر، حتى للملف المرفوع */
+    var key = null;
     var total = L.objectiveCount(exam.questions);
     var answered = exam.questions.filter(function (q, i) {
       return q.type !== "essay" && chosen[i] >= 0;
@@ -3228,9 +3154,7 @@
         ? "مراجعة الإجابات مقفولة من الإدارة في الامتحان ده، والدرجة بس اللي هتظهر لك."
         : key
         ? "دي الإجابات الصح بعد ما خلّصت الاختبار. الدرجة الرسمية لسه قيد مراجعة الإدارة."
-        : !gradeNow
-        ? "الدرجة وPreview والأخطاء هيظهروا عندك لما الإدارة تنشر النتيجة."
-        : "الدرجة الرسمية والمراجعة يظهروا بعد موافقة الإدارة.") + "</p>" +
+        : "الدرجة وPreview والأخطاء هيظهروا عندك لما الإدارة تعمل موافق ونشر للنتيجة.") + "</p>" +
       (L.essayCount(exam.questions)
         ? '<p style="text-align:center;font-weight:900">درجة المقال: قيد المراجعة (لوحدها، مش محسوبة في درجة الاختياري)</p>' : "") +
       (key ? mistakesBoxHtml(exam, chosen, exam.questions.map(function (q, i) {
@@ -3265,7 +3189,6 @@
      دقيقة (أو إجباري بعد تسليم امتحان). */
   var resultsLoadedAt = 0, resultsInFlight = null;
   function renderResults(results) {
-    setTimeout(ensureUploadedGrades, 0);
     submittedExamIds = results.map(function (r) { return r.examId; }).filter(Boolean);
     submittedCountsByExamId = {};
     results.forEach(function (r) {
@@ -3361,26 +3284,18 @@
         examData = examDoc.data();
       }
       if (!L.reviewEnabled(examData)) return reviewClosedNote(result);
-      if (!result.published && !L.showGradeImmediately(examData)) {
+      if (!L.gradeVisible(result)) {
         reviewTarget().innerHTML = '<div class="card"><p class="muted">' +
-          "الدرجة لسه ما ظهرتش، وPreview هيفتح لما الإدارة تنشر النتيجة.</p></div>";
+          "الدرجة لسه ما ظهرتش، وPreview هيفتح لما الإدارة تعمل موافق ونشر للنتيجة.</p></div>";
         return;
       }
       var sub = subsetForResult(examData, result);
       var qs = sub.exam.questions || [];
       var subAnswers = sub.answers;
-      var upKey = L.isUploadedExam(examData)
-        ? await uploadedAnswerKey(Object.assign({ id: result.examId }, examData)) : null;
-      var upLocal = upKey ? localGradeFor(result,
-        Object.assign({ id: result.examId }, examData), upKey) : null;
-      if (upLocal) result.__localGrade = upLocal;
-      var upDetails = upLocal ? subsetForResult(examData,
-        Object.assign({}, result, { details: upLocal.details })).details : null;
+      var upDetails = null;
       reviewTarget().innerHTML = '<div class="card"><h2>Preview — ' + esc(result.examTitle) +
         ' · Attempt Number ' + (result.attemptNumber || 1) + '</h2>' +
-        (upLocal ? '<div class="grade">الدرجة: ' + upLocal.grade + " / " +
-          upLocal.objectiveTotal + " (" + upLocal.percent + "%)</div>"
-          : '<p class="muted small">دي إجاباتك، والدرجة لسه قيد المراجعة.</p>') +
+        '<p class="muted small">دي إجاباتك بعد نشر الدرجة.</p>' +
         orderedIndices(qs).map(function (i) { var q = qs[i];
           if (q.type === "essay") {
             return reviewQuestionHtml(q, i, qs[i - 1],

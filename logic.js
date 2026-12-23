@@ -576,8 +576,8 @@
 
   /* ---------- امتحان إجباري من الأدمن بمدة ثابتة ---------- */
   function isMandatoryExam(exam) { return !!(exam && exam.mandatory === true); }
-  /* مصدر الامتحان: لوحة التحكم (إجباري/أدمن) له عدد محاولات واختيار
-     إظهار الدرجة؛ ملف رفعه طالب محاولاته مفتوحة ودرجته تظهر على طول.
+  /* مصدر الامتحان: لوحة التحكم (إجباري/أدمن) له عدد محاولات؛ ملف
+     رفعه طالب محاولاته مفتوحة. الدرجة في الكل بعد موافق ونشر بس.
      القديم بلا حقل مصدر: الإجباري أو createdByLevel=0 (الأدمن) = لوحة
      تحكم، وغيره ملف مرفوع فيبقى مفتوح على طول. */
   function examSource(exam) {
@@ -850,18 +850,13 @@
      لكل امتحان لوحده بـ reviewEnabled=false. الامتحانات القديمة بلا
      الحقل تعتبر المراجعة مفتوحة زي ما كانت. */
   function reviewEnabled(exam) {
-    /* ملف مرفوع: Preview والأخطاء مفتوحين دايمًا */
-    if (exam && isUploadedExam(exam)) return true;
     return !exam || exam.reviewEnabled !== false;
   }
-  /* إظهار الدرجة للطالب على طول بعد التسليم: شغال افتراضيًا زي ما كان
-     (عدد الصح بيظهر فورًا)، والأدمن يقفله لكل امتحان فتتخفي الدرجة
-     والأخطاء لحد ما ينشر النتيجة. القديم بلا الحقل = شغال. */
-  function showGradeImmediately(exam) {
-    /* ملف مرفوع: الدرجة تظهر على طول دايمًا، من غير انتظار نشر الأدمن.
-       امتحان لوحة التحكم بس هو اللي له الاختيار. */
-    if (exam && isUploadedExam(exam)) return true;
-    return !exam || exam.showGradeImmediately !== false;
+  /* الدرجة وPreview والأخطاء ما يظهروش للطالب إلا بعد «موافق ونشر»
+     من الإدارة، في كل الامتحانات بما فيها الملفات المرفوعة والكويزات
+     القديمة. مفيش اختيار إظهار فوري. */
+  function gradeVisible(result) {
+    return !!(result && result.published === true);
   }
 
   function examEditFields(edit) {
@@ -908,7 +903,6 @@
       durationMinutes: duration,
       mandatoryAttempts: attempts,
       reviewEnabled: edit.reviewEnabled !== false,
-      showGradeImmediately: edit.showGradeImmediately !== false,
       mandatoryTargetType: targetType,
       mandatoryTargetLevel: targetLevel,
       mandatoryTargetStudentIds: targetType === "students" ? targetIds : [],
@@ -986,7 +980,7 @@
     validateMandatoryExam: validateMandatoryExam,
     examEditFields: examEditFields,
     reviewEnabled: reviewEnabled,
-    showGradeImmediately: showGradeImmediately,
+    gradeVisible: gradeVisible,
     mandatoryAppliesTo: mandatoryAppliesTo,
     examStarted: examStarted,
     mandatoryOpensAt: mandatoryOpensAt,
