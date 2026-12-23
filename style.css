@@ -407,31 +407,30 @@ body.message-open{overflow:hidden}
 #examCard.locked .dulms-o{opacity:.75;pointer-events:none}
 #viewList .dulms-q,#resultDetail .dulms-q{margin-bottom:16px}
 @media(max-width:700px){
-  .dulms-app{align-items:stretch}
-  .dulms-strip{display:block;width:10px}
-  .dulms-side{display:block;width:94px;flex:0 0 94px;padding:6px 5px;border-right:2px solid #ccc;position:sticky;top:0;align-self:flex-start;max-height:100dvh;overflow-y:auto;overflow-x:hidden;box-sizing:border-box}
-  .dulms-side h6{font-size:8px;margin:4px 0;padding-bottom:4px}
-  .dulms-side .dulms-h6-gap{margin-top:10px}
-  .dulms-side p{font-size:8px;margin:4px 0;overflow-wrap:anywhere;line-height:1.45}
-  .dulms-rings{flex-direction:column;align-items:center;gap:8px;margin:8px 0}
-  .dulms-ring{width:58px;height:58px}
-  .dulms-ring>div{width:48px;height:48px;font-size:11px}
-  .dulms-ring .timer,.dulms-ring #timer{font-size:11px}
-  .dulms-nav{grid-template-columns:repeat(3,1fr);gap:6px 3px}
-  .dulms-nav b{width:23px;height:23px;font-size:9px;margin:auto}
-  .dulms-main{min-width:0;flex:1 1 auto}
-  .dulms-top{min-height:42px;padding:5px 8px;line-height:14px}
+  #examCard.dulms-card{position:fixed;inset:0;z-index:1200;margin:0;width:100%;max-width:100%;height:100dvh;overflow-y:auto;overflow-x:hidden;background:#fff}
+  .dulms-top{min-height:42px;padding:5px 8px;line-height:14px;position:sticky;top:0;z-index:6}
+  .dulms-app{display:grid;grid-template-columns:46px minmax(0,1fr);grid-template-rows:auto auto;align-items:start}
+  .dulms-strip{display:none}
+  .dulms-side{display:contents}
+  .dulms-side>h6,.dulms-side>p{display:none}
+  .dulms-rings{grid-column:1/-1;grid-row:1;display:flex;justify-content:center;gap:26px;margin:0;padding:8px 0 6px;background:#f5f5f5;border-bottom:2px solid #ccc;position:sticky;top:42px;z-index:5}
+  .dulms-ring{width:64px;height:64px}
+  .dulms-ring>div{width:53px;height:53px;font-size:12px}
+  .dulms-nav{grid-column:1;grid-row:2;display:flex;flex-direction:column;align-items:center;gap:7px;padding:10px 0;background:#f5f5f5;border-right:2px solid #ccc;position:sticky;top:122px;max-height:calc(100dvh - 122px);overflow-y:auto;overflow-x:hidden;box-sizing:border-box}
+  .dulms-nav b{flex:0 0 30px;width:30px;height:30px;font-size:10px}
+  .dulms-nav b.a{background:#2c3e50;border-color:#2c3e50;color:#fff;font-weight:bold}
+  .dulms-main{grid-column:2;grid-row:2;min-width:0;width:100%}
+  .dulms-mobile-bar{display:none}
   .dulms-hd{min-height:48px;padding:5px 8px}.dulms-av{width:34px;height:34px}
-  .dulms-mobile-bar{display:flex;justify-content:space-between;gap:10px;background:#f5f5f5;border-bottom:1px solid #ddd;padding:6px 10px;font-size:11px;color:#555}
   .dulms-qs{padding:8px 6px}
   .dulms-q{min-height:0;margin-bottom:12px}
-  .dulms-meta{width:62px;padding:8px 5px;font-size:8px}
+  .dulms-meta{width:56px;min-width:56px;padding:8px 4px;font-size:8px}
   .dulms-body{padding:9px 8px;font-size:11px}
   .dulms-o{font-size:10px;align-items:flex-start;min-height:34px}
   .dulms-o .dulms-m{min-width:0}
   .dulms-fin button{font-size:11px;min-height:34px}
 }
-@media(max-width:380px){.dulms-side{width:80px;flex-basis:80px}.dulms-nav b{width:20px;height:20px}.dulms-meta{width:46px;min-width:46px}.dulms-body{padding:7px 5px}}
+@media(max-width:380px){.dulms-app{grid-template-columns:42px minmax(0,1fr)}.dulms-meta{width:46px;min-width:46px}.dulms-body{padding:7px 5px}.dulms-ring{width:56px;height:56px}.dulms-ring>div{width:46px;height:46px}.dulms-nav{top:114px;max-height:calc(100dvh - 114px)}}
 
 /* بطاقة الطالب زي صورة البروفايل + كارت المحاولة */
 .photo-preview{width:110px;height:110px;object-fit:cover;border-radius:50%;margin:12px auto 0;display:block;border:3px solid var(--accent)}
