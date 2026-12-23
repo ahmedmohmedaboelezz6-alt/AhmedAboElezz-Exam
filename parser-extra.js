@@ -208,25 +208,56 @@ function missingList(qs){
    (x.q.correctIndex==null||x.q.correctIndex<0)&&x.q.choices.indexOf("—")<0;
  });
 }
-async function askAi(batch){
+/* سرعة الاستيراد: دفعات متوازية، مهلة قصيرة، سقف زمني كلي،
+   تخطي فوري عند نفاد الحد اليومي، كاش على الجهاز، وزرار تخطي
+   عشان الرفع ما يعلّقش أبدًا على النت. */
+var AI_BATCH=8,AI_WORKERS=3,AI_TIMEOUT_MS=12000,IMPORT_DEADLINE_MS=30000;
+function answerCacheKey(x){
+ var s=String(x.q.text||"")+"|"+(x.q.choices||[]).join("|"),h=5381;
+ for(var i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;
+ return "k"+h.toString(36)+"_"+s.length;
+}
+function readAnswerCache(){
+ try{return JSON.parse(localStorage.getItem("exam-answer-cache-v1")||"{}")}catch(e){return{}}
+}
+function writeAnswerCache(cache){
+ try{
+  var keys=Object.keys(cache);
+  if(keys.length>600)keys.slice(0,keys.length-600).forEach(function(k){delete cache[k]});
+  localStorage.setItem("exam-answer-cache-v1",JSON.stringify(cache));
+ }catch(e){}
+}
+function abortableFetch(state,url,options,timeoutMs){
+ var ctrl=new AbortController();
+ var left=state?state.deadline-Date.now():timeoutMs;
+ var ms=Math.max(1000,Math.min(timeoutMs,left));
+ var timer=setTimeout(function(){ctrl.abort()},ms);
+ if(state)state.controllers.add(ctrl);
+ options=options||{};options.signal=ctrl.signal;
+ return fetch(url,options).finally(function(){
+  clearTimeout(timer);if(state)state.controllers.delete(ctrl);
+ });
+}
+async function askAi(batch,state){
  var prompt="Answer each multiple-choice question. Reply ONLY with a JSON array of objects {\"n\":question number,\"answer\":choice letter a/b/c/d/e/f,\"confidence\":0-100}. If unsure, confidence below 50.\n\n"+
   batch.map(function(x,k){return (k+1)+". "+x.q.text+"\n"+x.q.choices.map(function(c,j){return "abcdef"[j]+") "+c}).join("\n")}).join("\n\n");
- var ctrl=new AbortController(),timer=setTimeout(function(){ctrl.abort()},45000);
- try{
-  var res=await fetch("https://text.pollinations.ai/openai",{method:"POST",
-   headers:{"Content-Type":"application/json"},signal:ctrl.signal,
-   body:JSON.stringify({model:"openai",messages:[{role:"user",content:prompt}]})});
-  if(!res.ok)throw new Error("ai-"+res.status);
-  var data=await res.json();
-  var text=(data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content)||"";
-  var m=text.match(/\[[\s\S]*\]/);if(!m)throw new Error("ai-parse");
-  return JSON.parse(m[0]);
- }finally{clearTimeout(timer)}
+ var res=await abortableFetch(state,"https://text.pollinations.ai/openai",{method:"POST",
+  headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({model:"openai-fast",messages:[{role:"user",content:prompt}]})},AI_TIMEOUT_MS);
+ if(res.status===402||res.status===429){state.quota=true;throw new Error("ai-quota")}
+ if(!res.ok)throw new Error("ai-"+res.status);
+ var data=await res.json();
+ var text=(data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content)||"";
+ if(/quota|rate.?limit|api.?key/i.test(text)){state.quota=true;throw new Error("ai-quota")}
+ var m=text.match(/\[[\s\S]*\]/);if(!m)throw new Error("ai-parse");
+ return JSON.parse(m[0]);
 }
-async function wikiFallback(x){
+async function wikiFallback(x,state){
  try{
   var q=encodeURIComponent(String(x.q.text).slice(0,120));
-  var res=await fetch("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&origin=*&srlimit=3&srsearch="+q);
+  var res=await abortableFetch(state,
+   "https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&origin=*&srlimit=3&srsearch="+q,
+   {},4000);
   var data=await res.json();
   var hits=((data.query||{}).search||[]).map(function(h){return (h.title+" "+h.snippet.replace(/<[^>]+>/g,"")).toLowerCase()}).join(" ");
   var best=-1,bestScore=0;
@@ -268,48 +299,117 @@ function reviewModal(imported,essayModels){
   };
  });
 }
+function showSkipButton(state){
+ hideSkipButton();
+ var b=document.createElement("button");
+ b.id="skipAnswerImport";b.type="button";b.textContent="كمّل من غيرها ⏭";
+ b.style.cssText="position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:9999;"+
+  "background:#b45309;color:#fff;border:0;border-radius:999px;padding:12px 22px;"+
+  "font-size:16px;font-weight:700;box-shadow:0 4px 16px rgba(0,0,0,.4);cursor:pointer";
+ b.onclick=function(){
+  state.cancelled=true;
+  state.controllers.forEach(function(c){try{c.abort()}catch(e){}});
+  hideSkipButton();
+ };
+ document.body.appendChild(b);
+}
+function hideSkipButton(){
+ var b=document.getElementById("skipAnswerImport");if(b)b.remove();
+}
 async function importMissingAnswers(qs,onProgress){
  var missing=missingList(qs),imported=[],essayModels=[];
- if(missing.length){
-  if(onProgress)onProgress(0,missing.length,"في "+missing.length+" سؤال من غير إجابة، بنجيب إجاباتهم من النت…");
-  for(var s=0;s<missing.length;s+=5){
-   var batch=missing.slice(s,s+5);
-   try{
-    var answers=await askAi(batch);
-    answers.forEach(function(a){
-     var x=batch[(a.n||1)-1];if(!x)return;
-     var idx="abcdef".indexOf(String(a.answer||"").toLowerCase().charAt(0));
-     if(idx>=0&&idx<x.q.choices.length){
-      x.q.correctIndex=idx;x.q.answerSource="internet";
-      imported.push({q:x.q,i:x.i,confidence:Math.round(a.confidence||60),source:"بحث ذكاء اصطناعي"});
+ window.__essayModelAnswers=essayModels;
+ if(!missing.length)return qs;
+ if(!navigator.onLine){
+  if(onProgress)onProgress(0,missing.length,"مفيش نت، هنكمّل من غير الإجابات الناقصة");
+  return qs;
+ }
+ var state={cancelled:false,quota:false,controllers:new Set(),
+  deadline:Date.now()+IMPORT_DEADLINE_MS,done:0,total:missing.length};
+ function progress(){
+  if(onProgress)onProgress(Math.min(state.done,state.total),state.total,
+   "بنجيب الإجابات الناقصة من النت… "+Math.min(state.done,state.total)+" من "+state.total);
+ }
+ showSkipButton(state);
+ try{
+  progress();
+  /* كاش الجهاز الأول: نفس السؤال ما يتسألش مرتين */
+  var cache=readAnswerCache(),pending=[];
+  missing.forEach(function(x){
+   var hit=cache[answerCacheKey(x)];
+   if(hit&&hit.idx>=0&&hit.idx<x.q.choices.length){
+    x.q.correctIndex=hit.idx;x.q.answerSource="internet";
+    imported.push({q:x.q,i:x.i,confidence:hit.confidence||60,source:"كاش الجهاز"});
+    state.done++;
+   }else pending.push(x);
+  });
+  progress();
+  /* دفعات متوازية بدل واحدة ورا التانية */
+  var batches=[];
+  for(var s=0;s<pending.length;s+=AI_BATCH)batches.push(pending.slice(s,s+AI_BATCH));
+  var nextBatch=0;
+  async function aiWorker(){
+   while(nextBatch<batches.length&&!state.cancelled&&!state.quota&&Date.now()<state.deadline){
+    var batch=batches[nextBatch++];
+    try{
+     var answers=await askAi(batch,state);
+     answers.forEach(function(a){
+      var x=batch[(a.n||1)-1];if(!x)return;
+      var idx="abcdef".indexOf(String(a.answer||"").toLowerCase().charAt(0));
+      if(idx>=0&&idx<x.q.choices.length&&
+         (x.q.correctIndex==null||x.q.correctIndex<0)){
+       x.q.correctIndex=idx;x.q.answerSource="internet";
+       var conf=Math.round(a.confidence||60);
+       imported.push({q:x.q,i:x.i,confidence:conf,source:"بحث ذكاء اصطناعي"});
+       cache[answerCacheKey(x)]={idx:idx,confidence:conf};
+      }
+     });
+    }catch(e){/* quota بيوقف الكل، وغيره نكمل بالبديل */}
+    state.done+=batch.length;progress();
+   }
+  }
+  await Promise.all([aiWorker(),aiWorker(),aiWorker()]);
+  writeAnswerCache(cache);
+  /* ويكيبيديا بالتوازي للي لسه من غير إجابة، جوه نفس السقف الزمني */
+  var rest=pending.filter(function(x){return x.q.correctIndex==null||x.q.correctIndex<0});
+  if(rest.length&&!state.cancelled&&Date.now()<state.deadline){
+   var nextWiki=0;
+   async function wikiWorker(){
+    while(nextWiki<rest.length&&!state.cancelled&&Date.now()<state.deadline){
+     var x=rest[nextWiki++];
+     var w=await wikiFallback(x,state);
+     if(w&&!state.cancelled){
+      x.q.correctIndex="abcdef".indexOf(w.answer);x.q.answerSource="internet";
+      imported.push({q:x.q,i:x.i,confidence:w.confidence,source:w.source});
+      cache[answerCacheKey(x)]={idx:x.q.correctIndex,confidence:w.confidence};
      }
-    });
-   }catch(e){/* نكمل بالبديل */}
-   for(var k=0;k<batch.length;k++){
-    var x=batch[k];
-    if(x.q.correctIndex==null||x.q.correctIndex<0){
-     var w=await wikiFallback(x);
-     if(w){x.q.correctIndex="abcdef".indexOf(w.answer);x.q.answerSource="internet";
-      imported.push({q:x.q,i:x.i,confidence:w.confidence,source:w.source})}
     }
    }
-   if(onProgress)onProgress(Math.min(s+5,missing.length),missing.length,"بنجيب الإجابات الناقصة من النت…");
+   await Promise.all([wikiWorker(),wikiWorker(),wikiWorker(),wikiWorker()]);
+   writeAnswerCache(cache);
   }
+  /* إجابات نموذجية للمقالي: اختيارية وبمهلة، وما تعلّقش الرفع */
+  var essays=qs.filter(function(q){return q.type==="essay"}).slice(0,10);
+  if(essays.length&&!state.cancelled&&!state.quota&&Date.now()<state.deadline-2000){
+   try{
+    var prompt="Give a short model answer (2-4 lines each) for each essay question. Reply ONLY JSON array {\"n\":number,\"answer\":\"text\"}.\n\n"+
+     essays.map(function(q,i){return (i+1)+". "+q.text}).join("\n");
+    var res=await abortableFetch(state,"https://text.pollinations.ai/openai",{method:"POST",
+     headers:{"Content-Type":"application/json"},
+     body:JSON.stringify({model:"openai-fast",messages:[{role:"user",content:prompt}]})},8000);
+    if(res.ok){var data=await res.json();
+     var text=((data.choices[0].message.content)||"").match(/\[[\s\S]*\]/);
+     if(text)JSON.parse(text[0]).forEach(function(a){var q=essays[(a.n||1)-1];if(q)essayModels.push({q:q.text,a:a.answer})});
+    }
+   }catch(e){}
+  }
+ }finally{hideSkipButton()}
+ if(state.cancelled){
+  if(onProgress)onProgress(state.done,state.total,"كمّلنا من غير باقي الإجابات الناقصة");
+  return qs;
  }
- var essays=qs.filter(function(q){return q.type==="essay"}).slice(0,10);
- if(essays.length&&missing.length>0&&navigator.onLine){
-  try{
-   var prompt="Give a short model answer (2-4 lines each) for each essay question. Reply ONLY JSON array {\"n\":number,\"answer\":\"text\"}.\n\n"+
-    essays.map(function(q,i){return (i+1)+". "+q.text}).join("\n");
-   var res=await fetch("https://text.pollinations.ai/openai",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({model:"openai",messages:[{role:"user",content:prompt}]})});
-   if(res.ok){var data=await res.json();
-    var text=(data.choices[0].message.content||"").match(/\[[\s\S]*\]/);
-    if(text)JSON.parse(text[0]).forEach(function(a){var q=essays[(a.n||1)-1];if(q)essayModels.push({q:q.text,a:a.answer})});
-   }
-  }catch(e){}
- }
- window.__essayModelAnswers=essayModels;
+ if(state.quota&&onProgress)
+  onProgress(state.done,state.total,"حد النت اليومي خلص، كمّلنا باللي جبناه");
  await reviewModal(imported,essayModels);
  return qs;
 }
