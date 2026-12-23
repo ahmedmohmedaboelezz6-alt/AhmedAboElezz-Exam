@@ -274,21 +274,28 @@
     var total = pdf.numPages;
     var pages = new Array(total);
     var done = 0, failedPages = [];
-    var queue = [];
+    var queue = [], startedAt = Date.now();
     for (var p = 1; p <= total; p++) {
+      if (opts.skipPages && opts.skipPages[p]) { pages[p - 1] = ""; done++; continue; }
       var cached = opts.fileKey ? ocrCacheGet(ocrCacheKey(opts.fileKey, lang, p)) : null;
       if (cached != null) { pages[p - 1] = cached; done++; }
       else queue.push(p);
     }
     function report() {
       heartbeat();
+      var eta = "";
+      if (done > 0 && done < total) {
+        var remain = Math.round((Date.now() - startedAt) / done * (total - done) / 1000);
+        eta = remain > 5 ? " · باقي حوالي " + (remain >= 60 ? Math.ceil(remain / 60) + " دقيقة" : remain + " ثانية") : "";
+      }
       if (onProgress) onProgress(done, total,
-        "بنقرأ الملف بالتصوير (OCR)… خلّصنا " + done + " من " + total + " صفحة");
+        "بنقرأ الملف بالتصوير (OCR)… خلّصنا " + done + " من " + total + " صفحة" + eta);
     }
     report();
     if (!queue.length) return { text: pages.join("\n"), failedPages: [] };
     var cores = Number(navigator.hardwareConcurrency) || 2;
-    var workerCount = Math.min(queue.length, cores >= 4 ? 2 : 1);
+    var mem = Number(navigator.deviceMemory) || 4;
+    var workerCount = Math.min(queue.length, mem < 3 ? 1 : cores >= 8 ? 4 : cores >= 4 ? 3 : cores >= 2 ? 2 : 1);
     var workers = [];
     var heartbeatTimer = setInterval(heartbeat, 5000);
     async function makeWorker() {
@@ -299,7 +306,8 @@
       var canvas = document.createElement("canvas");
       try {
         var base = page.getViewport({ scale: 1 });
-        var scale = Math.min(2.6, Math.max(1.5, 1350 / base.width)) * scaleFactor;
+        var targetW = total > 40 || mem < 3 ? 1150 : total <= 10 ? 1500 : 1350;
+        var scale = Math.min(2.6, Math.max(1.4, targetW / base.width)) * scaleFactor;
         var viewport = page.getViewport({ scale: scale });
         canvas.width = Math.ceil(viewport.width);
         canvas.height = Math.ceil(viewport.height);
@@ -431,8 +439,18 @@
       if (needsOcr) {
         var ocrResult;
         try {
+          var skipPages = {};
+          pagesText.forEach(function (pt, pi) {
+            if (pt.replace(/\s/g, "").length < 200) return;
+            if (/essay|short answer|مقالي/i.test(pt)) return;
+            var pq = window.ExamParser.parseTextToQuestions(pt);
+            if (pq.length && pq.every(function (q) {
+              return q.type === "essay" || (q.correctIndex >= 0 &&
+                (q.choices || []).indexOf("—") < 0);
+            })) skipPages[pi + 1] = true;
+          });
           ocrResult = await ocrPdfPages(pdf, onProgress, heartbeat,
-            { textSample: text, fileKey: fileKey });
+            { textSample: text, fileKey: fileKey, skipPages: skipPages });
         } catch (ocrError) {
           /* ممنوع الاختفاء الصامت أو عمل امتحان صح/غلط بس: الاختياري
              إجابته المتظللة بره طبقة النص، فمن غير OCR هيضيع كله.

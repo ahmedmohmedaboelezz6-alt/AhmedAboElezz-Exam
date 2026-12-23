@@ -1,0 +1,27 @@
+{
+  "name": "المهندس احمد ابو العز — الامتحانات والمكتبة",
+  "short_name": "امتحانات احمد",
+  "description": "منصة امتحانات ومكتبة أدوات ضخمة ورفع ملفات أسئلة",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#070d1a",
+  "theme_color": "#0b1628",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "intro-poster.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}
