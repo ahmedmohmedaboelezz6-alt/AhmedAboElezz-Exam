@@ -6,6 +6,38 @@
   var app = firebase.initializeApp(window.FIREBASE_CONFIG, isAdminPage ? "exam-admin" : "[DEFAULT]");
   window.db = app.firestore();
   window.auth = app.auth();
+  /* كاش Firestore الدائم (IndexedDB): الفتحات اللي بعد أول مرة تعرض
+     البيانات المحفوظة على طول وتتحدّث من الشبكة في الخلفية، بدل
+     انتظار الشبكة في كل فتح. synchronizeTabs عشان تبويبات كتير
+     ما تتعارضش، ولو المتصفح رفض (وضع خاص/تبويب قديم) نكمل عادي. */
+  try {
+    window.db.enablePersistence({ synchronizeTabs: true })
+      .catch(function () { /* الكاش مش متاح: الشبكة تشتغل زي ما هي */ });
+  } catch (e) { /* نفس اللي فوق */ }
+  /* تشغيل شغل غير عاجل وقت فراغ المتصفح بدل ما يزاحم أول عرض */
+  window.whenIdle = function (fn, timeout) {
+    if (window.requestIdleCallback) requestIdleCallback(fn, { timeout: timeout || 2500 });
+    else setTimeout(fn, 350);
+  };
+  /* كاش محلي خفيف للعرض الفوري (stale-while-revalidate):
+     نعرض المحفوظ الأول وبعدين نحدّث من Firestore في الخلفية. */
+  window.dataCache = {
+    read: function (key) {
+      try {
+        var raw = localStorage.getItem("examDataCache:" + key);
+        if (!raw) return null;
+        var box = JSON.parse(raw);
+        return box && box.data !== undefined ? box : null;
+      } catch (e) { return null; }
+    },
+    write: function (key, data) {
+      try {
+        var raw = JSON.stringify({ at: Date.now(), data: data });
+        if (raw.length > 1500000) return; /* ما نملاش تخزين الجهاز */
+        localStorage.setItem("examDataCache:" + key, raw);
+      } catch (e) { /* التخزين مليان/ممنوع: الكاش اختياري */ }
+    }
+  };
 
   window.$ = function (id) { return document.getElementById(id); };
   window.esc = function (s) {
@@ -31,7 +63,9 @@
   };
   window.fmtDate = function (ts) {
     try {
-      var d = ts && ts.toDate ? ts.toDate() : new Date(ts);
+      var d = ts && ts.toDate ? ts.toDate()
+        : ts && typeof ts.seconds === "number" ? new Date(ts.seconds * 1000)
+        : new Date(ts);
       return d.toLocaleString("ar-EG", { dateStyle: "medium", timeStyle: "short" });
     } catch (e) { return ""; }
   };

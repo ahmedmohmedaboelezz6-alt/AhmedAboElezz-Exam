@@ -4,8 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>المهندس احمد ابو العز — الامتحانات</title>
-<link rel="stylesheet" href="style.css?v=37">
+<link rel="stylesheet" href="style.css?v=38">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
 <meta name="theme-color" content="#0b1628">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -179,7 +181,7 @@
     <section id="tab-exams" class="card">
       <h2>الامتحانات المحفوظة</h2>
       <div id="examsNotice"></div>
-      <div id="examsList"><p class="muted">بنحمّل الامتحانات…</p></div>
+      <div id="examsList"><div class="skeleton" aria-label="بنحمّل الامتحانات"><i></i><i></i><i></i></div></div>
     </section>
 
     <!-- عرض الأسئلة بس -->
@@ -211,6 +213,21 @@
         <p>Review (Preview): <b id="qiReviewState"></b></p>
       </div>
       <div dir="rtl">
+        <label>عدد الأسئلة اللي هتحلها</label>
+        <div class="visibility-options" role="radiogroup" aria-label="عدد الأسئلة">
+          <label><input type="radio" name="startCountMode" value="all" checked> الكل</label>
+          <label><input type="radio" name="startCountMode" value="first"> أول عدد أكتبه بس</label>
+        </div>
+        <div id="startCountRow" class="hidden">
+          <label for="startQuestionCount">أول كام سؤال؟ (مثال: 20 أو 40)</label>
+          <input id="startQuestionCount" type="number" min="1" max="5000" step="1" placeholder="20">
+        </div>
+        <label>ترتيب الأسئلة</label>
+        <div class="visibility-options" role="radiogroup" aria-label="ترتيب الأسئلة">
+          <label><input type="radio" name="startQuestionOrder" value="file" checked> 📄 بالترتيب — زي الملف</label>
+          <label><input type="radio" name="startQuestionOrder" value="shuffle"> 🔀 عشوائي</label>
+        </div>
+        <p class="muted small" id="startSelectionNote"></p>
         <label for="durationMinutes" id="durationLabel">اختار وقت الاختبار بالدقائق</label>
         <div class="row" id="durationRow">
           <input id="durationMinutes" type="number" min="1" max="600" value="30">
@@ -294,6 +311,20 @@
           <label for="visibilityManualIds">أو اكتب ID الجامعة بتاعهم (كل واحد في سطر أو بينهم فاصلة)</label>
           <textarea id="visibilityManualIds" placeholder="مثال: 2024001, 2024002"></textarea>
         </div>
+        <label>ترتيب الأسئلة</label>
+        <div class="visibility-options" role="radiogroup" aria-label="ترتيب الأسئلة">
+          <label><input type="radio" name="questionOrder" value="file" checked> 📄 بالترتيب — زي الملف بالظبط</label>
+          <label><input type="radio" name="questionOrder" value="shuffle"> 🔀 عشوائي — الأسئلة تتلخبط</label>
+        </div>
+        <label>عدد الأسئلة</label>
+        <div class="visibility-options" role="radiogroup" aria-label="عدد الأسئلة">
+          <label><input type="radio" name="questionCountMode" value="all" checked> الكل — كل أسئلة الملف</label>
+          <label><input type="radio" name="questionCountMode" value="first"> أول عدد أكتبه بس</label>
+        </div>
+        <div id="questionCountRow" class="hidden">
+          <label for="questionCountLimit">أول كام سؤال؟ (مثال: 20 أو 40)</label>
+          <input id="questionCountLimit" type="number" min="1" max="5000" step="1" placeholder="20">
+        </div>
         <label for="ocrLangSelect">🌐 لغة قراية الملف (OCR والصور)</label>
         <select id="ocrLangSelect"><option value="auto">🌐 كشف تلقائي</option></select>
         <p class="muted small">مكتبة لغات كبيرة لقراية الملفات الصعبة، وبيانات اللغة بتتحمل عند الحاجة بس عشان الرفع يفضل سريع.</p>
@@ -345,7 +376,7 @@
     <section id="tab-results" class="card hidden">
       <h2>صفحة النتائج</h2>
       <div id="mistakesList"></div>
-      <div id="resultsList"><p class="muted">بنحمّل نتائجك…</p></div>
+      <div id="resultsList"><div class="skeleton" aria-label="بنحمّل نتائجك"><i></i><i></i></div></div>
       <div id="resultDetail"></div>
     </section>
   </div>
@@ -386,11 +417,11 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
-<script src="logic.js?v=32"></script>
-<script src="parser.js?v=15"></script>
-<script src="common.js?v=16"></script>
+<script src="logic.js?v=33"></script>
+<script src="parser.js?v=16"></script>
+<script src="common.js?v=17"></script>
 <script src="parser-extra.js?v=2"></script>
-<script src="student.js?v=43"></script>
+<script src="student.js?v=44"></script>
 <script src="app.js?v=4"></script>
 </body>
 </html>

@@ -269,6 +269,38 @@
     return utf8Bytes(JSON.stringify(exam)) + utf8Bytes(JSON.stringify(key)) + 1024;
   }
 
+  /* اختيار الرافع: أول N سؤال من الملف (أو الكل)، وبترتيب الملف
+     زي ما هو أو عشوائي. العشوائي يبدّل الاختياري بينه وبين بعضه
+     والمقالي بينه وبين بعضه عشان أقسام الامتحان ما تتكسرش،
+     والترقيم بعد الاختيار ورا بعضه 1،2،3... */
+  function selectQuestions(questions, order, count, random) {
+    var list = (Array.isArray(questions) ? questions : []).map(function (q, i) {
+      return Object.assign({}, q, { __origIndex: i });
+    });
+    var n = Math.floor(Number(count) || 0);
+    if (n > 0) list = list.slice(0, n);
+    if (order === "shuffle" && list.length > 1) {
+      var rand = typeof random === "function" ? random : Math.random;
+      ["objective", "essay"].forEach(function (kind) {
+        var slots = [], pool = [];
+        list.forEach(function (q, i) {
+          var isEssay = q && q.type === "essay";
+          if ((kind === "essay") === isEssay) { slots.push(i); pool.push(q); }
+        });
+        for (var i = pool.length - 1; i > 0; i--) {
+          var j = Math.floor(rand() * (i + 1));
+          var tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+        }
+        slots.forEach(function (slot, k) { list[slot] = pool[k]; });
+      });
+    }
+    return list.map(function (q, i) {
+      var out = Object.assign({}, q, { number: i + 1 });
+      if (order === "shuffle") delete out.section;
+      return out;
+    });
+  }
+
   /* يقسّم فقط لو العدد/الحجم يحتاج؛ ملف 300 سؤال العادي يفضل امتحانًا واحدًا */
   function chunkReadyQuestions(questions, title, createdByName) {
     var chunks = [], current = [];
@@ -745,6 +777,11 @@
     if (!legacy) {
       out.objectiveTotal = Math.max(0, parseInt(input.objectiveTotal, 10) || 0);
       out.essayTotal = Math.max(0, Number(input.essayTotal) || 0);
+      if (Array.isArray(input.questionIndices) && input.questionIndices.length) {
+        out.questionIndices = input.questionIndices
+          .map(function (i) { return Math.floor(Number(i)); })
+          .filter(function (i) { return i >= 0 && i < 500; }).slice(0, 500);
+      }
     }
     if (input.attemptId) {
       out.attemptId = String(input.attemptId);
@@ -866,6 +903,7 @@
     MAX_EXAM_DOC_BYTES: MAX_EXAM_DOC_BYTES,
     clampText: clampText,
     sanitizeReadyQuestions: sanitizeReadyQuestions,
+    selectQuestions: selectQuestions,
     estimateExamBytes: estimateExamBytes,
     chunkReadyQuestions: chunkReadyQuestions,
     runPdfAttempts: runPdfAttempts,

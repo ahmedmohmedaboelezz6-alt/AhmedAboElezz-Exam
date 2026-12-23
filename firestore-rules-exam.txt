@@ -419,6 +419,10 @@ match /examAppResults/{resultId} {
     && request.resource.data.answers.size() >= 1
     && request.resource.data.answers.size() <= 500
     && request.resource.data.totalQuestions == request.resource.data.answers.size()
+    && (!('questionIndices' in request.resource.data)
+        || (request.resource.data.questionIndices is list
+            && request.resource.data.questionIndices.size() >= 1
+            && request.resource.data.questionIndices.size() <= 500))
     && request.resource.data.durationMinutes is int
     && request.resource.data.durationMinutes >= 1
     && request.resource.data.durationMinutes <= 600
@@ -432,7 +436,7 @@ match /examAppResults/{resultId} {
            && !('attemptNumber' in request.resource.data)))
     && request.resource.data.keys().hasOnly([
       'examId', 'examTitle', 'studentUid', 'studentName', 'universityId', 'level',
-      'answers', 'totalQuestions', 'objectiveTotal', 'essayTotal',
+      'answers', 'totalQuestions', 'objectiveTotal', 'essayTotal', 'questionIndices',
       'durationMinutes', 'attemptId', 'attemptNumber',
       'status', 'grade', 'percent', 'published', 'createdAt']);
   allow update: if isAdmin()

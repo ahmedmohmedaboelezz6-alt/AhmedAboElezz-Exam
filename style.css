@@ -545,3 +545,8 @@ body.dulms-in-exam .resume-banner{display:none}
 .suggestion-item .avatar{flex:0 0 auto;width:52px;height:52px;border-radius:50%}
 .suggestion-reply-row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .suggestion-reply-row textarea{flex:1 1 240px;min-height:44px}
+
+/* هيكل تحميل خفيف لحد ما البيانات توصل */
+.skeleton{display:grid;gap:10px}
+.skeleton i{display:block;height:58px;border-radius:14px;background:linear-gradient(100deg,rgba(39,65,110,.55) 40%,rgba(80,120,180,.55) 50%,rgba(39,65,110,.55) 60%);background-size:200% 100%;animation:skeleton-slide 1.2s infinite}
+@keyframes skeleton-slide{to{background-position:-200% 0}}
