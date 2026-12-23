@@ -571,6 +571,10 @@ body.dulms-in-exam .resume-banner{display:none}
 .mistake-open{font-size:12px;font-weight:800;color:var(--accent)}
 .dulms-q.mistake-focus{outline:3px solid #f39c12;outline-offset:2px}
 .tabs button[data-tab="mistakes"]::before{content:"📋 "}
+.mistake-delete{float:left;background:rgba(224,82,82,.16);color:#ff9a9a;border:1px solid rgba(224,82,82,.5);box-shadow:none;padding:4px 10px;min-height:0;font-size:13px;font-weight:800;border-radius:8px}
+.mistake-delete:hover{background:rgba(224,82,82,.3)}
+.mistakes-clear-all{background:rgba(224,82,82,.16);color:#ff9a9a;border:1px solid rgba(224,82,82,.5);box-shadow:none;padding:8px 14px;min-height:0;font-size:14px;font-weight:800;border-radius:10px;margin:8px 0}
+.mistakes-clear-all:hover{background:rgba(224,82,82,.3)}
 
 /* كارت الدرجة/المراجعة/الأخطاء غامق حتى جوه صفحة Quiz Info الفاتحة:
    ما يورثش لون النص الغامق بتاعها، والكلام يبقى واضح ومقروء */
