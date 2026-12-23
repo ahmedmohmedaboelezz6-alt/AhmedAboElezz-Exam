@@ -14,10 +14,18 @@
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   };
   window.toast = function (msg, isError) {
+    var stack = document.querySelector(".toast-stack");
+    if (!stack) {
+      stack = document.createElement("div");
+      stack.className = "toast-stack";
+      stack.setAttribute("aria-live", "polite");
+      document.body.appendChild(stack);
+    }
+    while (stack.children.length >= 3) stack.firstElementChild.remove();
     var t = document.createElement("div");
     t.className = "toast" + (isError ? " error" : "");
     t.textContent = msg;
-    document.body.appendChild(t);
+    stack.appendChild(t);
     setTimeout(function () { t.classList.add("show"); }, 10);
     setTimeout(function () { t.remove(); }, 4200);
   };

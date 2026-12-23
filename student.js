@@ -289,7 +289,12 @@
       if (fallback && fallback.uid && !me) {
         me = profileOf(fallback.uid, Object.assign({}, fallback, fallback.extra));
         showApp();
-        toast("دخلت ببياناتك المتسجلة، بس النت مش واصل دلوقتي", true);
+        var code = String((e && e.code) || "");
+        if (!navigator.onLine || /unavailable|network|offline/i.test(code)) {
+          toast("دخلت ببياناتك المتسجلة، بس النت مش واصل دلوقتي", true);
+        } else {
+          toast("دخلت ببياناتك المتسجلة، والمزامنة هتكمل لوحدها");
+        }
       } else if (!me) {
         showLoginForm();
       }
