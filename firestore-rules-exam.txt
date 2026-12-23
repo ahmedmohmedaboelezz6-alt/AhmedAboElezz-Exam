@@ -309,12 +309,12 @@ match /examAppExams/{examId} {
         || request.resource.data.closesAtMs > request.resource.data.opensAtMs)
     && request.resource.data.keys().hasOnly(
       ['title', 'questions', 'questionCount', 'createdBy', 'createdByName',
-       'createdByLevel', 'mandatory', 'durationMinutes', 'mandatoryAttempts', 'reviewEnabled',
+       'createdByLevel', 'mandatory', 'durationMinutes', 'mandatoryAttempts', 'reviewEnabled', 'showGradeImmediately',
        'mandatoryTargetType', 'mandatoryTargetLevel', 'mandatoryTargetStudentIds',
        'startsAtMs', 'opensAtMs', 'closesAtMs', 'visibility', 'visibilityStudentIds', 'createdAt']));
   allow update: if isAdmin()
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-      ['title', 'mandatory', 'durationMinutes', 'mandatoryAttempts', 'reviewEnabled', 'mandatoryTargetType',
+      ['title', 'mandatory', 'durationMinutes', 'mandatoryAttempts', 'reviewEnabled', 'showGradeImmediately', 'mandatoryTargetType',
        'mandatoryTargetLevel', 'mandatoryTargetStudentIds', 'startsAtMs',
        'opensAtMs', 'closesAtMs', 'visibility', 'visibilityStudentIds', 'updatedAt', 'updatedBy'])
     && examAppStr(request.resource.data.title, 1, 160)
@@ -330,6 +330,8 @@ match /examAppExams/{examId} {
             && request.resource.data.mandatoryAttempts <= 20))
     && (!('reviewEnabled' in request.resource.data)
         || request.resource.data.reviewEnabled is bool)
+    && (!('showGradeImmediately' in request.resource.data)
+        || request.resource.data.showGradeImmediately is bool)
     && (!('mandatoryTargetType' in request.resource.data)
         || request.resource.data.mandatoryTargetType in ['all', 'level', 'students'])
     && (!('mandatoryTargetLevel' in request.resource.data)
@@ -378,7 +380,7 @@ match /examAppExams/{examId} {
         || examAppStr(request.resource.data.updatedBy, 1, 128))
     && request.resource.data.keys().hasOnly(
       ['title', 'questions', 'questionCount', 'createdBy', 'createdByName',
-       'createdByLevel', 'mandatory', 'durationMinutes', 'mandatoryAttempts', 'reviewEnabled',
+       'createdByLevel', 'mandatory', 'durationMinutes', 'mandatoryAttempts', 'reviewEnabled', 'showGradeImmediately',
        'mandatoryTargetType', 'mandatoryTargetLevel', 'mandatoryTargetStudentIds',
        'startsAtMs', 'opensAtMs', 'closesAtMs', 'visibility', 'visibilityStudentIds',
        'createdAt', 'updatedAt', 'updatedBy']);

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>المهندس احمد ابو العز — الامتحانات</title>
-<link rel="stylesheet" href="style.css?v=42">
+<link rel="stylesheet" href="style.css?v=43">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
@@ -134,6 +134,7 @@
         <button type="button" data-shell-tab="exams" class="active">📝 Quiz <small>الامتحانات</small></button>
         <button type="button" data-shell-tab="upload">📤 رفع الأسئلة <small>Upload Questions</small></button>
         <button type="button" data-shell-tab="results">🏆 نتايج <small>Exams &amp; Grades</small></button>
+        <button type="button" data-shell-tab="mistakes">📋 قايمة أخطائي <small>My Mistakes</small></button>
         <button type="button" data-shell-tab="messages">✉️ رسائلي <small>Messages</small></button>
         <button type="button" data-shell-tab="audio">🎧 صوتيات <small>Audio</small></button>
         <button type="button" data-shell-tab="suggest">💡 اقتراح عمل للمطور <small>اطلب تطوير حاجة</small></button>
@@ -174,6 +175,7 @@
       <button data-tab="messages">رسائلي <span class="badge count hidden" id="messagesBadge">0</span></button>
       <button data-tab="audio">صوتيات</button>
       <button data-tab="results">نتائجي</button>
+      <button data-tab="mistakes">أخطائي</button>
       <button data-tab="suggest">اقتراح عمل للمطور</button>
     </nav>
 
@@ -372,6 +374,14 @@
       <p class="muted small" id="suggestionStatus" role="status"></p>
     </section>
 
+    <!-- قايمة أخطائي: كل اللي غلط فيه متجمع، والدوس على أي خطأ يوديه لسؤاله -->
+    <section id="tab-mistakes" class="card hidden">
+      <h2>📋 قايمة أخطائي</h2>
+      <p class="muted small">أي سؤال تغلط فيه هييجي هنا. دوس على أي خطأ وهيوديك لسؤاله في المراجعة على طول.</p>
+      <div id="mistakesPageList"><p class="muted">بنحمّل أخطاءك…</p></div>
+      <div id="mistakeDetail"></div>
+    </section>
+
     <!-- النتائج -->
     <section id="tab-results" class="card hidden">
       <h2>صفحة النتائج</h2>
@@ -417,11 +427,11 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
-<script src="logic.js?v=34"></script>
+<script src="logic.js?v=35"></script>
 <script src="parser.js?v=18"></script>
 <script src="common.js?v=20"></script>
 <script src="parser-extra.js?v=4"></script>
-<script src="student.js?v=47"></script>
+<script src="student.js?v=48"></script>
 <script src="app.js?v=4"></script>
 </body>
 </html>

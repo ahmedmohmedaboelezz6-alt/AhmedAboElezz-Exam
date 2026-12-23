@@ -937,6 +937,7 @@
         durationMinutes: duration,
         mandatoryAttempts: attempts,
         reviewEnabled: $("mandatoryReview").checked,
+        showGradeImmediately: $("mandatoryShowGrade").checked,
         mandatoryTargetType: targetType,
         mandatoryTargetLevel: targetLevel,
         mandatoryTargetStudentIds: targetIds,
@@ -1013,6 +1014,7 @@
     $("editExamDuration").value = L.clampDuration(ex.durationMinutes || settings.defaultDurationMinutes);
     $("editExamAttempts").value = L.mandatoryAttemptsLimit(ex);
     $("editExamReview").checked = L.reviewEnabled(ex);
+    $("editExamShowGrade").checked = L.showGradeImmediately(ex);
     $("editExamTargetType").value = ex.mandatoryTargetType || "all";
     $("editExamTargetLevel").value = String(ex.mandatoryTargetLevel || 1);
     $("editExamStudentSearch").value = "";
@@ -1049,6 +1051,7 @@
       durationMinutes: Number($("editExamDuration").value),
       mandatoryAttempts: Number($("editExamAttempts").value),
       reviewEnabled: $("editExamReview").checked,
+      showGradeImmediately: $("editExamShowGrade").checked,
       mandatoryTargetType: $("editExamTargetType").value,
       mandatoryTargetLevel: Number($("editExamTargetLevel").value),
       mandatoryTargetStudentIds: editExamSelectedStudentIds,
@@ -1077,7 +1080,24 @@
           updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
           updatedBy: admin.email
         }));
-      await batch.commit();
+      try {
+        await batch.commit();
+      } catch (e) {
+        if (!/permission-denied/i.test(String(e && (e.code || e.message)))) throw e;
+        /* قواعد قديمة ما تعرفش حقل الدرجة: احفظ الباقي من غيره */
+        var fields2 = Object.assign({}, result.fields);
+        delete fields2.showGradeImmediately;
+        await db.collection("examAppExams").doc(editingExamId).update(
+          Object.assign({}, fields2, {
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+            updatedBy: admin.email
+          }));
+        toast("اتحفظ التعديل، بس اختيار الدرجة محتاج نشر قواعد Firestore الجديدة", true);
+        editingExamId = "";
+        $("editExamPanel").classList.add("hidden");
+        loadExams(true);
+        return;
+      }
       toast("اتحفظ تعديل الامتحان ووصل للطلبة");
       editingExamId = "";
       $("editExamPanel").classList.add("hidden");
@@ -1107,6 +1127,8 @@
             : "🌍 عام") + "</span> " +
           '<span class="badge' + (L.reviewEnabled(ex) ? " published" : " blocked") + '">المراجعة ' +
           (L.reviewEnabled(ex) ? "مفتوحة" : "مقفولة") + "</span> " +
+          '<span class="badge' + (L.showGradeImmediately(ex) ? " published" : " blocked") + '">الدرجة ' +
+          (L.showGradeImmediately(ex) ? "تظهر على طول" : "بعد النشر بس") + "</span> " +
           (ex.mandatory ? '<span class="badge blocked">إجباري · ' + ex.durationMinutes +
             " دقيقة · " + mandatoryTargetLabel(ex) +
             (L.mandatoryWindowState(ex) === "closed" ? " · قفل " +

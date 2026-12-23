@@ -564,3 +564,10 @@ body.dulms-in-exam .resume-banner{display:none}
 .skeleton{display:grid;gap:10px}
 .skeleton i{display:block;height:58px;border-radius:14px;background:linear-gradient(100deg,rgba(39,65,110,.55) 40%,rgba(80,120,180,.55) 50%,rgba(39,65,110,.55) 60%);background-size:200% 100%;animation:skeleton-slide 1.2s infinite}
 @keyframes skeleton-slide{to{background-position:-200% 0}}
+
+/* قايمة أخطائي */
+.mistake-item[data-mistake-result]{cursor:pointer}
+.mistake-item[data-mistake-result]:hover{outline:2px solid var(--accent)}
+.mistake-open{font-size:12px;font-weight:800;color:var(--accent)}
+.dulms-q.mistake-focus{outline:3px solid #f39c12;outline-offset:2px}
+.tabs button[data-tab="mistakes"]::before{content:"📋 "}
