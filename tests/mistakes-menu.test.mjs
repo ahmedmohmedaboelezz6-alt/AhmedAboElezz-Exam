@@ -1,0 +1,12 @@
+import assert from 'node:assert';
+import fs from 'node:fs';
+const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const js=fs.readFileSync(new URL('../student.js',import.meta.url),'utf8');
+assert.match(html,/data-shell-tab="mistakes"[^>]*>📋 قايمة أخطائي/);
+assert.match(html,/data-tab="mistakes"/);
+assert.match(html,/id="tab-mistakes"/);
+assert.match(js,/data-mistake-result/);
+assert.match(js,/function openMistake/);
+assert.match(js,/focusReviewQuestion\(focusQ\)/);
+assert.match(js,/reviewEnabled\(ex\)[\s\S]{0,200}reviewClosedNote/);
+console.log('mistakes-menu ok');
