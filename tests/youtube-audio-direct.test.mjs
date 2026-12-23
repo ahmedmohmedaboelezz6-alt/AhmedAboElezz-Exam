@@ -1,0 +1,13 @@
+import assert from "node:assert";
+import fs from "node:fs";
+const js=fs.readFileSync(new URL("../student.js",import.meta.url),"utf8");
+const css=fs.readFileSync(new URL("../style.css",import.meta.url),"utf8");
+const html=fs.readFileSync(new URL("../index.html",import.meta.url),"utf8");
+assert.ok(js.includes("https://www.youtube.com/embed/"),"youtube embed in page");
+assert.ok(js.includes("autoplay=1&controls=1&playsinline=1"),"autoplay on tap with seek controls");
+assert.ok(!js.includes("افتح الرابط واسمعه"),"no external-link fallback");
+assert.ok(!css.includes(".audio-embed-host{width:1px"),"player not hidden 1px");
+assert.ok(css.includes(".audio-embed-host{width:100%"),"visible in-page player");
+assert.ok(js.includes("audioListSignature"),"rerender does not restart player");
+assert.ok(html.includes("هيشتغل على طول هنا جوه الصفحة"),"copy says direct play");
+console.log("youtube-audio-direct ok");

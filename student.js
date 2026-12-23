@@ -17,7 +17,7 @@
   var allMessagesById = {}, privateMessagesById = {};
   var messagesReady = { all: false, student: false };
   var messageQueue = [], activeMessage = null;
-  var audioLinks = [], playingEmbedId = "", audioFallbackTimer = null;
+  var audioLinks = [], playingEmbedId = "", audioFallbackTimer = null, audioListSignature = "";
   var introAudioItem = { id: "default-quran-intro", title: "قرآن" };
   var introGestureStarted = false, introManuallyStopped = false;
   var submittedExamIds = [];
@@ -1021,6 +1021,11 @@
       clearTimeout(audioFallbackTimer);
       document.querySelectorAll(".audio-embed-host").forEach(function (host) {
         host.innerHTML = "";
+        host.classList.add("hidden");
+      });
+      document.querySelectorAll("[data-audio-status]").forEach(function (el) {
+        el.textContent = "";
+        el.classList.add("hidden");
       });
       document.querySelectorAll("[data-audio-toggle]").forEach(function (btn) {
         btn.textContent = "▶ تشغيل الصوت";
@@ -1037,18 +1042,23 @@
     if (!box) return;
     var keepEmbed = playingEmbedId;
     var items = L.mergeAudioLinks(audioLinks);
+    var signature = JSON.stringify(items.map(function (item) {
+      return [item.id, item.title || "", item.url || "",
+        item.createdAt && item.createdAt.seconds || 0];
+    }));
+    /* تحديث Firestore بنفس القائمة ما يعيدش بناء المشغل ولا يقطع الصوت */
+    if (signature === audioListSignature && box.children.length) return;
+    audioListSignature = signature;
     box.innerHTML = items.length ? items.map(function (item) {
       var info = L.classifyAudioLink(item.url);
       if (!info) return "";
       var player = info.kind === "audio"
-        ? '<audio controls preload="none" data-audio-id="' + esc(item.id) +
+        ? '<audio controls preload="metadata" data-audio-id="' + esc(item.id) +
           '" src="' + esc(info.url) + '"></audio>'
         : '<button type="button" data-audio-toggle="' + esc(item.id) + '">' +
-          (keepEmbed === item.id ? "⏸ إيقاف الصوت" : "▶ تشغيل الصوت") + "</button>" +
-          '<div class="audio-embed-host" data-embed-host="' + esc(item.id) + '" aria-hidden="true"></div>' +
-          '<p class="audio-fallback hidden" data-audio-fallback="' + esc(item.id) + '">' +
-          'لو الصوت ما اشتغلش، المتصفح أو فيسبوك مانع التشغيل من هنا. ' +
-          '<a href="' + esc(info.url) + '" target="_blank" rel="noopener">افتح الرابط واسمعه</a></p>';
+          (keepEmbed === item.id ? "⏸ إيقاف الصوت" : "▶ تشغيل الصوت على طول") + "</button>" +
+          '<div class="audio-embed-host hidden" data-embed-host="' + esc(item.id) + '"></div>' +
+          '<p class="audio-status muted small hidden" data-audio-status="' + esc(item.id) + '" role="status"></p>';
       return '<div class="audio-item"><div class="audio-icon" aria-hidden="true">🎧</div>' +
         '<div class="audio-body"><strong>' + esc(item.title || "صوتيات") + "</strong>" +
         '<div class="muted small">صوت بس' +
@@ -1074,17 +1084,38 @@
     if (!info || !host) return;
     if (!keepPlaying) stopAllAudio(id);
     playingEmbedId = id;
-    host.innerHTML = '<iframe title="مشغّل صوت" src="' + esc(info.embedUrl) +
-      '" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+    /* يوتيوب ما بيشتغلش موثوق وهو مخفي 1px: المشغل ظاهر جوه الكارت
+       نفسه، وبيتبني في نفس لحظة الدوسة بـ autoplay عشان يبدأ على طول،
+       وبأزراره تقدر تقدّم وترجع وتتحكم في الصوت من غير ما تخرج بره. */
+    var embedUrl = info.embedUrl;
+    if (info.kind === "youtube" && info.videoId) {
+      embedUrl = "https://www.youtube.com/embed/" + encodeURIComponent(info.videoId) +
+        "?autoplay=1&controls=1&playsinline=1&rel=0&modestbranding=1" +
+        "&enablejsapi=1&origin=" + encodeURIComponent(location.origin);
+    }
+    host.classList.remove("hidden");
+    host.innerHTML = '<iframe title="مشغّل الصوت" src="' + esc(embedUrl) +
+      '" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen' +
+      ' referrerpolicy="strict-origin-when-cross-origin"></iframe>';
     var btn = document.querySelector('[data-audio-toggle="' + id + '"]');
     if (btn) btn.textContent = "⏸ إيقاف الصوت";
-    /* مفيش إشارة مؤكدة من فيسبوك إن الصوت اشتغل، فبعد ثواني نعرض زر الفتح */
+    var status = document.querySelector('[data-audio-status="' + id + '"]');
+    if (status) {
+      status.textContent = "بيشتغل دلوقتي جوه الصفحة…";
+      status.classList.remove("hidden");
+    }
+    var frame = host.querySelector("iframe");
+    if (frame) {
+      frame.addEventListener("load", function () {
+        if (playingEmbedId !== id || !status) return;
+        status.textContent = "شغال جوه الصفحة، وتقدر تقدّم وترجع من شريط المشغل.";
+      });
+      frame.addEventListener("error", function () {
+        if (playingEmbedId !== id || !status) return;
+        status.textContent = "المشغل ما حمّلش، دوس إيقاف وبعدين تشغيل تاني.";
+      });
+    }
     clearTimeout(audioFallbackTimer);
-    audioFallbackTimer = setTimeout(function () {
-      if (playingEmbedId !== id) return;
-      var fb = document.querySelector('[data-audio-fallback="' + id + '"]');
-      if (fb) fb.classList.remove("hidden");
-    }, 7000);
   }
   function toggleEmbedAudio(id, btn) {
     if (playingEmbedId === id) {
@@ -1094,7 +1125,7 @@
     }
     if (id === introAudioItem.id) { introManuallyStopped = false; introGestureStarted = true; }
     startEmbedAudio(id, false);
-    toast("بيشتغل الصوت بس، من غير فيديو");
+    toast("بيشتغل على طول جوه الصفحة");
   }
   /* مقدمة الصفحة تحت تحكم الأدمن: الافتراضي intro.mp4، أو فيديو رفعه
      الأدمن مخزّن مقاطع base64 في Firestore بنجمّعه Blob هنا، أو مخفي/محذوف.
