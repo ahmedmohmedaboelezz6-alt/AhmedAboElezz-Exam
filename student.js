@@ -2951,6 +2951,13 @@
       var extractedSkippedEssay = (extracted && extracted.skippedEssay) || 0;
       extracted = Array.from(extracted || []);
       extracted.skippedEssay = extractedSkippedEssay;
+      if (!extracted.length && !pickedFile && window.ExamParserExtra &&
+          window.ExamParserExtra.aiStructureText) {
+        extracted = await window.ExamParserExtra.aiStructureText(
+          $("pasteText").value, function (page, total, message) {
+            button.textContent = message; $("uploadStatus").textContent = message;
+          });
+      }
       if (!extracted.length) {
         $("uploadStatus").textContent = "معرفناش نطلّع أسئلة من الملف ده، جرّب ترفعه تاني";
         toast("معرفناش نطلّع أسئلة من الملف ده", true);
@@ -2997,6 +3004,8 @@
       savedExams.forEach(function (exam) { sessionAnswerKeys[exam.id] = exam.correct; });
       var essaySaved = ready.filter(function (q) { return q.type === "essay"; }).length;
       var readyCount = ready.length;
+      var completeness = L.completenessCheck(extracted);
+      var figureCount = ready.filter(function (q) { return q.image; }).length;
       extracted = []; ready = []; pickedFile = null;
       $("fileName").textContent = ""; $("pasteText").value = ""; $("examTitle").value = "";
       exams = savedExams.concat(exams.filter(function (e) {
@@ -3004,7 +3013,8 @@
       }));
       var notes = [];
       if (missing) notes.push(missing + " سؤال من غير إجابة مكتشفة ما دخلش الاختبار");
-      var completeness = L.completenessCheck(extracted);
+      notes.push("تقرير القراءة: " + (readyCount - essaySaved) + " اختياري + " +
+        essaySaved + " مقالي" + (figureCount ? " + " + figureCount + " بصورة" : ""));
       if (completeness.missing.length) {
         notes.push("⚠️ أرقام أسئلة ناقصة من الملف: " +
           completeness.missing.slice(0, 20).join("، "));

@@ -473,11 +473,20 @@
           pagesText.push(pageLines.join("\n"));
           /* أماكن بدايات الأسئلة في الصفحة عشان كل صورة تروح لسؤالها */
           pageAnchors[p - 1] = (content.items || []).filter(function (item) {
-            return item && /^\s*(?:question\s*)?[\(\[]?\s*\d{1,4}\s*[\)\]\.\-:]\s*\S/i
-              .test(String(item.str || ""));
+            var str = String(item && item.str || "").trim();
+            /* رقم سؤال لوحده «7.» أو مع نص، مش قيمة عشرية «11.2 Ω» */
+            return /^\d{1,4}\s*[\).]$/.test(str) ||
+              /^\d{1,4}\s*[\).]\s+\D/.test(str) ||
+              /^question\s*\(\d+\)\s*:/i.test(str);
           }).map(function (item) {
-            return { y: item.transform[5], x: item.transform[4] };
+            return { y: item.transform[5], x: item.transform[4],
+                     head: /^question\s*\(/i.test(String(item.str || "").trim()) };
           }).sort(function (a, b) { return b.y - a.y; });
+          /* عنوان «Question (1): Choose…» فوق أسئلة مرقّمة مش سؤال:
+             شيله عشان المراسي تقابل الأسئلة. لوحده (مقالي) يفضل. */
+          if (pageAnchors[p - 1].length > 1 && pageAnchors[p - 1][0].head) {
+            pageAnchors[p - 1] = pageAnchors[p - 1].slice(1);
+          }
         } finally {
           if (page.cleanup) page.cleanup();
         }
@@ -591,6 +600,10 @@
                   String(q.text || "").slice(0, 40) === String(pq.text || "").slice(0, 40);
               }) || questions.find(function (q) {
                 return !usedQ.has(q) && pq.number && q.number === pq.number;
+              }) || questions.find(function (q) {
+                /* مقالي بلا رقم مصدر (Question (2):) يتربط بنصه */
+                return !usedQ.has(q) &&
+                  String(q.text || "").slice(0, 40) === String(pq.text || "").slice(0, 40);
               });
               if (match) { usedQ.add(match); targets.push(match); }
             });
@@ -633,6 +646,9 @@
                   String(q.text || "").slice(0, 40) === String(pq.text || "").slice(0, 40);
               }) || questions.find(function (q) {
                 return pq.number && q.number === pq.number;
+              }) || questions.find(function (q) {
+                return String(q.text || "").slice(0, 40) ===
+                  String(pq.text || "").slice(0, 40);
               });
               if (!match || match.image ||
                   plan.some(function (x) { return x.q === match; })) return;

@@ -27,7 +27,7 @@
       .replace(/__([^_]+)__/g, "$1")
       .replace(/\[\s*[xX✓✔]\s*\]|\(\s*[xX✓✔]\s*\)|\{\s*[xX✓✔]\s*\}/g, " ")
       .replace(/【\s*([^】]+?)\s*】/g, "$1")
-      .replace(/\s+(?:Vv|VV|v\/|√|v|V)\s*$/, "")
+      .replace(/(?<!\d\s*)\s+(?:Vv|VV|v\/|√|v|V)\s*$/, "")
       .replace(/^\*\s*/, ""));
   }
   function isMarked(s) {
@@ -36,7 +36,7 @@
       /\[\s*[xX✓✔]\s*\]|\(\s*[xX✓✔]\s*\)|\{\s*[xX✓✔]\s*\}/.test(s) ||
       /【[^】]+】/.test(s) || /^\s*(?:>>|»|➤|➜|→|←)\s*/.test(s) ||
       /\(\s*(?:correct|right|الإجابة|الصحيحة|صحيحة)\s*\)/i.test(s) ||
-      /\s(?:Vv|VV|v\/|√|v|V)\s*$/.test(String(s || "")) ||
+      /(?<!\d\s*)\s(?:Vv|VV|v\/|√|v|V)\s*$/.test(String(s || "")) ||
       /^\s*\*/.test(s) || /\(\s*صح\s*\)/.test(s);
   }
 
@@ -63,7 +63,8 @@
       if (t === before) break;
     }
     t = t.replace(/\s*[✓✔☑✅]\s*/g, " ")
-         .replace(/\s+(?:Vv|VV|v'|v\/|√|\+)\s*$/, "")
+         .replace(/(?<!\d\s*)\s+(?:Vv|VV|v'|v\/|√|\+)\s*$/, "")
+         .replace(/(\d)\.\s+(\d)/g, "$1.$2")
          .replace(/\bl{2,}iness\b/gi, "Illness")
          .replace(/\b[lI]{2,}ness\b/g, "Illness")
          .replace(/\bIlness\b/g, "Illness")
@@ -201,7 +202,7 @@
     var text = normalizeDigits(String(rawText || "")).replace(/\r\n?/g, "\n");
     var lines = text.split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
     var questions = [], current = null, keyLines = [], inKey = false, skippedEssay = 0, currentSection = "", justSection = false;
-    var sectionKind = "", inEssayAnswer = false, pendingTF = null;
+    var sectionKind = "", inEssayAnswer = false, pendingTF = null, pendingEssayMarks = 0;
 
     function pushCurrent() {
       if (!current) return;
@@ -246,6 +247,7 @@
       pushCurrent(); inEssayAnswer = false;
       current = { text: clean(qtext), choices: [], choiceLabels: [], correctIndex: -1,
                   explicit: true, sourceNumber: sourceNumber || 0, section: currentSection, kind: sectionKind };
+      if (pendingEssayMarks) { current.marks = pendingEssayMarks; pendingEssayMarks = 0; }
       var inline = splitInlineChoices(qtext);
       if (inline && inline.length >= 2) {
         // السؤال نفسه قبل أول اختيار
@@ -347,6 +349,7 @@
       if (!line) continue;
       if (/^[-_—–=·.\s]{8,}$/.test(line)) continue; /* سطور إجابة منقطة في الشيت */
       if (/^\d{1,4}$/.test(line)) continue; /* رقم صفحة لوحده */
+      if (/^\d+\s*\|\s*P\s*a\s*g\s*e$/i.test(line)) continue; /* تذييل صفحة */
       if (/^LECTURE\s+\d+\s+OF\s+\d+/i.test(line)) { pushCurrent(); flushTF(); sectionKind = ""; continue; }
       if (/^\d+\s*MCQ\b/i.test(line) || /^Lecture\s+\d+\b.*\bMCQ\b/i.test(line)) continue;
       if (/^Contents\b/i.test(line) || /^Lectures\s+MCQ\b/i.test(line)) continue;
@@ -416,6 +419,25 @@
         continue;
       }
 
+      var qHead = line.match(/^\uE001?\s*Question\s*\((\d{1,3})\)\s*:\s*(.*)$/i);
+      if (qHead) {
+        var headRest = stripMarks(qHead[2] || "");
+        var headMarks = headRest.match(/\((\d+)\s*marks?\)/i);
+        var nextLine = lines[li + 1] || "";
+        pushCurrent(); flushTF(); inEssayAnswer = false;
+        currentSection = "Question (" + qHead[1] + ")";
+        if (/choose|اختر/i.test(headRest) || QUESTION_RE.test(nextLine)) {
+          sectionKind = "mcq"; pendingEssayMarks = 0;
+        } else {
+          /* سؤال مقالي بعنوان مرقّم والسؤال نفسه في السطر اللي بعده:
+             «Question (2): (5 MARKS)» ثم «Using Nodal analysis…» */
+          sectionKind = "essay";
+          pendingEssayMarks = headMarks ? parseInt(headMarks[1], 10) : 0;
+          var stmt = headRest.replace(/\(\d+\s*marks?\)/ig, "").trim();
+          if (stmt.length > 10) newQuestion(stmt, 0);
+        }
+        continue;
+      }
       var qm = line.match(QUESTION_RE);
       if (qm && qm[2].length > 2) {
         /* عنوان قسم مرقّم («1. KVL & KCL») والسؤال اللي بعده بنفس الرقم:
@@ -434,7 +456,7 @@
                     sm[1] ? parseInt(sm[1], 10) : 0);
         continue;
       }
-      if (!current && line.length > 3) { newQuestion(line); current.explicit = false; continue; }
+      if (!current && line.length > 3) { newQuestion(line); if (sectionKind !== "essay") current.explicit = false; continue; }
       if (current && current.choices.length === 0) {
         // تكملة نص السؤال أو اختيارات في نفس السطر
         var inl2 = splitInlineChoices(line);
@@ -823,6 +845,26 @@
      النص بترتيب y بس، الكسر والأس يتفردوا ويتبهدلوا. هنا نرجّع البنية:
      \(\frac{dy}{dx}\) و x^{3} و e^{y} و y_{p}، مع مسافات الأصل. */
   function pdfItemsToLines(items, markRects) {
+    /* خط أسود رفيع تحت اختيار (إجابة معلّمة بالتسطير) شكله زي خط
+       الكسر بالضبط. الفرق: التسطير تحته مفيش نص، وخط الكسر تحته
+       مقام. نعيد تصنيفه قبل تعليم النص. */
+    var rects = (markRects || []).map(function (r) {
+      if (!r || r.kind !== "fraction") return r;
+      var w = r.x2 - r.x1;
+      if (w < 12 || w > 240) return r;
+      var above = false, below = false;
+      (items || []).forEach(function (item) {
+        if (!item || !String(item.str || "").trim()) return;
+        var x = item.transform[4], y = item.transform[5];
+        var overlap = Math.min(x + Math.max(item.width || 0, 1), r.x2) - Math.max(x, r.x1);
+        if (overlap < 4) return;
+        if (y >= r.y2 - 1 && y <= r.y2 + 10) above = true;
+        if (y >= r.y1 - 17 && y < r.y1 - 2) below = true;
+      });
+      return above && !below
+        ? { x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, kind: "underline" } : r;
+    });
+    markRects = rects;
     var raw = (items || []).filter(function (item) {
       return item && String(item.str || "").trim();
     }).map(function (item) {
@@ -1035,11 +1077,13 @@
           if (gap > 28 && !/\s$/.test(out)) out += "\t";
           else if ((gap > 1.4 || /^[+\-−=]/.test(seg.rendered)) && !/\s$/.test(out)) out += " ";
         }
-        out += seg.rendered;
+        /* العلامة مكانها عند المقطع المعلّم نفسه، مش أول السطر:
+           سطر اختيارات واحد فيه (a)..(d) والمسطّر واحد منهم بس */
+        out += (seg.marked ? HIGHLIGHT_MARK : "") + seg.rendered;
         prev = seg;
       });
       out = out.replace(/ {2,}/g, " ").trim();
-      return line.segs.some(function (s) { return s.marked; }) ? HIGHLIGHT_MARK + out : out;
+      return out;
     }).filter(Boolean);
   }
 
