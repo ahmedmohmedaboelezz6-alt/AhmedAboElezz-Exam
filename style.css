@@ -571,3 +571,14 @@ body.dulms-in-exam .resume-banner{display:none}
 .mistake-open{font-size:12px;font-weight:800;color:var(--accent)}
 .dulms-q.mistake-focus{outline:3px solid #f39c12;outline-offset:2px}
 .tabs button[data-tab="mistakes"]::before{content:"📋 "}
+
+/* كارت الدرجة/المراجعة/الأخطاء غامق حتى جوه صفحة Quiz Info الفاتحة:
+   ما يورثش لون النص الغامق بتاعها، والكلام يبقى واضح ومقروء */
+#quizReview .card,#resultDetail .card,#mistakeDetail .card{color:#f5f8ff}
+#quizReview .card h2,#resultDetail .card h2,#mistakeDetail .card h2,
+#quizReview .mistakes-box>h3,#resultDetail .mistakes-box>h3,#mistakeDetail .mistakes-box>h3{color:#ffffff}
+#quizReview .card p,#resultDetail .card p,#mistakeDetail .card p{color:#eef4ff;line-height:1.8}
+#quizReview .card .muted,#resultDetail .card .muted,#mistakeDetail .card .muted{color:#d3e0f4}
+#quizReview .mistakes-box,#resultDetail .mistakes-box,#mistakeDetail .mistakes-box{color:#f5f8ff;background:rgba(9,16,30,.72)}
+#quizReview .mistake-item,#resultDetail .mistake-item,#mistakeDetail .mistake-item{color:#f5f8ff}
+#quizReview .review-q,#resultDetail .review-q,#mistakeDetail .review-q{color:#f5f8ff}
