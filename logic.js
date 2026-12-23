@@ -6,7 +6,11 @@
     { value: 1, label: "الفرقة الأولى" },
     { value: 2, label: "الفرقة التانية" },
     { value: 3, label: "الفرقة التالتة" },
-    { value: 4, label: "الفرقة الرابعة" }
+    { value: 4, label: "الفرقة الرابعة" },
+    { value: 5, label: "الفرقة الخامسة" },
+    { value: 6, label: "الفرقة السادسة" },
+    { value: 7, label: "الفرقة السابعة" },
+    { value: 8, label: "الفرقة التامنة" }
   ];
 
   function levelLabel(level) {
@@ -14,7 +18,7 @@
     return found ? found.label : "الفرقة مش متحددة";
   }
   function validLevel(level) {
-    return [1, 2, 3, 4].indexOf(Number(level)) >= 0;
+    return [1, 2, 3, 4, 5, 6, 7, 8].indexOf(Number(level)) >= 0;
   }
 
   function defaultSettings() {

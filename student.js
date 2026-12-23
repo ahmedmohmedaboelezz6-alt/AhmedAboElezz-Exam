@@ -463,7 +463,7 @@
       rememberStudent(me);
       showApp();
     } catch (e) {
-      toast("معرفناش ندخّلك، جرّب تاني", true);
+      toast(level > 4 && e && String(e.code || "").indexOf("permission-denied") >= 0 ? "فرقتك لسه محتاجة تحديث قواعد الموقع من الإدارة، كلّم الإدارة تنشر القواعد الجديدة وبعدين جرّب تاني" : "معرفناش ندخّلك، جرّب تاني", true);
     } finally { this.disabled = false; }
   };
 
