@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>لوحة التحكم — المهندس احمد ابو العز</title>
 <meta name="robots" content="noindex, nofollow">
-<link rel="stylesheet" href="style.css?v=33">
+<link rel="stylesheet" href="style.css?v=35">
 </head>
 <body class="admin-page">
 <header>
@@ -95,14 +95,15 @@
       <textarea id="setWelcomeMessage" maxlength="500" placeholder="مثال: بالتوفيق في الامتحان، راجعوا كويس قبل التسليم"></textarea>
       <label for="setDefaultDuration">وقت الاختبار الافتراضي بالدقائق</label>
       <input id="setDefaultDuration" type="number" min="1" max="600" value="30">
-      <label for="setBroadcast">رسالة عامة ثابتة أعلى صفحة الطلبة</label>
+      <label for="setBroadcast">🔔 إشعار فوق عند الطلبة (اكتبه هنا وهيظهر في الشريط اللي فوق)</label>
       <textarea id="setBroadcast" maxlength="500" placeholder="مثال: الامتحان هيفتح الساعة ٨ بالليل"></textarea>
-      <label for="setBroadcastDelay">الرسالة العامة تظهر بعد كام دقيقة؟ (0 = دلوقتي)</label>
+      <p class="muted small">الإشعار ده بيظهر فوق خالص عند كل الطلبة وبيتبدّل كل شوية مع باقي إشعاراتك، وعلى الجرس عدّاد أحمر بعدد اللي لسه ما اتقراش. ورسائل خانة «الرسائل» (لكل الطلبة أو لطالب معين) بتوصل لنفس الشريط اللي فوق برضه.</p>
+      <label for="setBroadcastDelay">الإشعار يظهر بعد كام دقيقة؟ (0 = دلوقتي)</label>
       <input id="setBroadcastDelay" type="number" min="0" max="10080" value="0">
       <div style="height:12px"></div>
       <button id="saveSettingsBtn" class="gold" style="width:100%">حفظ التحكم</button>
       <div style="height:10px"></div>
-      <button id="clearBroadcastBtn" class="danger" style="width:100%">احذف الرسالة العامة من عند الطلبة</button>
+      <button id="clearBroadcastBtn" class="danger" style="width:100%">احذف الإشعار اللي فوق من عند الطلبة</button>
     </section>
 
     <!-- الطلبة -->
@@ -129,8 +130,8 @@
       <select id="msgTarget">
         <option value="all">كل الطلبة (رسالة جماعية)</option>
       </select>
-      <label for="msgText">نص الرسالة</label>
-      <textarea id="msgText" maxlength="1000" placeholder="اكتب رسالتك هنا"></textarea>
+      <label for="msgText">نص الإشعار (هيوصل لشريط الإشعارات اللي فوق عند الطالب)</label>
+      <textarea id="msgText" maxlength="1000" placeholder="اكتب إشعارك هنا"></textarea>
       <label for="msgDelay">الرسالة تظهر بعد كام دقيقة؟ (0 = دلوقتي)</label>
       <input id="msgDelay" type="number" min="0" max="10080" value="0">
       <div style="height:12px"></div>
@@ -275,8 +276,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
 <script src="logic.js?v=29"></script>
-<script src="parser.js?v=13"></script>
-<script src="common.js?v=12"></script>
-<script src="admin.js?v=31"></script>
+<script src="parser.js?v=14"></script>
+<script src="common.js?v=14"></script>
+<script src="admin.js?v=32"></script>
 </body>
 </html>

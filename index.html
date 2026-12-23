@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>المهندس احمد ابو العز — الامتحانات</title>
-<link rel="stylesheet" href="style.css?v=34">
+<link rel="stylesheet" href="style.css?v=35">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0b1628">
 <meta name="mobile-web-app-capable" content="yes">
@@ -15,13 +15,20 @@
 <link rel="preload" as="image" href="intro-poster.jpg" fetchpriority="high">
 </head>
 <body class="student-page">
+<!-- شريط إشعارات الإدارة فوق خالص: بيبدّل بين الإشعارات كل شوية،
+     وعدّاد أحمر بعدد اللي لسه ما اتقراش -->
+<div id="broadcastBanner" class="top-announce hidden" role="status" aria-live="polite">
+  <span class="top-announce-bell" aria-hidden="true">🔔<span id="announceBadge" class="announce-badge hidden">0</span></span>
+  <span class="top-announce-text" id="announceText"></span>
+  <span class="top-announce-count muted small" id="announceCount"></span>
+  <button type="button" id="announceClose" class="top-announce-close" aria-label="إخفاء الإشعار ده">×</button>
+</div>
 <header>
   <span class="crown" aria-hidden="true">👑</span>
   <h1>المهندس احمد ابو العز</h1>
   <p>منصة الامتحانات</p>
 </header>
 <main>
-  <div id="broadcastBanner" class="banner hidden" role="status"></div>
 
   <!-- مقدمة الصفحة: فيديو ظاهر في أول الصفحة، والأدمن يقدر يخفيه أو يبدّله من لوحة التحكم -->
   <section id="introAudioCard" class="card intro-audio">
@@ -138,7 +145,7 @@
     <nav class="tabs">
       <button data-tab="exams" class="active">الامتحانات</button>
       <button data-tab="upload">رفع ملف أسئلة</button>
-      <button data-tab="messages">رسائلي <span class="badge live hidden" id="messagesBadge">جديد</span></button>
+      <button data-tab="messages">رسائلي <span class="badge count hidden" id="messagesBadge">0</span></button>
       <button data-tab="audio">صوتيات</button>
       <button data-tab="results">نتائجي</button>
       <button data-tab="suggest">اقتراح عمل للمطور</button>
@@ -250,11 +257,27 @@
       <div id="uploadBody">
         <label for="examTitle">عنوان الامتحان</label>
         <input id="examTitle" type="text" placeholder="مثال: امتحان مادة …">
+        <label>الامتحان ده يظهر لمين؟</label>
+        <div class="visibility-options" role="radiogroup" aria-label="ظهور الامتحان">
+          <label><input type="radio" name="examVisibility" value="public" checked> 🌍 عام — لكل الطلبة</label>
+          <label><input type="radio" name="examVisibility" value="private"> 🔒 لنفسي بس — أنا والإدارة بس</label>
+          <label><input type="radio" name="examVisibility" value="specific"> 👥 ناس معينين — أختارهم بنفسي</label>
+        </div>
+        <div id="visibilityPeople" class="hidden">
+          <label for="visibilitySearch">ابحث عن الطلبة بالاسم أو ID الجامعة وعلّم عليهم</label>
+          <input id="visibilitySearch" type="search" placeholder="ابحث هنا…">
+          <div id="visibilityStudents" class="visibility-students"><p class="muted small">بنحمّل الطلبة…</p></div>
+          <label for="visibilityManualIds">أو اكتب ID الجامعة بتاعهم (كل واحد في سطر أو بينهم فاصلة)</label>
+          <textarea id="visibilityManualIds" placeholder="مثال: 2024001, 2024002"></textarea>
+        </div>
+        <label for="ocrLangSelect">🌐 لغة قراية الملف (OCR والصور)</label>
+        <select id="ocrLangSelect"><option value="auto">🌐 كشف تلقائي</option></select>
+        <p class="muted small">مكتبة لغات كبيرة لقراية الملفات الصعبة، وبيانات اللغة بتتحمل عند الحاجة بس عشان الرفع يفضل سريع.</p>
         <label>ملف الأسئلة (PDF أو Word أو Excel أو PowerPoint أو HTML أو صورة أو نص)</label>
         <div class="drop" id="dropZone">
           اسحب الملف هنا أو
           <button type="button" id="pickFileBtn" class="secondary">اختار ملف</button>
-          <input id="fileInput" type="file" accept=".pdf,.docx,.xlsx,.txt,.csv,.tsv,.json,.html,.htm,.md,.rtf,.xml,.pptx,.odt,.ods,.odp,.doc,.png,.jpg,.jpeg,.webp,.bmp,.gif" class="hidden">
+          <input id="fileInput" type="file" accept=".pdf,.docx,.xlsx,.txt,.text,.csv,.tsv,.json,.html,.htm,.xhtml,.mhtml,.md,.markdown,.org,.wiki,.tex,.latex,.log,.ini,.yaml,.yml,.srt,.vtt,.rtf,.xml,.epub,.pptx,.odt,.ods,.odp,.doc,.png,.jpg,.jpeg,.webp,.bmp,.gif,.tif,.tiff" class="hidden">
           <div class="small" id="fileName"></div>
         </div>
         <label for="pasteText">أو الصق الأسئلة كنص</label>
@@ -340,10 +363,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
 <script src="logic.js?v=29"></script>
-<script src="parser.js?v=13"></script>
-<script src="common.js?v=13"></script>
-<script src="parser-extra.js?v=1"></script>
-<script src="student.js?v=36"></script>
-<script src="app.js?v=1"></script>
+<script src="parser.js?v=14"></script>
+<script src="common.js?v=14"></script>
+<script src="parser-extra.js?v=2"></script>
+<script src="student.js?v=37"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

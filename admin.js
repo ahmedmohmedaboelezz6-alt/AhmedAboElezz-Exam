@@ -1070,6 +1070,10 @@
       $("adminExamsList").innerHTML = examsCache.length ? examsCache.map(function (ex) {
         return '<div class="exam-item"><div><strong>' + esc(ex.title) + "</strong> " +
           '<span class="badge level">' + L.mandatoryAttemptsLimit(ex) + " محاولة لكل طالب</span> " +
+          '<span class="badge">' + (ex.visibility === "private" ? "🔒 خاص بصاحبه"
+            : ex.visibility === "specific" ? "👥 ناس معينين (" +
+              (Array.isArray(ex.visibilityStudentIds) ? ex.visibilityStudentIds.length : 0) + ")"
+            : "🌍 عام") + "</span> " +
           '<span class="badge' + (L.reviewEnabled(ex) ? " published" : " blocked") + '">المراجعة ' +
           (L.reviewEnabled(ex) ? "مفتوحة" : "مقفولة") + "</span> " +
           (ex.mandatory ? '<span class="badge blocked">إجباري · ' + ex.durationMinutes +
