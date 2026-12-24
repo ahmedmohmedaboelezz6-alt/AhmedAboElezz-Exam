@@ -742,20 +742,15 @@
     });
   }
 
-  function floosAccessFromEntitlements(uid, entitlements) {
-    var features = {}, cards = {}, limits = [];
-    entitlements.filter(function (e) { return e.uid === uid && e.active === true; })
-      .forEach(function (e) {
-        L.normalizeFloosFeatures(e.features).forEach(function (f) { features[f] = true; });
-        cards[e.cardId] = true;
-        limits.push(Number(e.attemptsLimit) || 0);
-      });
-    return { features: features, cards: cards, attemptsLimit: L.floosHighestAttempts(limits) };
+  function floosSameStudent(e, student) {
+    return e.uid === student.uid ||
+      (!!e.universityId && !!student.universityId &&
+       String(e.universityId) === String(student.universityId));
   }
-  async function setFloosEntitlement(student, card, active, btn) {
+  async function setFloosEntitlement(student, card, active, btn, entIdOverride) {
     var done = busyBtn(btn, active ? "بنفعّل…" : "بنلغي التفعيل…");
     try {
-      var entId = student.uid + "_" + card.id;
+      var entId = entIdOverride || student.uid + "_" + card.id;
       var nextEnt = {
         uid: student.uid, name: student.name || "", universityId: student.universityId || "",
         cardId: card.id, cardName: card.name,
@@ -767,15 +762,17 @@
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       };
       var list = floosEntitlementsAdmin.filter(function (e) {
-        return !(e.uid === student.uid && e.cardId === card.id);
+        return !(floosSameStudent(e, student) && e.cardId === card.id);
       }).concat([nextEnt]);
-      var access = floosAccessFromEntitlements(student.uid, list);
+      var access = L.floosAccessFromEntitlements(list.filter(function (e) {
+        return floosSameStudent(e, student);
+      }));
       var batch = db.batch();
       batch.set(db.collection("examAppFloosEntitlements").doc(entId), nextEnt, { merge: true });
       batch.set(db.collection("examAppFloosAccess").doc(student.uid), {
         uid: student.uid, name: student.name || "", universityId: student.universityId || "",
         features: access.features, cards: access.cards,
-        attemptsLimit: access.attemptsLimit, lastCodeHash: "",
+        attemptsLimit: access.attemptsLimit, lastCodeHash: "", healEntitlementId: "",
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       }, { merge: true });
       await batch.commit();
@@ -793,16 +790,26 @@
         String(s.universityId || "").indexOf(q) >= 0;
     }).slice(0, 100);
     box.innerHTML = list.length ? '<div class="floos-admin-grid">' + list.map(function (s) {
-      var ents = floosEntitlementsAdmin.filter(function (e) {
-        return e.uid === s.uid && e.active === true;
+      var entsByCard = {};
+      floosEntitlementsAdmin.filter(function (e) {
+        return floosSameStudent(e, s);
+      }).forEach(function (e) {
+        var old = entsByCard[e.cardId];
+        var t = e.updatedAt && e.updatedAt.seconds || 0;
+        var ot = old && old.updatedAt && old.updatedAt.seconds || 0;
+        if (!old || t > ot || (t === ot && e.active === true)) entsByCard[e.cardId] = e;
       });
+      Object.keys(entsByCard).forEach(function (k) {
+        if (entsByCard[k].active !== true) delete entsByCard[k];
+      });
+      var ents = Object.keys(entsByCard).map(function (k) { return entsByCard[k]; });
       return '<div class="floos-admin-item">' + studentAvatarHtml(s) +
         "<div><strong>" + esc(s.name || "طالب") + "</strong>" +
         '<div class="muted small">🪪 ID الجامعة: ' + esc(s.universityId || "—") + "</div>" +
         (ents.length ? ents.map(function (e) {
           return '<div>✅ ' + esc(e.cardName || e.cardId) +
             ' <button type="button" class="danger narrow" data-floos-revoke="' +
-            esc(s.uid) + "|" + esc(e.cardId) + '">الغي التفعيل</button></div>';
+            esc(e.id) + '">الغي التفعيل</button></div>';
         }).join("") : '<div class="muted small">لسه ما فعّلش أي بطاقة</div>') +
         '<div class="row" style="margin-top:10px"><select data-floos-student-card="' + esc(s.uid) + '">' +
         floosCardsAdmin.map(function (card) {
@@ -823,16 +830,17 @@
     });
     box.querySelectorAll("[data-floos-revoke]").forEach(function (btn) {
       btn.onclick = function () {
-        var parts = btn.dataset.floosRevoke.split("|");
-        var student = students.find(function (s) { return s.uid === parts[0]; });
         var ent = floosEntitlementsAdmin.find(function (e) {
-          return e.uid === parts[0] && e.cardId === parts[1];
+          return e.id === btn.dataset.floosRevoke;
         });
-        var card = floosCardsAdmin.find(function (c) { return c.id === parts[1]; }) ||
-          { id: parts[1], name: ent && ent.cardName, features: ent && ent.features,
-            attemptsLimit: ent && ent.attemptsLimit };
+        if (!ent) return;
+        var student = students.find(function (s) { return floosSameStudent(ent, s); }) ||
+          { uid: ent.uid, name: ent.name, universityId: ent.universityId };
+        var card = floosCardsAdmin.find(function (c) { return c.id === ent.cardId; }) ||
+          { id: ent.cardId, name: ent.cardName, features: ent.features,
+            attemptsLimit: ent.attemptsLimit };
         if (!confirm("تلغي تفعيل بطاقة «" + card.name + "» من " + student.name + "؟ الخاصية هتتقفل عليه لما فلوس تكون شغالة.")) return;
-        setFloosEntitlement(student, card, false, btn);
+        setFloosEntitlement(student, card, false, btn, ent.id);
       };
     });
   }

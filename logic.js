@@ -157,8 +157,50 @@
     return out;
   }
   function normalizeFloosCode(code) {
-    return String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "")
+    /* أرقام عربية (٠١٢) وفارسية (۰۱۲) تتحول لأرقام عادية، والمسافات
+       والشرطات وحالة الحروف ما تفرقش، وO تتحسب صفر وI/L تتحسب واحد. */
+    return String(code || "")
+      .replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x660); })
+      .replace(/[\u06f0-\u06f9]/g, function (d) { return String(d.charCodeAt(0) - 0x6f0); })
+      .toUpperCase().replace(/[^A-Z0-9]/g, "")
       .replace(/O/g, "0").replace(/[IL]/g, "1");
+  }
+  /* الرقم مربوط بصاحبه برقم الجامعة أولًا: حساب الطالب المجهول (uid) بيتغير
+     لو خرج ودخل أو الإدارة سجلت بجوجل في نفس المتصفح، لكن رقم الجامعة ثابت.
+     الرقم اليدوي من غير ربط يفعّله أول طالب يدخّله. */
+  function floosCodeBoundTo(code, uid, universityId) {
+    if (!code) return false;
+    var boundUid = String(code.boundUid || "");
+    var boundUniversityId = String(code.boundUniversityId || "");
+    if (!boundUid && !boundUniversityId) return true;
+    return (!!boundUid && boundUid === String(uid || "")) ||
+      (!!boundUniversityId && boundUniversityId === String(universityId || ""));
+  }
+  /* خلاصة تفعيل الطالب من بطاقاته المفعّلة: اتحاد الخصائص وأعلى محاولات */
+  function floosAccessFromEntitlements(entitlements) {
+    var features = {}, cards = {}, limits = [];
+    (Array.isArray(entitlements) ? entitlements : [])
+      .filter(function (e) { return e && e.active === true; })
+      .forEach(function (e) {
+        normalizeFloosFeatures(e.features).forEach(function (f) { features[f] = true; });
+        if (e.cardId) cards[e.cardId] = true;
+        limits.push(Number(e.attemptsLimit) || 0);
+      });
+    return { features: features, cards: cards, attemptsLimit: floosHighestAttempts(limits) };
+  }
+  /* كل سبب رفض له رسالته لوحده، مفيش رسالة واحدة مخلوطة */
+  function floosRedeemErrorText(kind) {
+    var texts = {
+      wrong: "الرقم السري ده مش صح، اتأكد منه وجرّب تاني",
+      used: "الرقم ده اتستخدم قبل كده",
+      bound: "الرقم ده مربوط برقم جامعة طالب تاني، ما ينفعش يفتح حسابك",
+      unavailable: "الرقم ده لسه مش متاح للتفعيل، استنى موافقة الإدارة الأول",
+      already: "البطاقة دي مفعّلة على حسابك خلاص، الرقم ما اتحرقش",
+      permission: "حصلت مشكلة في صلاحيات التفعيل، الإدارة محتاجة تنشر قواعد Firestore الجديدة",
+      network: "النت مش واصل دلوقتي، جرّب تاني لما يرجع",
+      unknown: "معرفناش نفعّل دلوقتي، جرّب تاني"
+    };
+    return texts[kind] || texts.unknown;
   }
   function validFloosCode(code) {
     var c = normalizeFloosCode(code);
@@ -1072,6 +1114,9 @@
     floosCanTakeExam: floosCanTakeExam,
     floosCodeFromBytes: floosCodeFromBytes, normalizeFloosCode: normalizeFloosCode,
     validFloosCode: validFloosCode, formatFloosCode: formatFloosCode,
+    floosCodeBoundTo: floosCodeBoundTo,
+    floosAccessFromEntitlements: floosAccessFromEntitlements,
+    floosRedeemErrorText: floosRedeemErrorText,
     floosMessageHtml: floosMessageHtml,
     examMode: examMode,
     canUpload: canUpload,

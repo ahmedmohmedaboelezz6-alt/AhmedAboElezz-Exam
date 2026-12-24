@@ -612,8 +612,13 @@
     if (card.price == null) return toast("سعر البطاقة لسه ما اتحددش من الإدارة", true);
     var old = floosRequests[cardId];
     if (old && old.status === "pending") return toast("طلبك وصل للإدارة خلاص ومستني الموافقة");
+    if (old && old.status === "approved" && old.revealedCode)
+      return toast("الإدارة وافقت خلاص، الرقم السري ظاهر عندك في البطاقة");
     if (btn) { btn.disabled = true; btn.textContent = "بنبعت الطلب…"; }
     try {
+      /* نزامن حساب الطالب الحالي الأول: الـuid ممكن يكون اتغير بعد خروج
+         ودخول أو تسجيل الإدارة بجوجل في نفس المتصفح */
+      await ensureStudentProfileForUpload();
       await db.collection("examAppFloosRequests").doc(me.uid + "_" + cardId).set({
         uid: me.uid, name: (me.name || "طالب").slice(0, 80),
         universityId: String(me.universityId || "").slice(0, 30),
@@ -656,26 +661,42 @@
       if (status) status.textContent = text;
       toast(text, !!isError);
     }
+    function fail(kind) { var e = new Error(kind); e.code = "floos-" + kind; return e; }
     if (!L.validFloosCode(code)) return say("اكتب الرقم السري صح زي ما وصلك", true);
     if (btn) { btn.disabled = true; btn.textContent = "بنفعّل…"; }
     if (status) status.textContent = "بنفعّل البطاقة على حسابك…";
     try {
+      /* الـuid المجهول بيتغير لو الطالب خرج ودخل أو الإدارة سجلت بجوجل في
+         نفس المتصفح، فبنزامن ملف الطالب الحالي الأول والربط برقم الجامعة */
+      await ensureStudentProfileForUpload();
       var hash = await floosCodeHash(code);
       var codeRef = db.collection("examAppFloosCodes").doc(hash);
+      /* قراءة الرقم بمفتاحه (الهاش) متاحة للي معاه الرقم نفسه، فبنقدر نفرّق
+         بين الغلط والمستخدم والمربوط بطالب تاني واللي لسه ما اتوافقش عليه */
+      var preDoc = await codeRef.get();
+      if (!preDoc.exists) throw fail("wrong");
+      var pre = preDoc.data();
+      if (pre.status === "used") throw fail("used");
+      if (pre.status !== "unused" || pre.revealed !== true) throw fail("unavailable");
+      if (!L.floosCodeBoundTo(pre, me.uid, me.universityId)) throw fail("bound");
+      var myEnts = await db.collection("examAppFloosEntitlements")
+        .where("universityId", "==", String(me.universityId || "")).limit(100).get();
+      var already = myEnts.docs.some(function (d) {
+        var x = d.data(); return x.cardId === pre.cardId && x.active === true;
+      });
+      if (already) throw fail("already");
       var result = await db.runTransaction(async function (tx) {
         var codeDoc = await tx.get(codeRef);
-        if (!codeDoc.exists) { var e1 = new Error("wrong"); e1.code = "floos-wrong"; throw e1; }
+        if (!codeDoc.exists) throw fail("wrong");
         var c = codeDoc.data();
-        if (c.status === "used") { var e2 = new Error("used"); e2.code = "floos-used"; throw e2; }
-        if (c.status !== "unused" || c.revealed !== true) {
-          var e3 = new Error("unavailable"); e3.code = "floos-unavailable"; throw e3;
-        }
-        if (c.boundUid && String(c.boundUid) !== String(me.uid)) {
-          var e4 = new Error("bound"); e4.code = "floos-bound"; throw e4;
-        }
-        var entRef = db.collection("examAppFloosEntitlements").doc(me.uid + "_" + c.cardId);
+        if (c.status === "used") throw fail("used");
+        if (c.status !== "unused" || c.revealed !== true) throw fail("unavailable");
+        if (!L.floosCodeBoundTo(c, me.uid, me.universityId)) throw fail("bound");
+        var entId = me.uid + "_" + c.cardId;
+        var entRef = db.collection("examAppFloosEntitlements").doc(entId);
         var accessRef = db.collection("examAppFloosAccess").doc(me.uid);
         var entDoc = await tx.get(entRef);
+        if (entDoc.exists && entDoc.data().active === true) throw fail("already");
         var accessDoc = await tx.get(accessRef);
         var oldAccess = accessDoc.exists ? accessDoc.data() : {};
         var features = Object.assign({}, oldAccess.features || {});
@@ -704,23 +725,21 @@
           universityId: String(me.universityId || "").slice(0, 30),
           features: features, cards: cards,
           attemptsLimit: attempts == null ? Number(c.attemptsLimit) || 0 : attempts,
-          lastCodeHash: hash,
+          lastCodeHash: hash, healEntitlementId: entId,
           updatedAt: firebase.firestore.FieldValue.serverTimestamp()
         }, { merge: true });
         return c;
       });
       if (input) input.value = "";
       say("اتفعّلت بطاقة «" + (result.cardName || "") + "» على حسابك ✅");
-      /* مستمع التفعيل هيفتح الخاصية لحظيًا، ولو اتأخر نحدّث بنفسنا */
       setTimeout(function () { ensureFloosState(true).then(refreshFloosGate); }, 600);
     } catch (e) {
       var codeErr = String(e && e.code || "");
-      if (codeErr === "floos-used") say("الرقم ده اتستخدم قبل كده", true);
-      else if (codeErr === "floos-wrong") say("الرقم السري ده مش صح، اتأكد منه وجرّب تاني", true);
-      else if (codeErr === "floos-bound") say("الرقم ده مربوط بحساب طالب تاني، ما ينفعش يفتح حسابك", true);
-      else if (codeErr === "floos-unavailable") say("الرقم ده لسه مش متاح للتفعيل، استنى موافقة الإدارة", true);
-      else if (/permission-denied/i.test(codeErr)) say("معرفناش نفعّل: الرقم ممكن يكون مربوط بطالب تاني، أو الإدارة محتاجة تنشر قواعد Firestore الجديدة", true);
-      else say("معرفناش نفعّل دلوقتي، جرّب تاني", true);
+      if (codeErr.indexOf("floos-") === 0) say(L.floosRedeemErrorText(codeErr.slice(6)), true);
+      else if (/permission-denied/i.test(codeErr)) say(L.floosRedeemErrorText("permission"), true);
+      else if (!navigator.onLine || /unavailable|network|offline/i.test(codeErr))
+        say(L.floosRedeemErrorText("network"), true);
+      else say(L.floosRedeemErrorText("unknown"), true);
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = "فعّل بالرقم السري"; }
     }
@@ -742,6 +761,113 @@
     floosUnsubs.forEach(function (u) { try { u(); } catch (e) {} });
     floosUnsubs = []; floosSubscribedUid = "";
   }
+  function floosDocTime(x) {
+    var t = x && x.updatedAt;
+    return t && t.seconds ? t.seconds : 0;
+  }
+  function floosPickEntitlements(docs) {
+    var map = {};
+    docs.forEach(function (d) {
+      var x = Object.assign({ id: d.id }, d.data());
+      var old = map[x.cardId];
+      if (!old || floosDocTime(x) > floosDocTime(old) ||
+          (floosDocTime(x) === floosDocTime(old) && x.active === true)) map[x.cardId] = x;
+    });
+    return map;
+  }
+  function floosPickRequests(docs) {
+    var rank = { approved: 3, pending: 2, rejected: 1 };
+    var map = {};
+    docs.forEach(function (d) {
+      var x = Object.assign({ id: d.id }, d.data());
+      var old = map[x.cardId];
+      if (!old || floosDocTime(x) > floosDocTime(old) ||
+          (floosDocTime(x) === floosDocTime(old) &&
+           (rank[x.status] || 0) >= (rank[old.status] || 0))) map[x.cardId] = x;
+    });
+    return map;
+  }
+  var floosReconciling = false;
+  /* التفعيل مربوط برقم الجامعة: لو الـuid اتغير (خروج ودخول، جهاز تاني،
+     تسجيل الإدارة بجوجل في نفس المتصفح) بنرجّع خلاصة التفعيل لحساب الـuid
+     الحالي من بطاقاته المفعّلة، ولو الإدارة لغت بطاقة بنشيل خاصيتها. */
+  async function reconcileFloosAccess(entList) {
+    if (!me || floosReconciling) return false;
+    floosReconciling = true;
+    try {
+      if (auth.currentUser && auth.currentUser.uid !== me.uid)
+        await ensureStudentProfileForUpload();
+      var newestByCard = {};
+      (entList || []).forEach(function (e) {
+        if (!e || String(e.universityId || "") !== String(me.universityId || "")) return;
+        var old = newestByCard[e.cardId];
+        if (!old || floosDocTime(e) > floosDocTime(old) ||
+            (floosDocTime(e) === floosDocTime(old) && e.active === true))
+          newestByCard[e.cardId] = e;
+      });
+      var active = Object.keys(newestByCard).map(function (k) {
+        return newestByCard[k];
+      }).filter(function (e) { return e.active === true; });
+      var expected = L.floosAccessFromEntitlements(active);
+      var accessRef = db.collection("examAppFloosAccess").doc(me.uid);
+      var snap = await accessRef.get();
+      var cur = snap.exists ? snap.data() : { features: {}, cards: {}, attemptsLimit: null };
+      var curFeatures = cur.features || {}, curCards = cur.cards || {};
+      var extra = Object.keys(curFeatures).filter(function (k) {
+        return curFeatures[k] === true && expected.features[k] !== true;
+      }).concat(Object.keys(curCards).filter(function (k) {
+        return curCards[k] === true && expected.cards[k] !== true;
+      }));
+      var missing = Object.keys(expected.features).filter(function (k) {
+        return curFeatures[k] !== true;
+      });
+      var curAttempts = cur.attemptsLimit == null ? null : Number(cur.attemptsLimit);
+      if (snap.exists && !extra.length && !missing.length &&
+          curAttempts === expected.attemptsLimit) return true;
+      if (!snap.exists && !active.length) return true;
+      function accessWrite(features, cards, attempts, ent) {
+        return accessRef.set({
+          uid: me.uid, name: (me.name || "").slice(0, 80),
+          universityId: String(me.universityId || "").slice(0, 30),
+          features: features, cards: cards, attemptsLimit: attempts,
+          lastCodeHash: ent ? String(ent.codeHash || "") : String(cur.lastCodeHash || ""),
+          healEntitlementId: ent ? String(ent.id || "") : "",
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+      }
+      var features = Object.assign({}, curFeatures), cards = Object.assign({}, curCards);
+      var attempts = curAttempts;
+      if (extra.length) {
+        Object.keys(features).forEach(function (k) {
+          if (expected.features[k] !== true) features[k] = false;
+        });
+        Object.keys(cards).forEach(function (k) {
+          if (expected.cards[k] !== true) cards[k] = false;
+        });
+        await accessWrite(features, cards, null, null);
+        attempts = null;
+      }
+      for (var i = 0; i < active.length; i++) {
+        var ent = active[i];
+        var need = L.normalizeFloosFeatures(ent.features).some(function (f) {
+          return features[f] !== true;
+        }) || cards[ent.cardId] !== true;
+        var nextAttempts = L.floosHighestAttempts([attempts, ent.attemptsLimit]);
+        if (!need && nextAttempts === attempts) continue;
+        L.normalizeFloosFeatures(ent.features).forEach(function (f) { features[f] = true; });
+        cards[ent.cardId] = true;
+        attempts = nextAttempts;
+        await accessWrite(Object.assign({}, features), Object.assign({}, cards), attempts, ent);
+      }
+      if (attempts !== expected.attemptsLimit)
+        await accessWrite(features, cards, expected.attemptsLimit, null);
+      floosAccessFeatures = expected.features;
+      floosAccessAttempts = expected.attemptsLimit;
+      return true;
+    } catch (e) {
+      return false;
+    } finally { floosReconciling = false; }
+  }
   function subscribeFloosStudent() {
     if (!me || floosSubscribedUid === me.uid) return;
     clearFloosStudentSubs();
@@ -753,16 +879,19 @@
       floosStateReady = true;
       refreshFloosGate();
     }, function () { floosStateReady = true; refreshFloosGate(); }));
-    floosUnsubs.push(db.collection("examAppFloosEntitlements").where("uid", "==", me.uid).limit(100)
+    floosUnsubs.push(db.collection("examAppFloosEntitlements")
+      .where("universityId", "==", String(me.universityId || "")).limit(100)
       .onSnapshot(function (snap) {
-        floosEntitlements = {};
-        snap.docs.forEach(function (d) { var x = d.data(); floosEntitlements[x.cardId] = x; });
+        floosEntitlements = floosPickEntitlements(snap.docs);
         renderFloosCards();
+        reconcileFloosAccess(snap.docs.map(function (d) {
+          return Object.assign({ id: d.id }, d.data());
+        })).then(refreshFloosGate);
       }, function () {}));
-    floosUnsubs.push(db.collection("examAppFloosRequests").where("uid", "==", me.uid).limit(100)
+    floosUnsubs.push(db.collection("examAppFloosRequests")
+      .where("universityId", "==", String(me.universityId || "")).limit(100)
       .onSnapshot(function (snap) {
-        floosRequests = {};
-        snap.docs.forEach(function (d) { var x = d.data(); floosRequests[x.cardId] = x; });
+        floosRequests = floosPickRequests(snap.docs);
         renderFloosCards();
       }, function () {}));
   }
@@ -774,18 +903,21 @@
       var pair = await Promise.race([
         Promise.all([
           db.collection("examAppFloosAccess").doc(me.uid).get(),
-          db.collection("examAppFloosEntitlements").where("uid", "==", me.uid).limit(100).get(),
-          db.collection("examAppFloosRequests").where("uid", "==", me.uid).limit(100).get()
+          db.collection("examAppFloosEntitlements")
+            .where("universityId", "==", String(me.universityId || "")).limit(100).get(),
+          db.collection("examAppFloosRequests")
+            .where("universityId", "==", String(me.universityId || "")).limit(100).get()
         ]),
         new Promise(function (_, reject) { setTimeout(function () { reject(new Error("timeout")); }, 4000); })
       ]);
       var d = pair[0].exists ? pair[0].data() : {};
       floosAccessFeatures = d.features && typeof d.features === "object" ? d.features : {};
       floosAccessAttempts = d.attemptsLimit == null ? null : Number(d.attemptsLimit);
-      floosEntitlements = {};
-      pair[1].docs.forEach(function (doc) { var x = doc.data(); floosEntitlements[x.cardId] = x; });
-      floosRequests = {};
-      pair[2].docs.forEach(function (doc) { var x = doc.data(); floosRequests[x.cardId] = x; });
+      floosEntitlements = floosPickEntitlements(pair[1].docs);
+      floosRequests = floosPickRequests(pair[2].docs);
+      await reconcileFloosAccess(pair[1].docs.map(function (doc) {
+        return Object.assign({ id: doc.id }, doc.data());
+      }));
     } catch (e) { /* القواعد لسه ما اتنشرتش أو النت قاطع: فلوس مقفولة افتراضيًا فالموقع يشتغل */ }
     floosStateReady = true;
     renderFloosCards();
