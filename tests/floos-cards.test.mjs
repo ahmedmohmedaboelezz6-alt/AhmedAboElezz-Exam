@@ -109,4 +109,47 @@ assert.ok(adminHtml.indexOf('data-tab="flos"') < adminHtml.indexOf('data-tab="st
 assert.ok(adminHtml.includes('class="tabs admin-tabs"'));
 assert.ok(style.includes(".tabs.admin-tabs{flex-wrap:wrap;overflow-x:visible}"));
 
+
+// Redeem identity: bound by university ID, survives anonymous-uid change.
+assert.equal(L.floosCodeBoundTo({ boundUid: "old-uid", boundUniversityId: "12345" }, "new-uid", "12345"), true);
+assert.equal(L.floosCodeBoundTo({ boundUid: "old-uid", boundUniversityId: "12345" }, "old-uid", "99999"), true);
+assert.equal(L.floosCodeBoundTo({ boundUid: "old-uid", boundUniversityId: "12345" }, "new-uid", "99999"), false);
+assert.equal(L.floosCodeBoundTo({ boundUid: "", boundUniversityId: "" }, "anyone", "99999"), true);
+assert.equal(L.floosCodeBoundTo(null, "anyone", "99999"), false);
+
+// Normalization: Arabic-Indic digits, dashes, spaces, case, O/0 and I/L/1.
+assert.equal(L.normalizeFloosCode("abcd-efgh jkmn pqrs"), "ABCDEFGHJKMNPQRS");
+assert.equal(L.normalizeFloosCode("٠١٢٣٤٥٦٧٨٩"), "0123456789");
+assert.equal(L.normalizeFloosCode("۰۱۲۳"), "0123");
+assert.equal(L.normalizeFloosCode("OILo"), "0110");
+assert.equal(L.validFloosCode(L.formatFloosCode(code).toLowerCase()), true);
+
+// Distinct redeem errors, never one lumped message.
+const errKinds = ["wrong", "used", "bound", "unavailable", "already", "permission", "network"];
+const errTexts = errKinds.map((k) => L.floosRedeemErrorText(k));
+assert.equal(new Set(errTexts).size, errKinds.length);
+assert.ok(!errTexts.some((x) => x.includes("ممكن يكون مربوط")));
+assert.ok(student.includes('where("universityId", "==", String(me.universityId'));
+assert.ok(student.includes("reconcileFloosAccess"));
+assert.ok(student.includes("ensureStudentProfileForUpload();\n      var hash = await floosCodeHash(code);"));
+
+// Access summary from active entitlements only (heal after uid change).
+assert.deepEqual(
+  L.floosAccessFromEntitlements([
+    { cardId: "c1", active: true, features: ["upload", "examsOwn"], attemptsLimit: 1 },
+    { cardId: "c2", active: false, features: ["audio"], attemptsLimit: 3 },
+    { cardId: "c3", active: true, features: ["results"], attemptsLimit: 3 }
+  ]),
+  { features: { upload: true, examsOwn: true, results: true },
+    cards: { c1: true, c3: true }, attemptsLimit: 3 });
+
+// Rules shapes: university-ID binding, heal proof, reduction branch.
+assert.ok(rules.includes("function examAppFloosBoundToMe(codeData)"));
+assert.ok(rules.includes("examAppFloosBoundToMe(resource.data)"));
+assert.ok(rules.includes("resource.data.universityId == examAppFloosStudentUniversityId()"));
+assert.ok(rules.includes("healEntitlementId"));
+assert.ok(rules.includes("examAppFloosFeaturesOnlyOld"));
+assert.ok(rules.includes("examAppFloosAttemptsOk"));
+assert.ok(rules.includes("allow get: if isAdmin() || examAppSignedIn();"));
+
 console.log("floos-cards: all assertions passed");

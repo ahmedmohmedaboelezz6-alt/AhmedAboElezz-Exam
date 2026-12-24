@@ -137,6 +137,56 @@ function examAppFloosFeaturesValid(features) {
     && features.hasOnly(['upload', 'examsOwn', 'examsOthers', 'results',
                          'audio', 'assistant', 'messages', 'all']);
 }
+// ربط الرقم السري برقم الجامعة أولًا: الـuid المجهول بيتغير لو الطالب خرج
+// ودخل أو الإدارة سجلت بجوجل في نفس المتصفح، ورقم الجامعة ثابت. الرقم
+// اليدوي من غير ربط يفعّله أول طالب يدخّله.
+function examAppFloosBoundToMe(codeData) {
+  return (codeData.get('boundUid', '') == ''
+          && codeData.get('boundUniversityId', '') == '')
+    || codeData.get('boundUid', '') == request.auth.uid
+    || (codeData.get('boundUniversityId', '') != ''
+        && codeData.get('boundUniversityId', '') == examAppFloosStudentUniversityId());
+}
+// خواص جديدة ما تزيدش عن اللي كان مفعّل + خواص بطاقة الإثبات، واللي كان
+// مفعّل يفضل مفعّل (التقليل له فرع لوحده في مستند التفعيل).
+function examAppFloosFeatureOk(newFeatures, oldFeatures, entFeatures, feature) {
+  return (oldFeatures.get(feature, false) != true
+          || newFeatures.get(feature, false) == true)
+    && (newFeatures.get(feature, false) != true
+        || oldFeatures.get(feature, false) == true
+        || feature in entFeatures);
+}
+function examAppFloosFeatureOnlyOld(newFeatures, oldFeatures, feature) {
+  return newFeatures.get(feature, false) != true
+    || oldFeatures.get(feature, false) == true;
+}
+function examAppFloosFeaturesOnlyOld(newFeatures, oldFeatures) {
+  return examAppFloosFeatureOnlyOld(newFeatures, oldFeatures, 'upload')
+    && examAppFloosFeatureOnlyOld(newFeatures, oldFeatures, 'examsOwn')
+    && examAppFloosFeatureOnlyOld(newFeatures, oldFeatures, 'examsOthers')
+    && examAppFloosFeatureOnlyOld(newFeatures, oldFeatures, 'results')
+    && examAppFloosFeatureOnlyOld(newFeatures, oldFeatures, 'audio')
+    && examAppFloosFeatureOnlyOld(newFeatures, oldFeatures, 'assistant')
+    && examAppFloosFeatureOnlyOld(newFeatures, oldFeatures, 'messages')
+    && examAppFloosFeatureOnlyOld(newFeatures, oldFeatures, 'all');
+}
+function examAppFloosFeaturesSubset(newFeatures, oldFeatures, entFeatures) {
+  return examAppFloosFeatureOk(newFeatures, oldFeatures, entFeatures, 'upload')
+    && examAppFloosFeatureOk(newFeatures, oldFeatures, entFeatures, 'examsOwn')
+    && examAppFloosFeatureOk(newFeatures, oldFeatures, entFeatures, 'examsOthers')
+    && examAppFloosFeatureOk(newFeatures, oldFeatures, entFeatures, 'results')
+    && examAppFloosFeatureOk(newFeatures, oldFeatures, entFeatures, 'audio')
+    && examAppFloosFeatureOk(newFeatures, oldFeatures, entFeatures, 'assistant')
+    && examAppFloosFeatureOk(newFeatures, oldFeatures, entFeatures, 'messages')
+    && examAppFloosFeatureOk(newFeatures, oldFeatures, entFeatures, 'all');
+}
+// عدد المحاولات بعد التفعيل هو الأعلى بين القديم والبطاقة، وصفر يعني مفتوح
+function examAppFloosAttemptsOk(newAttempts, oldAttempts, entAttempts) {
+  return entAttempts == 0 ? newAttempts == 0
+    : oldAttempts == null ? newAttempts == entAttempts
+    : oldAttempts == 0 ? newAttempts == 0
+    : newAttempts == (oldAttempts > entAttempts ? oldAttempts : entAttempts);
+}
 
 // إعدادات التحكم العامة: الطالب يقرأ، والأدمن فقط يغيّر
 match /examAppSettings/{docId} {
@@ -665,11 +715,10 @@ match /examAppFloosCards/{cardId} {
 // يقرأ مستنده عشان يفعّل، والطالب ما يفعّلش غير برقم لسه ما اتستخدمش
 // ومربوط بيه أو يدوي، وفي نفس العملية تتكتب بطاقته وتفعيله (getAfter).
 match /examAppFloosCodes/{codeHash} {
-  allow get: if isAdmin()
-    || (examAppSignedIn()
-        && (resource.data.status == 'used'
-            || (resource.data.status == 'unused' && resource.data.revealed == true
-                && (resource.data.boundUid == '' || resource.data.boundUid == request.auth.uid))));
+  // قراءة مستند الرقم متاحة للي معاه الرقم نفسه (معرّف المستند هو هاش
+  // الرقم، فمفيش تعداد)، وبكده الواجهة تفرّق بين الغلط والمستخدم
+  // والمربوط بطالب تاني واللي لسه ما اتوافقش عليه. القائمة للأدمن بس.
+  allow get: if isAdmin() || examAppSignedIn();
   allow list: if isAdmin();
   allow create: if isAdmin()
     && examAppStr(request.resource.data.code, 16, 16)
@@ -697,7 +746,7 @@ match /examAppFloosCodes/{codeHash} {
       && request.resource.data.revealed is bool)
     || (examAppSignedIn() && examAppNotBlocked()
       && resource.data.status == 'unused' && resource.data.revealed == true
-      && (resource.data.boundUid == '' || resource.data.boundUid == request.auth.uid)
+      && examAppFloosBoundToMe(resource.data)
       && request.resource.data.status == 'used'
       && request.resource.data.usedBy == request.auth.uid
       && request.resource.data.usedName == examAppFloosStudentName()
@@ -721,8 +770,12 @@ match /examAppFloosRequestSecrets/{requestId} {
 // الطالب يطلب باسمه ورقمه الجامعي وبسعر البطاقة الحالي، والأدمن يوافق
 // فيظهر الرقم للطالب أو يرفض فيتلغي الرقم ويقدر الطالب يطلب تاني.
 match /examAppFloosRequests/{requestId} {
-  allow get: if isAdmin() || (examAppSignedIn() && resource.data.uid == request.auth.uid);
-  allow list: if isAdmin() || (examAppSignedIn() && resource.data.uid == request.auth.uid);
+  allow get: if isAdmin() || (examAppSignedIn()
+    && (resource.data.uid == request.auth.uid
+        || resource.data.universityId == examAppFloosStudentUniversityId()));
+  allow list: if isAdmin() || (examAppSignedIn()
+    && (resource.data.uid == request.auth.uid
+        || resource.data.universityId == examAppFloosStudentUniversityId()));
   allow create: if examAppNotBlocked()
     && requestId == request.auth.uid + '_' + request.resource.data.cardId
     && request.resource.data.uid == request.auth.uid
@@ -757,9 +810,12 @@ match /examAppFloosRequests/{requestId} {
           || request.resource.data.revealedCode.size() >= 16)
       && (request.resource.data.status != 'rejected'
           || request.resource.data.revealedCode == ''))
-    || (examAppNotBlocked() && resource.data.uid == request.auth.uid
+    || (examAppNotBlocked()
+      && (resource.data.uid == request.auth.uid
+          || resource.data.universityId == examAppFloosStudentUniversityId())
       && resource.data.status in ['rejected', 'approved']
-      && requestId == request.auth.uid + '_' + request.resource.data.cardId
+      && (requestId == request.auth.uid + '_' + request.resource.data.cardId
+          || requestId == resource.data.uid + '_' + request.resource.data.cardId)
       && request.resource.data.uid == request.auth.uid
       && request.resource.data.cardId == resource.data.cardId
       && request.resource.data.name == examAppFloosStudentName()
@@ -787,8 +843,12 @@ match /examAppFloosRequests/{requestId} {
 // تفعيل بطاقة لطالب: الأدمن يفعّل ويلغي، والطالب ما يفعّلش نفسه غير
 // برقم سري صحيح في نفس العملية اللي الرقم بيتحرق فيها.
 match /examAppFloosEntitlements/{entitlementId} {
-  allow get: if isAdmin() || (examAppSignedIn() && resource.data.uid == request.auth.uid);
-  allow list: if isAdmin() || (examAppSignedIn() && resource.data.uid == request.auth.uid);
+  allow get: if isAdmin() || (examAppSignedIn()
+    && (resource.data.uid == request.auth.uid
+        || resource.data.universityId == examAppFloosStudentUniversityId()));
+  allow list: if isAdmin() || (examAppSignedIn()
+    && (resource.data.uid == request.auth.uid
+        || resource.data.universityId == examAppFloosStudentUniversityId()));
   allow create, update: if (isAdmin()
       && entitlementId == request.resource.data.uid + '_' + request.resource.data.cardId
       && examAppStr(request.resource.data.uid, 1, 128)
@@ -816,7 +876,9 @@ match /examAppFloosEntitlements/{entitlementId} {
       && request.resource.data.codeHash is string
       && request.resource.data.codeHash.size() == 64
       && getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.codeHash)).data.status == 'used'
-      && getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.codeHash)).data.usedBy == request.auth.uid
+      && getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.codeHash)).data.usedUniversityId
+         == examAppFloosStudentUniversityId()
+      && examAppFloosBoundToMe(getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.codeHash)).data)
       && getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.codeHash)).data.cardId == request.resource.data.cardId
       && getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.codeHash)).data.features == request.resource.data.features
       && getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.codeHash)).data.attemptsLimit == request.resource.data.attemptsLimit
@@ -846,9 +908,39 @@ match /examAppFloosAccess/{uid} {
               && request.resource.data.attemptsLimit >= 0
               && request.resource.data.attemptsLimit <= 100))
       && examAppStr(request.resource.data.lastCodeHash, 0, 64)
+      && examAppStr(request.resource.data.get('healEntitlementId', ''), 0, 256)
       && request.resource.data.keys().hasOnly(
         ['uid', 'name', 'universityId', 'features', 'cards', 'attemptsLimit',
-         'lastCodeHash', 'updatedAt']))
+         'lastCodeHash', 'healEntitlementId', 'updatedAt']))
+    // تقليل بس: الطالب يشيل خاصية اتلغت بطاقتها من خلاصته، من غير ما يزوّد
+    || (examAppSignedIn() && examAppNotBlocked() && request.auth.uid == uid
+      && resource != null
+      && request.resource.data.uid == uid
+      && request.resource.data.name == examAppFloosStudentName()
+      && request.resource.data.universityId == examAppFloosStudentUniversityId()
+      && request.resource.data.features is map
+      && request.resource.data.features.keys().hasOnly(
+        ['upload', 'examsOwn', 'examsOthers', 'results', 'audio', 'assistant', 'messages', 'all'])
+      && examAppFloosFeaturesOnlyOld(request.resource.data.features,
+           resource.data.get('features', {}))
+      && request.resource.data.cards is map
+      && request.resource.data.cards.keys().hasOnly(resource.data.get('cards', {}).keys())
+      && (request.resource.data.attemptsLimit == null
+          || (request.resource.data.attemptsLimit is int
+              && request.resource.data.attemptsLimit >= 0
+              && request.resource.data.attemptsLimit <= 100
+              && (resource.data.get('attemptsLimit', null) == null
+                  || resource.data.get('attemptsLimit', null) == 0
+                  || request.resource.data.attemptsLimit
+                     <= resource.data.get('attemptsLimit', null))))
+      && examAppStr(request.resource.data.lastCodeHash, 0, 64)
+      && request.resource.data.get('healEntitlementId', '') == ''
+      && request.resource.data.keys().hasOnly(
+        ['uid', 'name', 'universityId', 'features', 'cards', 'attemptsLimit',
+         'lastCodeHash', 'healEntitlementId', 'updatedAt']))
+    // تفعيل أو استرجاع: الإثبات بطاقة مفعّلة برقم جامعة الطالب نفسه
+    // (healEntitlementId)، والخواص ما تزيدش عن القديم + خواص البطاقة دي.
+    // بكده التفعيل يفضل شغال لو الـuid اتغير، ومحدش يفعّل نفسه من غير بطاقة.
     || (examAppSignedIn() && examAppNotBlocked() && request.auth.uid == uid
       && request.resource.data.uid == uid
       && request.resource.data.name == examAppFloosStudentName()
@@ -859,44 +951,31 @@ match /examAppFloosAccess/{uid} {
       && request.resource.data.cards is map
       && request.resource.data.attemptsLimit is int
       && request.resource.data.attemptsLimit >= 0 && request.resource.data.attemptsLimit <= 100
-      && request.resource.data.lastCodeHash is string
-      && request.resource.data.lastCodeHash.size() == 64
-      && getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.lastCodeHash)).data.status == 'used'
-      && getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.lastCodeHash)).data.usedBy == uid
+      && request.resource.data.healEntitlementId is string
+      && request.resource.data.healEntitlementId.size() >= 1
+      && request.resource.data.healEntitlementId.size() <= 256
+      && getAfter(/databases/$(database)/documents/examAppFloosEntitlements/$(request.resource.data.healEntitlementId)).data.active == true
+      && getAfter(/databases/$(database)/documents/examAppFloosEntitlements/$(request.resource.data.healEntitlementId)).data.universityId
+         == examAppFloosStudentUniversityId()
       && request.resource.data.cards.get(
-           getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.lastCodeHash)).data.cardId, false) == true
-      && (!('upload' in getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.lastCodeHash)).data.features)
-          || request.resource.data.features.get('upload', false) == true)
-      && (!('examsOwn' in getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.lastCodeHash)).data.features)
-          || request.resource.data.features.get('examsOwn', false) == true)
-      && (!('examsOthers' in getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.lastCodeHash)).data.features)
-          || request.resource.data.features.get('examsOthers', false) == true)
-      && (!('results' in getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.lastCodeHash)).data.features)
-          || request.resource.data.features.get('results', false) == true)
-      && (!('audio' in getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.lastCodeHash)).data.features)
-          || request.resource.data.features.get('audio', false) == true)
-      && (!('assistant' in getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.lastCodeHash)).data.features)
-          || request.resource.data.features.get('assistant', false) == true)
-      && (!('messages' in getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.lastCodeHash)).data.features)
-          || request.resource.data.features.get('messages', false) == true)
-      && (!('all' in getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.lastCodeHash)).data.features)
-          || request.resource.data.features.get('all', false) == true)
-      && (getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.lastCodeHash)).data.attemptsLimit == 0
-          ? request.resource.data.attemptsLimit == 0
-          : (request.resource.data.attemptsLimit == 0
-             || request.resource.data.attemptsLimit >=
-                getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.lastCodeHash)).data.attemptsLimit))
-      && (resource == null
-          || ((!('upload' in resource.data.get('features', {})) || resource.data.features.upload != true || request.resource.data.features.get('upload', false) == true)
-              && (!('examsOwn' in resource.data.get('features', {})) || resource.data.features.examsOwn != true || request.resource.data.features.get('examsOwn', false) == true)
-              && (!('examsOthers' in resource.data.get('features', {})) || resource.data.features.examsOthers != true || request.resource.data.features.get('examsOthers', false) == true)
-              && (!('results' in resource.data.get('features', {})) || resource.data.features.results != true || request.resource.data.features.get('results', false) == true)
-              && (!('audio' in resource.data.get('features', {})) || resource.data.features.audio != true || request.resource.data.features.get('audio', false) == true)
-              && (!('assistant' in resource.data.get('features', {})) || resource.data.features.assistant != true || request.resource.data.features.get('assistant', false) == true)
-              && (!('messages' in resource.data.get('features', {})) || resource.data.features.messages != true || request.resource.data.features.get('messages', false) == true)
-              && (!('all' in resource.data.get('features', {})) || resource.data.features.all != true || request.resource.data.features.get('all', false) == true)))
+           getAfter(/databases/$(database)/documents/examAppFloosEntitlements/$(request.resource.data.healEntitlementId)).data.cardId, false) == true
+      && request.resource.data.cards.keys().hasOnly(
+           (resource == null ? [] : resource.data.get('cards', {}).keys())
+           + [getAfter(/databases/$(database)/documents/examAppFloosEntitlements/$(request.resource.data.healEntitlementId)).data.cardId])
+      && examAppFloosFeaturesSubset(request.resource.data.features,
+           resource == null ? {} : resource.data.get('features', {}),
+           getAfter(/databases/$(database)/documents/examAppFloosEntitlements/$(request.resource.data.healEntitlementId)).data.features)
+      && examAppFloosAttemptsOk(request.resource.data.attemptsLimit,
+           resource == null ? null : resource.data.get('attemptsLimit', null),
+           getAfter(/databases/$(database)/documents/examAppFloosEntitlements/$(request.resource.data.healEntitlementId)).data.attemptsLimit)
+      && (getAfter(/databases/$(database)/documents/examAppFloosEntitlements/$(request.resource.data.healEntitlementId)).data.source != 'code'
+          || (request.resource.data.lastCodeHash
+              == getAfter(/databases/$(database)/documents/examAppFloosEntitlements/$(request.resource.data.healEntitlementId)).data.codeHash
+              && getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.lastCodeHash)).data.status == 'used'
+              && getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.lastCodeHash)).data.usedUniversityId
+                 == examAppFloosStudentUniversityId()))
       && request.resource.data.keys().hasOnly(
         ['uid', 'name', 'universityId', 'features', 'cards', 'attemptsLimit',
-         'lastCodeHash', 'updatedAt']));
+         'lastCodeHash', 'healEntitlementId', 'updatedAt']));
   allow delete: if isAdmin();
 }

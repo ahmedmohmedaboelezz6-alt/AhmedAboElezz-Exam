@@ -1,5 +1,5 @@
 /* كاش البرنامج: هيكل الصفحة والمكتبات عشان الفتح والرفع يبقوا أسرع */
-var CACHE = "exam-app-v31";
+var CACHE = "exam-app-v32";
 var SHELL = ["./", "./index.html", "./style.css?v=51", "./app.js?v=6",
   "./logic.js?v=39", "./parser.js?v=19", "./common.js?v=20",
   "./student.js?v=56", "./firebase-config.js?v=3",
