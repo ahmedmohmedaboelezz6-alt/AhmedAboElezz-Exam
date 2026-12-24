@@ -3533,7 +3533,10 @@
     });
     $("dulmsQuestions").innerHTML =
       (examPhase === "essay"
-        ? '<div class="essay-phase-title">جزء المقالي — اكتب إجابتك في المجال تحت كل سؤال، ودرجته لوحدها مش محسوبة في درجة الاختياري</div>'
+        ? '<div class="essay-phase-title">جزء المقالي — اكتب إجابتك في المجال تحت كل سؤال، ودرجته لوحدها مش محسوبة في درجة الاختياري' +
+          (L.objectiveCount(currentExam.questions)
+            ? ' <button type="button" data-go-objective="1">انتقل إلى الاختياري</button>'
+            : "") + "</div>"
         : L.essayCount(currentExam.questions)
           ? '<div class="essay-phase-title">الامتحان فيه ' + L.essayCount(currentExam.questions) +
             ' سؤال مقالي بعد الاختياري (ترقيمه بيكمّل بعد آخر سؤال اختياري). ' +
@@ -3559,7 +3562,22 @@
       }).join("");
       return dulmsCardHtml(q, i, currentExam.questions[i - 1], choices,
         isAnswered(i) ? "Answered" : "Not Answered", true, currentExam.questions);
-    }).join("");
+    }).join("") +
+      (examPhase === "essay" && L.objectiveCount(currentExam.questions)
+        ? '<div class="essay-phase-title"><button type="button" data-go-objective="1">انتقل إلى الاختياري</button></div>'
+        : "");
+    $("dulmsQuestions").querySelectorAll("[data-go-objective]").forEach(function (btn) {
+      btn.onclick = function () {
+        /* رجوع للاختياري من غير ما الإجابات أو الوقت يتأثروا:
+           الإجابات محفوظة في answers ومسودة الحفظ، والتايمر شغال */
+        examPhase = "objective";
+        var gate = $("essayGate"); if (gate) gate.classList.add("hidden");
+        renderQuestion();
+        saveInProgress();
+        var firstObjective = phaseIndices()[0];
+        if (firstObjective != null) scrollToQuestion(firstObjective);
+      };
+    });
     $("dulmsQuestions").querySelectorAll("[data-go-essay]").forEach(function (btn) {
       btn.onclick = function () {
         examPhase = "essay";
