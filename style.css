@@ -620,7 +620,6 @@ body.dulms-in-exam .resume-banner{display:none}
 .floos-admin-message{white-space:pre-wrap;line-height:1.8;border-top:1px solid var(--border);margin-top:16px;padding-top:14px;overflow-wrap:anywhere}
 .floos-admin-message a{color:var(--accent2);font-weight:800}
 .floos-login-notice{border:1px solid rgba(232,193,90,.6);border-radius:14px;padding:12px;margin-top:14px;white-space:pre-wrap;line-height:1.8}
-.floos-admin-link{align-self:center;color:var(--muted);font-size:14px}
 .floos-locked-panel{border:1px dashed rgba(232,193,90,.65);border-radius:16px;padding:18px;text-align:center;line-height:1.8}
 .floos-locked-panel button{margin-top:10px}
 .floos-admin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:12px 0}
