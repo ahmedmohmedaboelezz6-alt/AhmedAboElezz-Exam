@@ -78,7 +78,7 @@
     btn.onclick = function () {
       document.querySelectorAll(".tabs button").forEach(function (b) { b.classList.remove("active"); });
       btn.classList.add("active");
-      ["control", "students", "messages", "pending", "all", "exams", "audio"].forEach(function (t) {
+      ["control", "students", "messages", "pending", "all", "exams", "audio", "flos"].forEach(function (t) {
         $("tab-" + t).classList.toggle("hidden", t !== btn.dataset.tab);
       });
       if (btn.dataset.tab === "control") loadSettings();
@@ -88,6 +88,7 @@
       if (btn.dataset.tab === "all") loadAll();
       if (btn.dataset.tab === "exams") loadExams();
       if (btn.dataset.tab === "audio") loadAudioLinks();
+      if (btn.dataset.tab === "flos") loadFloos();
     };
   });
 
@@ -124,6 +125,7 @@
     $("setIntroEnabled").checked = settings.introEnabled;
     $("setIntroTitle").value = settings.introTitle;
     renderIntroAdminStatus();
+    renderFloosSettings();
   }
   async function loadIntroLikes() {
     try {
@@ -154,18 +156,33 @@
       introSource: settings.introSource,
       introVideoId: settings.introVideoId,
       introTitle: $("setIntroTitle").value.trim().slice(0, 80) || "قرآن",
+      floosEnabled: settings.floosEnabled === true,
+      floosMessage: settings.floosMessage || "",
       broadcastStartsAtMs: $("setBroadcast").value.trim() &&
           Number($("setBroadcastDelay").value) > 0
         ? Date.now() + Math.min(10080, Number($("setBroadcastDelay").value)) * 60000
         : 0
     };
   }
-  async function saveSettings(next, okMsg) {
-    settings = L.normalizeSettings(next);
-    await db.collection("examAppSettings").doc("global").set(Object.assign({}, settings, {
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-      updatedBy: admin.email
-    }), { merge: true });
+  async function saveSettings(next, okMsg, requireFloos) {
+    var normalized = L.normalizeSettings(next);
+    try {
+      await db.collection("examAppSettings").doc("global").set(Object.assign({}, normalized, {
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+        updatedBy: admin.email
+      }), { merge: true });
+    } catch (e) {
+      /* القواعد القديمة ما تعرفش حقول فلوس: حفظ التحكم العادي يفضل شغال
+         من غيرها، وتشغيل فلوس أو حفظ رسالتها لازم يفشل بوضوح لحد نشر القواعد. */
+      if (requireFloos || !/permission-denied/i.test(String(e && e.code || ""))) throw e;
+      var legacy = Object.assign({}, normalized);
+      delete legacy.floosEnabled; delete legacy.floosMessage;
+      await db.collection("examAppSettings").doc("global").set(Object.assign({}, legacy, {
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+        updatedBy: admin.email
+      }), { merge: true });
+    }
+    settings = normalized;
     toast(okMsg);
   }
   $("saveSettingsBtn").onclick = async function () {
@@ -285,6 +302,588 @@
       toast("معرفناش نرجّع الفيديو الافتراضي. اتأكد إن قواعد Firestore الجديدة منشورة.", true);
     } finally { this.disabled = false; }
   };
+
+  /* ---------- فلوس: كل بطاقة لخاصية بسعرها ---------- */
+  var floosCardsAdmin = [], floosCodesAdmin = [], floosRequestsAdmin = [];
+  var floosSecretsAdmin = {}, floosEntitlementsAdmin = [];
+  var floosEditingCardId = "", floosMessageDirty = false;
+  function floosRulesError(e) {
+    return /permission-denied/i.test(String(e && e.code || ""))
+      ? "قواعد Firestore الجديدة لسه ما اتنشرتش، فالحفظ اترفض. انشر قواعد firestore-rules-exam.txt الجديدة في Firebase Console وجرّب تاني، وفلوس فضلت زي ما هي ما اتغيّرتش."
+      : "معرفناش ننفذ دلوقتي، اتأكد من النت وجرّب تاني.";
+  }
+  function renderFloosSettings() {
+    var on = settings.floosEnabled === true;
+    $("floosStateText").textContent = on
+      ? "شغالة دلوقتي: الموقع مقفول بالبطاقات على اللي ما فعّلش"
+      : "مقفولة دلوقتي: الموقع مفتوح للكل زي ما هو";
+    $("floosToggleBtn").textContent = on ? "اقفل فلوس" : "شغّل فلوس";
+    if (!floosMessageDirty) {
+      $("floosMessageInput").value = settings.floosMessage || "";
+      $("floosMessagePreview").innerHTML = L.floosMessageHtml(settings.floosMessage);
+    }
+  }
+  $("floosMessageInput").addEventListener("input", function () {
+    floosMessageDirty = true;
+    $("floosMessagePreview").innerHTML = L.floosMessageHtml(this.value);
+  });
+  $("floosToggleBtn").onclick = async function () {
+    var turnOn = !settings.floosEnabled;
+    if (turnOn && !confirm("تشغّل «فلوس»؟ الموقع هيتقفل على أي طالب لسه ما فعّلش بطاقة، وهيشوف البطاقات والأسعار ورسالتك. إنت تقدر تقفلها في أي وقت من هنا.")) return;
+    var done = busyBtn(this, turnOn ? "بنشغّل فلوس…" : "بنقفل فلوس…");
+    $("floosStatus").textContent = turnOn ? "بنشغّل فلوس…" : "بنقفل فلوس…";
+    try {
+      var next = Object.assign({}, settingsFromForm(), { floosEnabled: turnOn });
+      await saveSettings(next, turnOn ? "فلوس اشتغلت، والموقع اتقفل بالبطاقات" : "فلوس اتقفلت، والموقع رجع مفتوح للكل", true);
+      $("floosStatus").textContent = turnOn
+        ? "فلوس شغالة دلوقتي. اتأكد إن عندك بطاقات بأسعارها منشورة تحت."
+        : "فلوس مقفولة، والموقع مفتوح للكل زي ما كان. البطاقات والتفعيلات محفوظة.";
+      renderFloosSettings();
+    } catch (e) {
+      $("floosStatus").textContent = floosRulesError(e);
+      toast(floosRulesError(e), true);
+      await loadSettings();
+    } finally { done(); renderFloosSettings(); }
+  };
+  $("floosMessageSaveBtn").onclick = async function () {
+    var done = busyBtn(this, "بنحفظ الرسالة…");
+    $("floosMessageStatus").textContent = "بنحفظ الرسالة…";
+    try {
+      var next = Object.assign({}, settingsFromForm(), {
+        floosMessage: $("floosMessageInput").value.trim().slice(0, 1000)
+      });
+      await saveSettings(next, "اتحفظت رسالتك وهتظهر تحت شاشة القفل", true);
+      floosMessageDirty = false;
+      $("floosMessageStatus").textContent = "اتحفظت الرسالة ✅";
+      renderFloosSettings();
+    } catch (e) {
+      $("floosMessageStatus").textContent = floosRulesError(e);
+      toast(floosRulesError(e), true);
+    } finally { done(); }
+  };
+
+  function renderFloosPresets() {
+    $("floosPresetRow").innerHTML = L.FLOOS_PRESETS.map(function (preset, i) {
+      return '<button type="button" class="secondary" data-floos-preset="' + i + '">' +
+        esc(preset.name) + "</button>";
+    }).join("");
+    $("floosPresetRow").querySelectorAll("[data-floos-preset]").forEach(function (btn) {
+      btn.onclick = function () {
+        var preset = L.FLOOS_PRESETS[Number(btn.dataset.floosPreset)];
+        floosEditingCardId = "";
+        $("floosCardFormTitle").textContent = "بطاقة جديدة من قالب «" + preset.name + "»";
+        $("floosCardCancelBtn").classList.add("hidden");
+        $("floosCardName").value = preset.name;
+        $("floosCardPrice").value = "";
+        $("floosCardDesc").value = preset.description;
+        document.querySelectorAll("[data-floos-feature]").forEach(function (box) {
+          box.checked = preset.features.indexOf(box.dataset.floosFeature) >= 0;
+        });
+        setFloosAttemptsForm(preset.attemptsLimit);
+        $("floosCardVisible").checked = true;
+        $("floosCardStatus").textContent = "حط سعر البطاقة بالجنيه وبعدين دوس «احفظ البطاقة».";
+        $("floosCardPrice").focus();
+        $("floosCardPrice").scrollIntoView({ behavior: "smooth", block: "center" });
+      };
+    });
+    $("floosCardFeatures").innerHTML = L.FLOOS_FEATURES.map(function (f) {
+      return '<label><input type="checkbox" data-floos-feature="' + f.key + '"> ' +
+        esc(f.label) + "</label>";
+    }).join("");
+  }
+  function setFloosAttemptsForm(limit) {
+    var n = Number(limit);
+    if (n === 0 || n === 1 || n === 2 || n === 3) {
+      $("floosCardAttempts").value = String(n);
+      $("floosCardAttemptsCustomRow").classList.add("hidden");
+    } else {
+      $("floosCardAttempts").value = "custom";
+      $("floosCardAttemptsCustom").value = n || "";
+      $("floosCardAttemptsCustomRow").classList.remove("hidden");
+    }
+  }
+  $("floosCardAttempts").onchange = function () {
+    $("floosCardAttemptsCustomRow").classList.toggle("hidden", this.value !== "custom");
+  };
+  function floosAttemptsFromForm() {
+    if ($("floosCardAttempts").value === "custom") {
+      var n = Math.floor(Number($("floosCardAttemptsCustom").value));
+      return Number.isInteger(n) && n >= 1 && n <= 100 ? n : null;
+    }
+    return Number($("floosCardAttempts").value);
+  }
+  function resetFloosCardForm() {
+    floosEditingCardId = "";
+    $("floosCardFormTitle").textContent = "بطاقة جديدة";
+    $("floosCardCancelBtn").classList.add("hidden");
+    $("floosCardName").value = ""; $("floosCardPrice").value = "";
+    $("floosCardDesc").value = "";
+    document.querySelectorAll("[data-floos-feature]").forEach(function (b) { b.checked = false; });
+    setFloosAttemptsForm(1);
+    $("floosCardVisible").checked = true;
+  }
+  $("floosCardCancelBtn").onclick = resetFloosCardForm;
+  $("floosCardSaveBtn").onclick = async function () {
+    var name = $("floosCardName").value.trim().slice(0, 80);
+    var priceRaw = $("floosCardPrice").value.trim();
+    var price = priceRaw === "" ? null : Number(priceRaw);
+    var features = Array.from(document.querySelectorAll("[data-floos-feature]:checked"))
+      .map(function (b) { return b.dataset.floosFeature; });
+    var attempts = floosAttemptsFromForm();
+    if (name.length < 2) return toast("اكتب اسم البطاقة الأول", true);
+    if (price !== null && (!Number.isFinite(price) || price < 0)) return toast("اكتب سعر البطاقة بالجنيه صح، أو سيبه فاضي لحد ما تحدده", true);
+    if (!features.length) return toast("علّم على خاصية واحدة على الأقل البطاقة دي تفتحها", true);
+    if (attempts === null) return toast("اكتب عدد المحاولات من 1 لـ100", true);
+    var done = busyBtn(this, "بنحفظ البطاقة…");
+    $("floosCardStatus").textContent = "بنحفظ البطاقة…";
+    try {
+      var data = {
+        name: name, price: price,
+        description: $("floosCardDesc").value.trim().slice(0, 500),
+        features: L.normalizeFloosFeatures(features),
+        attemptsLimit: attempts,
+        visible: $("floosCardVisible").checked,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+        updatedBy: admin.email
+      };
+      if (floosEditingCardId) {
+        await db.collection("examAppFloosCards").doc(floosEditingCardId).update(data);
+      } else {
+        data.createdAt = firebase.firestore.FieldValue.serverTimestamp();
+        data.createdBy = admin.email;
+        await db.collection("examAppFloosCards").add(data);
+      }
+      $("floosCardStatus").textContent = price === null
+        ? "اتحفظت البطاقة، بس لسه من غير سعر فالطالب ما يقدرش يطلبها لحد ما تحط سعرها."
+        : "اتحفظت بطاقة «" + name + "» بسعر " + price + " جنيه ✅";
+      toast("اتحفظت البطاقة");
+      resetFloosCardForm();
+      await loadFloos();
+    } catch (e) {
+      $("floosCardStatus").textContent = floosRulesError(e);
+      toast(floosRulesError(e), true);
+    } finally { done(); }
+  };
+  function floosPriceAdmin(card) {
+    return card.price == null ? "السعر لسه ما اتحددش" : Number(card.price).toLocaleString("ar-EG") + " جنيه";
+  }
+  function renderFloosCardsAdmin() {
+    var box = $("floosCardsList");
+    box.innerHTML = floosCardsAdmin.length ? '<div class="floos-admin-grid">' +
+      floosCardsAdmin.map(function (card) {
+        return '<div class="floos-admin-item"><strong>' + esc(card.name) + "</strong> " +
+          (card.visible ? '<span class="badge published">ظاهرة</span>' : '<span class="badge blocked">مخفية</span>') +
+          '<div class="floos-price">' + esc(floosPriceAdmin(card)) + "</div>" +
+          (card.description ? '<div style="white-space:pre-wrap">' + esc(card.description) + "</div>" : "") +
+          '<div class="muted small">' + L.normalizeFloosFeatures(card.features)
+            .map(L.floosFeatureLabel).map(esc).join(" · ") + "</div>" +
+          '<div class="muted small">' + (Number(card.attemptsLimit) === 0
+            ? "محاولات مفتوحة في المرفوع" : "المحاولات في كل امتحان: " + (Number(card.attemptsLimit) || 1)) + "</div>" +
+          '<div class="row" style="margin-top:10px">' +
+          '<button type="button" data-floos-edit="' + card.id + '">تعديل</button>' +
+          '<button type="button" class="secondary" data-floos-hide="' + card.id + '">' +
+            (card.visible ? "اخفيها" : "اظهرها") + "</button>" +
+          '<button type="button" class="danger narrow" data-floos-delete="' + card.id + '">حذف</button></div></div>';
+      }).join("") + "</div>"
+      : '<p class="muted">لسه مفيش بطاقات. اختار قالب من فوق، حط سعره، واحفظه.</p>';
+    box.querySelectorAll("[data-floos-edit]").forEach(function (btn) {
+      btn.onclick = function () {
+        var card = floosCardsAdmin.find(function (c) { return c.id === btn.dataset.floosEdit; });
+        if (!card) return;
+        floosEditingCardId = card.id;
+        $("floosCardFormTitle").textContent = "تعديل بطاقة «" + card.name + "»";
+        $("floosCardCancelBtn").classList.remove("hidden");
+        $("floosCardName").value = card.name || "";
+        $("floosCardPrice").value = card.price == null ? "" : card.price;
+        $("floosCardDesc").value = card.description || "";
+        document.querySelectorAll("[data-floos-feature]").forEach(function (b) {
+          b.checked = L.normalizeFloosFeatures(card.features).indexOf(b.dataset.floosFeature) >= 0;
+        });
+        setFloosAttemptsForm(card.attemptsLimit);
+        $("floosCardVisible").checked = card.visible !== false;
+        $("floosCardName").scrollIntoView({ behavior: "smooth", block: "center" });
+      };
+    });
+    box.querySelectorAll("[data-floos-hide]").forEach(function (btn) {
+      btn.onclick = async function () {
+        var card = floosCardsAdmin.find(function (c) { return c.id === btn.dataset.floosHide; });
+        btn.disabled = true;
+        try {
+          await db.collection("examAppFloosCards").doc(card.id).update({
+            visible: !card.visible,
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp(), updatedBy: admin.email
+          });
+          toast(card.visible ? "اتخفت البطاقة من الطلبة" : "البطاقة بقت ظاهرة للطلبة");
+          await loadFloos();
+        } catch (e) { btn.disabled = false; toast(floosRulesError(e), true); }
+      };
+    });
+    box.querySelectorAll("[data-floos-delete]").forEach(function (btn) {
+      btn.onclick = async function () {
+        var card = floosCardsAdmin.find(function (c) { return c.id === btn.dataset.floosDelete; });
+        if (!confirm("تحذف بطاقة «" + card.name + "»؟ اللي فعّلوها قبل كده تفعيلهم يفضل شغال، والبطاقة بس هتتشال من العرض.")) return;
+        btn.disabled = true;
+        try {
+          await db.collection("examAppFloosCards").doc(card.id).delete();
+          toast("اتحذفت البطاقة");
+          await loadFloos();
+        } catch (e) { btn.disabled = false; toast(floosRulesError(e), true); }
+      };
+    });
+    var select = $("floosCodeCard");
+    var current = select.value;
+    select.innerHTML = floosCardsAdmin.length ? floosCardsAdmin.map(function (card) {
+      return '<option value="' + card.id + '">' + esc(card.name) + " — " + esc(floosPriceAdmin(card)) + "</option>";
+    }).join("") : '<option value="">اعمل بطاقة الأول</option>';
+    if (current) select.value = current;
+  }
+
+  async function floosHash(code) {
+    var buf = await crypto.subtle.digest("SHA-256",
+      new TextEncoder().encode(L.normalizeFloosCode(code)));
+    return Array.from(new Uint8Array(buf)).map(function (b) {
+      return b.toString(16).padStart(2, "0");
+    }).join("");
+  }
+  function floosRandomCode() {
+    var bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    return L.floosCodeFromBytes(bytes);
+  }
+  async function copyFloosText(text, okMsg) {
+    try { await navigator.clipboard.writeText(text); toast(okMsg || "اتنسخ ✅"); }
+    catch (e) {
+      var ta = document.createElement("textarea");
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); toast(okMsg || "اتنسخ ✅"); }
+      catch (e2) { toast("انسخه بنفسك: " + text, true); }
+      ta.remove();
+    }
+  }
+  async function generateFloosCodes(count, btn) {
+    var card = floosCardsAdmin.find(function (c) { return c.id === $("floosCodeCard").value; });
+    if (!card) return toast("اعمل بطاقة الأول وبعدين اعمل أرقامها السرية", true);
+    var done = busyBtn(btn, "بنعمل الأرقام…");
+    $("floosCodeStatus").textContent = "بنعمل " + count + " رقم سري لبطاقة «" + card.name + "»…";
+    try {
+      var made = [];
+      for (var i = 0; i < count; i++) {
+        var code = floosRandomCode(), hash = await floosHash(code);
+        await db.collection("examAppFloosCodes").doc(hash).set({
+          code: code, cardId: card.id, cardName: card.name,
+          price: card.price == null ? null : Number(card.price),
+          features: L.normalizeFloosFeatures(card.features),
+          attemptsLimit: Number(card.attemptsLimit) || 0,
+          status: "unused", revealed: true, boundUid: "", boundUniversityId: "",
+          requestId: "", usedBy: "", usedName: "", usedUniversityId: "",
+          createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+          createdBy: admin.email
+        });
+        made.push(L.formatFloosCode(code));
+      }
+      $("floosCodeStatus").textContent = "اتعمل " + made.length + " رقم سري لبطاقة «" + card.name + "»: " + made.join(" ، ");
+      await copyFloosText(made.join("\n"), "اتعملت الأرقام واتنسخت ✅");
+      await loadFloos();
+    } catch (e) {
+      $("floosCodeStatus").textContent = floosRulesError(e);
+      toast(floosRulesError(e), true);
+    } finally { done(); }
+  }
+  $("floosGenOneBtn").onclick = function () { generateFloosCodes(1, this); };
+  $("floosGenTenBtn").onclick = function () { generateFloosCodes(10, this); };
+  function renderFloosCodesAdmin() {
+    var box = $("floosCodesList");
+    var list = floosCodesAdmin.slice().sort(function (a, b) {
+      var rank = { unused: 0, used: 1, revoked: 2 };
+      return (rank[a.status] - rank[b.status]) ||
+        (((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
+    });
+    box.innerHTML = list.length ? '<div class="floos-admin-grid">' + list.map(function (c) {
+      var state = c.status === "used" ? '<span class="badge blocked">اتستخدم</span>'
+        : c.status === "revoked" ? '<span class="badge blocked">ملغي</span>'
+        : '<span class="badge published">لسه ما اتستخدمش</span>';
+      return '<div class="floos-admin-item"><div class="floos-code-reveal" dir="ltr">' +
+        esc(L.formatFloosCode(c.code || "")) + "</div>" +
+        "<div><strong>" + esc(c.cardName || "بطاقة") + "</strong> " + state + "</div>" +
+        '<div class="muted small">' + (c.boundUid ? "مربوط بطلب طالب" : "رقم يدوي") +
+        (c.createdAt ? " · " + fmtDate(c.createdAt) : "") + "</div>" +
+        (c.status === "used"
+          ? '<div class="muted small">استخدمه ' + esc(c.usedName || "") + " · ID " +
+            esc(c.usedUniversityId || "") + (c.usedAt ? " · " + fmtDate(c.usedAt) : "") + "</div>" : "") +
+        '<div class="row" style="margin-top:10px">' +
+        '<button type="button" class="secondary" data-floos-copy="' + esc(c.code || "") + '">انسخ الرقم</button>' +
+        (c.status === "unused"
+          ? '<button type="button" class="danger narrow" data-floos-code-delete="' + c.id + '">حذف</button>' : "") +
+        "</div></div>";
+    }).join("") + "</div>"
+      : '<p class="muted">لسه مفيش أرقام سرية. اختار بطاقة ودوس «اعمل رقم سري واحد».</p>';
+    box.querySelectorAll("[data-floos-copy]").forEach(function (btn) {
+      btn.onclick = function () { copyFloosText(L.formatFloosCode(btn.dataset.floosCopy), "اتنسخ الرقم السري ✅"); };
+    });
+    box.querySelectorAll("[data-floos-code-delete]").forEach(function (btn) {
+      btn.onclick = async function () {
+        if (!confirm("تحذف الرقم السري ده؟ اللي معاه الرقم مش هيقدر يفعّل بيه.")) return;
+        btn.disabled = true;
+        try {
+          await db.collection("examAppFloosCodes").doc(btn.dataset.floosCodeDelete).delete();
+          toast("اتحذف الرقم السري");
+          await loadFloos();
+        } catch (e) { btn.disabled = false; toast(floosRulesError(e), true); }
+      };
+    });
+  }
+
+  async function ensureFloosRequestCode(req) {
+    var secretRef = db.collection("examAppFloosRequestSecrets").doc(req.id);
+    var existing = await secretRef.get();
+    if (existing.exists) return existing.data();
+    var code = floosRandomCode(), hash = await floosHash(code);
+    var secret = {
+      code: code, codeHash: hash, requestId: req.id, uid: req.uid, cardId: req.cardId,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(), createdBy: admin.email
+    };
+    var batch = db.batch();
+    batch.set(db.collection("examAppFloosCodes").doc(hash), {
+      code: code, cardId: req.cardId, cardName: req.cardName,
+      price: req.price == null ? null : Number(req.price),
+      features: L.normalizeFloosFeatures(req.features),
+      attemptsLimit: Number(req.attemptsLimit) || 0,
+      status: "unused", revealed: false, boundUid: req.uid,
+      boundUniversityId: String(req.universityId || ""), requestId: req.id,
+      usedBy: "", usedName: "", usedUniversityId: "",
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(), createdBy: admin.email
+    });
+    batch.set(secretRef, secret);
+    batch.update(db.collection("examAppFloosRequests").doc(req.id), {
+      codeReady: true, updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    await batch.commit();
+    return secret;
+  }
+  function renderFloosRequestsAdmin() {
+    var box = $("floosRequestsList");
+    var list = floosRequestsAdmin.slice().sort(function (a, b) {
+      var rank = { pending: 0, approved: 1, rejected: 2 };
+      return (rank[a.status] - rank[b.status]) ||
+        (((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
+    });
+    box.innerHTML = list.length ? '<div class="floos-admin-grid">' + list.map(function (req) {
+      var secret = floosSecretsAdmin[req.id];
+      var code = req.status === "approved" && req.revealedCode ? req.revealedCode
+        : secret && secret.code;
+      var badge = req.status === "pending" ? '<span class="badge pending">⏳ مستني موافقتك</span>'
+        : req.status === "approved" ? '<span class="badge published">✅ موافق — الرقم وصل للطالب</span>'
+        : '<span class="badge blocked">❌ مرفوض</span>';
+      return '<div class="floos-admin-item"><strong>' + esc(req.name || "طالب") + "</strong> " + badge +
+        '<div class="muted small">🪪 ID الجامعة: ' + esc(req.universityId || "—") +
+        " · LEVEL: " + esc(req.profileLevel || "—") + " · CGPA: " + esc(req.cgpa == null ? "—" : req.cgpa) +
+        " · TPH: " + esc(req.tph == null ? "—" : req.tph) + " · " + esc(req.faculty || "") + "</div>" +
+        "<div>البطاقة: <strong>" + esc(req.cardName || "") + "</strong> — " +
+        esc(req.price == null ? "السعر لسه ما اتحددش" : Number(req.price).toLocaleString("ar-EG") + " جنيه") + "</div>" +
+        '<div class="muted small">' + (req.createdAt ? fmtDate(req.createdAt) : "") + "</div>" +
+        (code ? '<div class="floos-code-reveal" dir="ltr">' + esc(L.formatFloosCode(code)) + "</div>" +
+          '<div class="muted small">' + (req.status === "pending"
+            ? "الرقم ده ظاهر لك إنت بس لحد ما توافق." : "الرقم ده وصل للطالب جوه الموقع.") + "</div>" : "") +
+        '<div class="row" style="margin-top:10px">' +
+        (req.status === "pending"
+          ? '<button type="button" class="gold" data-floos-approve="' + req.id + '">موافقة</button>' +
+            '<button type="button" class="danger" data-floos-reject="' + req.id + '">رفض</button>' : "") +
+        (code ? '<button type="button" class="secondary" data-floos-copy="' + esc(code) + '">انسخ الرقم</button>' : "") +
+        "</div></div>";
+    }).join("") + "</div>"
+      : '<p class="muted">لسه مفيش طلبات تفعيل من الطلبة.</p>';
+    box.querySelectorAll("[data-floos-copy]").forEach(function (btn) {
+      btn.onclick = function () { copyFloosText(L.formatFloosCode(btn.dataset.floosCopy), "اتنسخ الرقم السري ✅"); };
+    });
+    box.querySelectorAll("[data-floos-approve]").forEach(function (btn) {
+      btn.onclick = async function () {
+        var req = floosRequestsAdmin.find(function (r) { return r.id === btn.dataset.floosApprove; });
+        var done = busyBtn(btn, "بنوافق وبنبعت الرقم…");
+        try {
+          var secret = await ensureFloosRequestCode(req);
+          var batch = db.batch();
+          batch.update(db.collection("examAppFloosCodes").doc(secret.codeHash), { revealed: true });
+          batch.update(db.collection("examAppFloosRequests").doc(req.id), {
+            status: "approved", codeReady: true, revealedCode: secret.code,
+            decidedAtMs: Date.now(), decidedBy: admin.email,
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+          });
+          await batch.commit();
+          toast("اتكتبت الموافقة والرقم السري وصل للطالب جوه الموقع ✅");
+          await loadFloos();
+        } catch (e) { toast(floosRulesError(e), true); }
+        finally { done(); }
+      };
+    });
+    box.querySelectorAll("[data-floos-reject]").forEach(function (btn) {
+      btn.onclick = async function () {
+        var req = floosRequestsAdmin.find(function (r) { return r.id === btn.dataset.floosReject; });
+        if (!confirm("ترفض طلب " + (req.name || "الطالب") + " لبطاقة «" + (req.cardName || "") + "»؟ الرقم السري هيتلغي والطالب يقدر يطلب تاني.")) return;
+        var done = busyBtn(btn, "بنرفض…");
+        try {
+          var secret = floosSecretsAdmin[req.id];
+          var batch = db.batch();
+          batch.update(db.collection("examAppFloosRequests").doc(req.id), {
+            status: "rejected", codeReady: false, revealedCode: "",
+            decidedAtMs: Date.now(), decidedBy: admin.email,
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+          });
+          if (secret && secret.codeHash) {
+            batch.update(db.collection("examAppFloosCodes").doc(secret.codeHash),
+              { status: "revoked", revealed: false });
+            batch.delete(db.collection("examAppFloosRequestSecrets").doc(req.id));
+          }
+          await batch.commit();
+          toast("اترفض الطلب والرقم اتلغى");
+          await loadFloos();
+        } catch (e) { toast(floosRulesError(e), true); }
+        finally { done(); }
+      };
+    });
+  }
+
+  function floosAccessFromEntitlements(uid, entitlements) {
+    var features = {}, cards = {}, limits = [];
+    entitlements.filter(function (e) { return e.uid === uid && e.active === true; })
+      .forEach(function (e) {
+        L.normalizeFloosFeatures(e.features).forEach(function (f) { features[f] = true; });
+        cards[e.cardId] = true;
+        limits.push(Number(e.attemptsLimit) || 0);
+      });
+    return { features: features, cards: cards, attemptsLimit: L.floosHighestAttempts(limits) };
+  }
+  async function setFloosEntitlement(student, card, active, btn) {
+    var done = busyBtn(btn, active ? "بنفعّل…" : "بنلغي التفعيل…");
+    try {
+      var entId = student.uid + "_" + card.id;
+      var nextEnt = {
+        uid: student.uid, name: student.name || "", universityId: student.universityId || "",
+        cardId: card.id, cardName: card.name,
+        features: L.normalizeFloosFeatures(card.features),
+        attemptsLimit: Number(card.attemptsLimit) || 0,
+        active: active, source: "manual", codeHash: "",
+        activatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+        activatedBy: admin.email,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      };
+      var list = floosEntitlementsAdmin.filter(function (e) {
+        return !(e.uid === student.uid && e.cardId === card.id);
+      }).concat([nextEnt]);
+      var access = floosAccessFromEntitlements(student.uid, list);
+      var batch = db.batch();
+      batch.set(db.collection("examAppFloosEntitlements").doc(entId), nextEnt, { merge: true });
+      batch.set(db.collection("examAppFloosAccess").doc(student.uid), {
+        uid: student.uid, name: student.name || "", universityId: student.universityId || "",
+        features: access.features, cards: access.cards,
+        attemptsLimit: access.attemptsLimit, lastCodeHash: "",
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      }, { merge: true });
+      await batch.commit();
+      toast(active ? "اتفعّلت بطاقة «" + card.name + "» لـ" + student.name + " ✅"
+        : "اتلغى تفعيل بطاقة «" + card.name + "» من " + student.name);
+      await loadFloos();
+    } catch (e) { toast(floosRulesError(e), true); }
+    finally { done(); }
+  }
+  function renderFloosStudentsAdmin() {
+    var box = $("floosStudentsList");
+    var q = $("floosStudentSearch").value.trim();
+    var list = students.filter(function (s) {
+      return !q || String(s.name || "").indexOf(q) >= 0 ||
+        String(s.universityId || "").indexOf(q) >= 0;
+    }).slice(0, 100);
+    box.innerHTML = list.length ? '<div class="floos-admin-grid">' + list.map(function (s) {
+      var ents = floosEntitlementsAdmin.filter(function (e) {
+        return e.uid === s.uid && e.active === true;
+      });
+      return '<div class="floos-admin-item">' + studentAvatarHtml(s) +
+        "<div><strong>" + esc(s.name || "طالب") + "</strong>" +
+        '<div class="muted small">🪪 ID الجامعة: ' + esc(s.universityId || "—") + "</div>" +
+        (ents.length ? ents.map(function (e) {
+          return '<div>✅ ' + esc(e.cardName || e.cardId) +
+            ' <button type="button" class="danger narrow" data-floos-revoke="' +
+            esc(s.uid) + "|" + esc(e.cardId) + '">الغي التفعيل</button></div>';
+        }).join("") : '<div class="muted small">لسه ما فعّلش أي بطاقة</div>') +
+        '<div class="row" style="margin-top:10px"><select data-floos-student-card="' + esc(s.uid) + '">' +
+        floosCardsAdmin.map(function (card) {
+          return '<option value="' + card.id + '">' + esc(card.name) + " — " + esc(floosPriceAdmin(card)) + "</option>";
+        }).join("") + "</select>" +
+        '<button type="button" data-floos-activate="' + esc(s.uid) + '">فعّل البطاقة دي له</button></div>' +
+        "</div></div>";
+    }).join("") + "</div>"
+      : '<p class="muted">مفيش طلبة مطابقين.</p>';
+    box.querySelectorAll("[data-floos-activate]").forEach(function (btn) {
+      btn.onclick = function () {
+        var student = students.find(function (s) { return s.uid === btn.dataset.floosActivate; });
+        var select = box.querySelector('[data-floos-student-card="' + student.uid + '"]');
+        var card = floosCardsAdmin.find(function (c) { return c.id === (select && select.value); });
+        if (!card) return toast("اعمل بطاقة الأول", true);
+        setFloosEntitlement(student, card, true, btn);
+      };
+    });
+    box.querySelectorAll("[data-floos-revoke]").forEach(function (btn) {
+      btn.onclick = function () {
+        var parts = btn.dataset.floosRevoke.split("|");
+        var student = students.find(function (s) { return s.uid === parts[0]; });
+        var ent = floosEntitlementsAdmin.find(function (e) {
+          return e.uid === parts[0] && e.cardId === parts[1];
+        });
+        var card = floosCardsAdmin.find(function (c) { return c.id === parts[1]; }) ||
+          { id: parts[1], name: ent && ent.cardName, features: ent && ent.features,
+            attemptsLimit: ent && ent.attemptsLimit };
+        if (!confirm("تلغي تفعيل بطاقة «" + card.name + "» من " + student.name + "؟ الخاصية هتتقفل عليه لما فلوس تكون شغالة.")) return;
+        setFloosEntitlement(student, card, false, btn);
+      };
+    });
+  }
+  $("floosStudentSearch").addEventListener("input", renderFloosStudentsAdmin);
+
+  async function loadFloos() {
+    renderFloosSettings();
+    try {
+      if (!students.length) await loadStudents();
+      var snaps = await Promise.all([
+        db.collection("examAppFloosCards").limit(100).get(),
+        db.collection("examAppFloosCodes").limit(500).get(),
+        db.collection("examAppFloosRequests").limit(500).get(),
+        db.collection("examAppFloosRequestSecrets").limit(500).get(),
+        db.collection("examAppFloosEntitlements").limit(1000).get()
+      ]);
+      floosCardsAdmin = snaps[0].docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+      floosCodesAdmin = snaps[1].docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+      floosRequestsAdmin = snaps[2].docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+      floosSecretsAdmin = {};
+      snaps[3].docs.forEach(function (d) { floosSecretsAdmin[d.id] = d.data(); });
+      floosEntitlementsAdmin = snaps[4].docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+      /* كل طلب مستني يتولّد له رقم سري يظهر لأحمد بس قبل الموافقة */
+      var pending = floosRequestsAdmin.filter(function (r) {
+        return r.status === "pending" && !floosSecretsAdmin[r.id];
+      });
+      for (var i = 0; i < pending.length; i++) {
+        floosSecretsAdmin[pending[i].id] = await ensureFloosRequestCode(pending[i]);
+        pending[i].codeReady = true;
+      }
+      if (pending.length) {
+        var codeSnap = await db.collection("examAppFloosCodes").limit(500).get();
+        floosCodesAdmin = codeSnap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+      }
+      $("floosStatus").textContent = settings.floosEnabled
+        ? "فلوس شغالة دلوقتي." : "فلوس مقفولة، والموقع مفتوح للكل. جهّز بطاقاتك وأسعارها وبعدين شغّلها.";
+    } catch (e) {
+      $("floosStatus").textContent = floosRulesError(e);
+      $("floosCardsList").innerHTML = '<p class="muted">' + esc(floosRulesError(e)) + "</p>";
+      $("floosRequestsList").innerHTML = '<p class="muted">الطلبات هتظهر هنا بعد نشر القواعد الجديدة.</p>';
+      $("floosCodesList").innerHTML = '<p class="muted">الأرقام السرية هتظهر هنا بعد نشر القواعد الجديدة.</p>';
+      $("floosStudentsList").innerHTML = '<p class="muted">تفعيلات الطلبة هتظهر هنا بعد نشر القواعد الجديدة.</p>';
+      return;
+    }
+    renderFloosCardsAdmin();
+    renderFloosRequestsAdmin();
+    renderFloosCodesAdmin();
+    renderFloosStudentsAdmin();
+  }
+  renderFloosPresets();
+
 
   /* ---------- الطلبة وحساب كل طالب ---------- */
   async function loadStudents() {

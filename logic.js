@@ -37,7 +37,9 @@
       introSource: "default",
       introVideoId: "",
       introTitle: "قرآن",
-      broadcastStartsAtMs: 0
+      broadcastStartsAtMs: 0,
+      floosEnabled: false,
+      floosMessage: ""
     };
   }
   function normalizeSettings(data) {
@@ -61,8 +63,136 @@
       introTitle: typeof data.introTitle === "string" && data.introTitle.trim()
         ? data.introTitle.slice(0, 80) : "قرآن",
       broadcastStartsAtMs: Number.isFinite(Number(data.broadcastStartsAtMs))
-        ? Math.max(0, Math.round(Number(data.broadcastStartsAtMs))) : 0
+        ? Math.max(0, Math.round(Number(data.broadcastStartsAtMs))) : 0,
+      floosEnabled: data.floosEnabled === true,
+      floosMessage: typeof data.floosMessage === "string" ? data.floosMessage.slice(0, 1000) : ""
     };
+  }
+
+  /* ---------- فلوس: بطاقة لكل خاصية بسعرها ---------- */
+  var FLOOS_FEATURES = [
+    { key: "upload", label: "رفع ملفات / رفع الأسئلة" },
+    { key: "examsOwn", label: "حل امتحاناتي اللي رفعتها بس" },
+    { key: "examsOthers", label: "حل امتحانات غيري والعامة" },
+    { key: "results", label: "نتايجي وقايمة أخطائي" },
+    { key: "audio", label: "صوتيات" },
+    { key: "assistant", label: "مساعد ذكي" },
+    { key: "messages", label: "رسائلي" },
+    { key: "all", label: "الموقع كله" }
+  ];
+  /* قوالب البطاقات اللي أحمد طلبها: هو بيحط السعر ويعدّل الاسم والوصف،
+     ومفيش سعر جاهز من عندنا. attemptsLimit صفر يعني محاولات مفتوحة. */
+  var FLOOS_PRESETS = [
+    { name: "رفع الملفات", description: "ارفع ملفاتك وحل الامتحانات اللي رفعتها بنفسك بس.",
+      features: ["upload", "examsOwn"], attemptsLimit: 1 },
+    { name: "رفع الملفات + امتحانات غيره", description: "ارفع ملفاتك وحل امتحاناتك وامتحانات غيرك العامة.",
+      features: ["upload", "examsOthers"], attemptsLimit: 2 },
+    { name: "رفع الملفات + امتحانات غيره + كل المميزات", description: "رفع وحل امتحانات غيرك، ونتايجي وأخطائي وصوتيات ومساعد ذكي ورسائلي.",
+      features: ["upload", "examsOthers", "results", "audio", "assistant", "messages"], attemptsLimit: 3 },
+    { name: "VIP", description: "الموقع كله، ومحاولات إعادة مفتوحة في الامتحانات المرفوعة.",
+      features: ["all"], attemptsLimit: 0 }
+  ];
+  function floosFeatureLabel(key) {
+    var f = FLOOS_FEATURES.find(function (x) { return x.key === key; });
+    return f ? f.label : String(key || "");
+  }
+  function normalizeFloosFeatures(list) {
+    var out = [];
+    (Array.isArray(list) ? list : []).forEach(function (k) {
+      if (FLOOS_FEATURES.some(function (f) { return f.key === k; }) && out.indexOf(k) < 0) out.push(k);
+    });
+    return out;
+  }
+  /* فلوس مقفولة = كل حاجة مفتوحة زي ما هي. شغالة = الخاصية لازم تكون مفعّلة
+     للطالب، وبطاقة «الموقع كله» تفتح الكل. */
+  function floosCanUse(settings, accessFeatures, feature) {
+    if (!normalizeSettings(settings).floosEnabled) return true;
+    var a = accessFeatures || {};
+    if (a.all === true) return true;
+    if (feature === "examsOwn") return a.examsOwn === true || a.examsOthers === true;
+    return a[feature] === true;
+  }
+  function floosHasAnyAccess(settings, accessFeatures) {
+    if (!normalizeSettings(settings).floosEnabled) return true;
+    var a = accessFeatures || {};
+    return FLOOS_FEATURES.some(function (f) { return a[f.key] === true; });
+  }
+  /* أعلى عدد محاولات من بطاقات الطالب: صفر (مفتوح) يكسب أي رقم */
+  function floosHighestAttempts(limits) {
+    var list = (Array.isArray(limits) ? limits : [])
+      .filter(function (n) { return n !== null && n !== undefined && n !== ""; })
+      .map(Number)
+      .filter(function (n) { return Number.isInteger(n) && n >= 0; });
+    if (!list.length) return null;
+    if (list.indexOf(0) >= 0) return 0;
+    return Math.max.apply(null, list);
+  }
+  /* حد المحاولات الفعلي: فلوس مقفولة = القاعدة القديمة بالظبط (مرفوع مفتوح،
+     لوحة تحكم بعدد أحمد). شغالة: المرفوع بعدد البطاقة، ولوحة التحكم
+     الأقل بين عدد أحمد وعدد البطاقة، وVIP ما يعدّيش عدد أحمد في الإجباري. */
+  function floosEffectiveAttemptsLimit(exam, settings, access) {
+    if (!normalizeSettings(settings).floosEnabled) return attemptsLimit(exam);
+    var tier = access && access.attemptsLimit != null ? Number(access.attemptsLimit) : null;
+    if (isUploadedExam(exam)) {
+      if (tier === 0) return null;
+      return Number.isInteger(tier) && tier >= 1 ? tier : 1;
+    }
+    var adminLimit = mandatoryAttemptsLimit(exam);
+    if (tier === 0 || tier == null) return adminLimit;
+    return Math.min(adminLimit, Math.max(1, tier));
+  }
+  function floosCanTakeExam(settings, accessFeatures, exam, uid) {
+    if (!normalizeSettings(settings).floosEnabled) return true;
+    var own = exam && uid && String(exam.createdBy || "") === String(uid) && isUploadedExam(exam);
+    return own ? floosCanUse(settings, accessFeatures, "examsOwn")
+      : floosCanUse(settings, accessFeatures, "examsOthers");
+  }
+  var FLOOS_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ0123456789";
+  function floosCodeFromBytes(bytes) {
+    var out = "";
+    for (var i = 0; i < 16; i++) {
+      var b = bytes && bytes[i] != null ? Number(bytes[i]) : Math.floor(Math.random() * 256);
+      out += FLOOS_CODE_ALPHABET[Math.abs(Math.floor(b)) % FLOOS_CODE_ALPHABET.length];
+    }
+    return out;
+  }
+  function normalizeFloosCode(code) {
+    return String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "")
+      .replace(/O/g, "0").replace(/[IL]/g, "1");
+  }
+  function validFloosCode(code) {
+    var c = normalizeFloosCode(code);
+    return c.length === 16 && c.split("").every(function (ch) {
+      return FLOOS_CODE_ALPHABET.indexOf(ch) >= 0;
+    });
+  }
+  function formatFloosCode(code) {
+    var c = normalizeFloosCode(code);
+    return c.replace(/(.{4})(?=.)/g, "$1-");
+  }
+  function escapeHtmlText(text) {
+    return String(text == null ? "" : text)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  /* رسالة أحمد تحت قفل فلوس: نص آمن، سطور محفوظة، روابط https وأرقام
+     تليفون بس اللي تبقى قابلة للدوس. */
+  function floosMessageHtml(message) {
+    var text = String(message || "").trim() || "للتفعيل كلّم الإدارة";
+    var parts = text.split(/(https:\/\/[^\s<]+)/g);
+    return parts.map(function (part) {
+      if (/^https:\/\//.test(part)) {
+        var clean = part.replace(/[).،؛]+$/, "");
+        var tail = part.slice(clean.length);
+        return '<a href="' + escapeHtmlText(clean) + '" target="_blank" rel="noopener noreferrer">' +
+          escapeHtmlText(clean) + "</a>" + escapeHtmlText(tail);
+      }
+      return escapeHtmlText(part).replace(/(\+?\d[\d\s-]{6,}\d)/g, function (m) {
+        var digits = m.replace(/[^\d+]/g, "");
+        if (digits.replace(/\D/g, "").length < 8 || digits.replace(/\D/g, "").length > 15) return m;
+        return '<a href="tel:' + digits + '">' + m + "</a>";
+      });
+    }).join("");
   }
 
   function clampDuration(value) {
@@ -934,6 +1064,15 @@
     validLevel: validLevel,
     defaultSettings: defaultSettings,
     normalizeSettings: normalizeSettings,
+    FLOOS_FEATURES: FLOOS_FEATURES, FLOOS_PRESETS: FLOOS_PRESETS, floosFeatureLabel: floosFeatureLabel,
+    normalizeFloosFeatures: normalizeFloosFeatures,
+    floosCanUse: floosCanUse, floosHasAnyAccess: floosHasAnyAccess,
+    floosHighestAttempts: floosHighestAttempts,
+    floosEffectiveAttemptsLimit: floosEffectiveAttemptsLimit,
+    floosCanTakeExam: floosCanTakeExam,
+    floosCodeFromBytes: floosCodeFromBytes, normalizeFloosCode: normalizeFloosCode,
+    validFloosCode: validFloosCode, formatFloosCode: formatFloosCode,
+    floosMessageHtml: floosMessageHtml,
     examMode: examMode,
     canUpload: canUpload,
     canTakeExam: canTakeExam,

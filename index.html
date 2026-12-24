@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>المهندس احمد ابو العز — الامتحانات</title>
-<link rel="stylesheet" href="style.css?v=48">
+<link rel="stylesheet" href="style.css?v=49">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
@@ -111,9 +111,28 @@
     <input id="studentPhoto" type="file" accept="image/*">
     <img id="studentPhotoPreview" class="photo-preview hidden" alt="معاينة صورتك">
     </div>
+    <div id="floosLoginNotice" class="floos-login-notice hidden"></div>
     <div style="height:14px"></div>
     <button id="loginBtn" style="width:100%">دخول</button>
     <p class="muted small">تسجّل مرة واحدة بس على الجهاز ده، وبعدها هتدخل على طول من غير ما تكتب اسمك تاني. ملحوظة: البرنامج المثبّت على الشاشة الرئيسية والمتصفح كل واحد له حفظه لوحده، فافتح دايمًا من نفس المكان اللي سجّلت منه.</p>
+  </section>
+
+  <!-- قفل فلوس: يظهر بس لما أحمد يفعّل «فلوس» والطالب لسه ما فعّلش أي بطاقة -->
+  <section id="floosLockCard" class="card floos-lock hidden">
+    <h2>🔐 تسجيل الدخول بالرقم السري</h2>
+    <p class="muted" id="floosLockWho"></p>
+    <p class="muted small">كل بطاقة لخاصية بسعرها. اطلب البطاقة اللي عاوزها، وبعد موافقة الإدارة هيوصلك رقم سري هنا تدخّله مرة واحدة فتتفعّل الخاصية على حسابك.</p>
+    <div id="floosLockCards" class="floos-cards"><p class="muted">بنحمّل البطاقات…</p></div>
+    <label for="floosCodeInput">الرقم السري</label>
+    <input id="floosCodeInput" type="text" dir="ltr" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX">
+    <div style="height:10px"></div>
+    <button id="floosCodeBtn" class="gold" style="width:100%">فعّل بالرقم السري</button>
+    <p class="muted small" id="floosCodeStatus" role="status"></p>
+    <div class="floos-admin-message" id="floosLockMessage"></div>
+    <div class="row" style="margin-top:12px">
+      <button type="button" id="floosLockLogout" class="ghost narrow">تسجيل خروج / تبديل طالب</button>
+      <a class="floos-admin-link" href="admin.html">دخول الإدارة</a>
+    </div>
   </section>
 
   <div id="app" class="hidden">
@@ -137,6 +156,7 @@
         <button type="button" data-shell-tab="mistakes">📋 قايمة أخطائي <small>My Mistakes</small></button>
         <button type="button" data-shell-tab="messages">✉️ رسائلي <small>Messages</small></button>
         <button type="button" data-shell-tab="suggest">💡 اقتراح عمل للمطور <small>اطلب تطوير حاجة</small></button>
+        <button type="button" data-shell-tab="flos" class="hidden">💳 فلوس <small>بطاقات التفعيل</small></button>
         <button type="button" data-shell-tab="profile">👤 بياناتي <small>Personal Information</small></button>
       </nav>
     </aside>
@@ -181,7 +201,22 @@
       <button data-tab="results">نتائجي</button>
       <button data-tab="mistakes">أخطائي</button>
       <button data-tab="suggest">اقتراح عمل للمطور</button>
+      <button data-tab="flos" class="hidden">💳 فلوس</button>
     </nav>
+
+
+    <!-- بطاقات فلوس جوه الموقع للطالب اللي مفعّل خاصية وعاوز خاصية تانية -->
+    <section id="tab-flos" class="card hidden">
+      <h2>💳 فلوس — بطاقات التفعيل</h2>
+      <p class="muted small">كل بطاقة لخاصية بسعرها. اطلب البطاقة، وبعد موافقة الإدارة هيظهر لك الرقم السري هنا تدخّله مرة واحدة.</p>
+      <div id="floosCards" class="floos-cards"><p class="muted">بنحمّل البطاقات…</p></div>
+      <label for="floosCodeInput2">الرقم السري</label>
+      <input id="floosCodeInput2" type="text" dir="ltr" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX">
+      <div style="height:10px"></div>
+      <button id="floosCodeBtn2" class="gold" style="width:100%">فعّل بالرقم السري</button>
+      <p class="muted small" id="floosCodeStatus2" role="status"></p>
+      <div class="floos-admin-message" id="floosMessage"></div>
+    </section>
 
     <!-- الامتحانات -->
     <section id="tab-exams" class="card">
@@ -426,11 +461,11 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
-<script src="logic.js?v=38"></script>
+<script src="logic.js?v=39"></script>
 <script src="parser.js?v=19"></script>
 <script src="common.js?v=20"></script>
 <script src="parser-extra.js?v=4"></script>
-<script src="student.js?v=55"></script>
-<script src="app.js?v=5"></script>
+<script src="student.js?v=56"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

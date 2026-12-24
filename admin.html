@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>لوحة التحكم — المهندس احمد ابو العز</title>
 <meta name="robots" content="noindex, nofollow">
-<link rel="stylesheet" href="style.css?v=45">
+<link rel="stylesheet" href="style.css?v=49">
 </head>
 <body class="admin-page">
 <header>
@@ -42,6 +42,7 @@
       <button data-tab="all">كل النتائج</button>
       <button data-tab="exams">الامتحانات</button>
       <button data-tab="audio">روابط صوتية</button>
+      <button data-tab="flos">💳 فلوس</button>
     </nav>
 
     <!-- التحكم العام -->
@@ -173,6 +174,85 @@
       <div id="adminAudioList"><p class="muted">بنحمّل…</p></div>
     </section>
 
+
+    <!-- فلوس: كل بطاقة لخاصية بسعرها، والقفل ما يشتغلش غير لما أحمد يفعّله -->
+    <section id="tab-flos" class="card hidden">
+      <h2>💳 فلوس — كل بطاقة لخاصية بسعرها</h2>
+      <p class="muted small">وهي مقفولة الموقع يشتغل زي ما هو بالظبط. لما تشغّلها، اللي ما فعّلش بطاقة يشوف شاشة «تسجيل الدخول بالرقم السري» والبطاقات والأسعار ورسالتك، واللي مفعّل خاصية يدخلها بس.</p>
+      <div class="switch-row">
+        <div><strong>فلوس</strong><div class="muted small floos-status-line" id="floosStateText">بنحمّل الحالة…</div></div>
+        <button type="button" id="floosToggleBtn" class="gold narrow">…</button>
+      </div>
+      <p class="muted small" id="floosStatus" role="status"></p>
+
+      <h2 style="margin-top:24px">رسالتك تحت شاشة القفل</h2>
+      <p class="muted small">اكتب هنا طريقة التواصل أو الدفع زي ما تحب، وهتظهر للطالب تحت البطاقات. إنت بس اللي تعدّلها.</p>
+      <label for="floosMessageInput">الرسالة</label>
+      <textarea id="floosMessageInput" maxlength="1000" rows="4" placeholder="مثال: للتفعيل كلّم الإدارة"></textarea>
+      <label>معاينة الرسالة زي ما الطالب هيشوفها</label>
+      <div class="floos-admin-message" id="floosMessagePreview"></div>
+      <div style="height:10px"></div>
+      <button type="button" id="floosMessageSaveBtn" class="gold" style="width:100%">احفظ الرسالة</button>
+      <p class="muted small" id="floosMessageStatus" role="status"></p>
+
+      <h2 style="margin-top:24px">بطاقات جاهزة — اختار قالب وحط سعره</h2>
+      <p class="muted small">دوس على قالب فيتملى تحت، عدّل الاسم والوصف وحط السعر بالجنيه وبعدين احفظ البطاقة. البطاقة من غير سعر تظهر «السعر لسه ما اتحددش» والطالب ما يقدرش يطلبها.</p>
+      <div class="row" id="floosPresetRow"></div>
+
+      <h2 style="margin-top:24px" id="floosCardFormTitle">بطاقة جديدة</h2>
+      <label for="floosCardName">اسم البطاقة</label>
+      <input id="floosCardName" type="text" maxlength="80" placeholder="مثال: رفع الملفات">
+      <label for="floosCardPrice">السعر بالجنيه</label>
+      <input id="floosCardPrice" type="number" min="0" step="1" inputmode="numeric" placeholder="اكتب السعر بنفسك">
+      <label for="floosCardDesc">وصف البطاقة</label>
+      <textarea id="floosCardDesc" maxlength="500" rows="3" placeholder="البطاقة دي بتفتح إيه؟"></textarea>
+      <label>البطاقة دي تفتح إيه؟</label>
+      <div class="floos-checks" id="floosCardFeatures"></div>
+      <label for="floosCardAttempts">عدد المحاولات في كل امتحان</label>
+      <select id="floosCardAttempts">
+        <option value="1">محاولة واحدة</option>
+        <option value="2">محاولتين</option>
+        <option value="3">3 محاولات</option>
+        <option value="custom">عدد أكتبه بنفسي</option>
+        <option value="0">مفتوح بلا حد (VIP)</option>
+      </select>
+      <div id="floosCardAttemptsCustomRow" class="hidden">
+        <label for="floosCardAttemptsCustom">عدد المحاولات</label>
+        <input id="floosCardAttemptsCustom" type="number" min="1" max="100" step="1" placeholder="مثال: 5">
+      </div>
+      <div class="switch-row">
+        <div><strong>البطاقة ظاهرة للطلبة</strong><div class="muted small">اقفلها عشان تخفيها من شاشة القفل من غير ما تحذفها</div></div>
+        <label class="switch"><input type="checkbox" id="floosCardVisible" checked><span class="track"></span></label>
+      </div>
+      <div class="row">
+        <button type="button" id="floosCardSaveBtn" class="gold">احفظ البطاقة</button>
+        <button type="button" id="floosCardCancelBtn" class="ghost narrow hidden">إلغاء التعديل</button>
+      </div>
+      <p class="muted small" id="floosCardStatus" role="status"></p>
+      <h2 style="margin-top:24px">بطاقاتك</h2>
+      <div id="floosCardsList"><p class="muted">بنحمّل البطاقات…</p></div>
+
+      <h2 style="margin-top:24px">طلبات التفعيل</h2>
+      <p class="muted small">الطالب يطلب البطاقة، والرقم السري بيتولّد هنا ويظهر لك إنت بس. دوس «موافقة» فيوصل الرقم للطالب جوه الموقع وتقدر تنسخه وتبعته بنفسك، والطالب يدخّله مرة واحدة فتتفعّل بطاقته. الرفض بيبطل الرقم والطالب يقدر يطلب تاني.</p>
+      <div id="floosRequestsList"><p class="muted">بنحمّل الطلبات…</p></div>
+
+      <h2 style="margin-top:24px">أرقام سرية يدوية</h2>
+      <p class="muted small">اعمل أرقام سرية لبطاقة وانسخها واديها للطالب بنفسك. كل رقم بيشتغل مرة واحدة بس وبيفعّل بطاقته بس.</p>
+      <label for="floosCodeCard">البطاقة</label>
+      <select id="floosCodeCard"></select>
+      <div class="row" style="margin-top:10px">
+        <button type="button" id="floosGenOneBtn">اعمل رقم سري واحد</button>
+        <button type="button" id="floosGenTenBtn" class="secondary">اعمل 10 أرقام</button>
+      </div>
+      <p class="muted small" id="floosCodeStatus" role="status"></p>
+      <div id="floosCodesList"><p class="muted">بنحمّل الأرقام…</p></div>
+
+      <h2 style="margin-top:24px">تفعيلات الطلبة</h2>
+      <p class="muted small">فعّل بطاقة لطالب بنفسك أو الغي تفعيلها، والتغيير يوصل للطالب على طول.</p>
+      <input id="floosStudentSearch" type="search" placeholder="ابحث بالاسم أو ID الجامعة">
+      <div id="floosStudentsList"><p class="muted">بنحمّل الطلبة…</p></div>
+    </section>
+
     <section id="tab-exams" class="card hidden">
       <h2>امتحان إجباري على الكل</h2>
       <p class="muted small">ارفع ملف أسئلة وحدد المدة، وهيتنشر امتحانًا إجباريًا على اللي تحددهم بنفس المدة، والطالب المستهدف ما يقدرش يغيّر الوقت ولا يبدأ امتحان تاني قبله، وتقدر تحدد يفتح امتى ويقفل امتى، أو تجدوله يظهر بعد كام دقيقة.</p>
@@ -301,9 +381,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
-<script src="logic.js?v=38"></script>
+<script src="logic.js?v=39"></script>
 <script src="parser.js?v=19"></script>
 <script src="common.js?v=20"></script>
-<script src="admin.js?v=40"></script>
+<script src="admin.js?v=41"></script>
 </body>
 </html>
