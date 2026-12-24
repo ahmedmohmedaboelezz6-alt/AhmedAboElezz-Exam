@@ -1788,6 +1788,19 @@
     }
     return "كل الطلبة";
   }
+
+  async function shareExamAdmin(ex) {
+    var url = new URL("./?exam=" + encodeURIComponent(ex.id), location.href).href;
+    var title = "امتحان: " + (ex.title || "");
+    var text = title + "\nافتح الامتحان من هنا:";
+    if (navigator.share) {
+      try { await navigator.share({ title: title, text: text, url: url }); return; }
+      catch (e) { if (e && e.name === "AbortError") return; }
+    }
+    try { await navigator.clipboard.writeText(url); toast("اتنسخ رابط الامتحان، ابعته للي عاوزه"); }
+    catch (e) { toast("رابط الامتحان: " + url); }
+    window.open("https://wa.me/?text=" + encodeURIComponent(text + "\n" + url), "_blank");
+  }
   async function loadExams() {
     try {
       var snap = await db.collection("examAppExams").orderBy("createdAt", "desc").limit(100).get();
@@ -1830,12 +1843,19 @@
           '<div class="muted small">' + ex.questionCount + " سؤال · رفعه " + esc(ex.createdByName || "") +
           (ex.createdByLevel ? " · " + L.levelLabel(ex.createdByLevel) : "") +
           " · " + fmtDate(ex.createdAt) + '</div></div>' +
+          '<button class="secondary narrow" data-share-exam="' + esc(ex.id) + '">🔗 مشاركة</button>' +
           '<button class="secondary narrow" data-edit-exam="' + ex.id + '">تعديل</button>' +
           (ex.mandatory ? '<button class="secondary narrow" data-cancel-mandatory="' + ex.id +
             '">إلغاء الإجباري</button>' : "") +
           '<button class="danger narrow" data-delete-exam="' + ex.id + '">حذف الامتحان</button></div>';
       }).join("") : '<p class="muted">لسه مفيش امتحانات محفوظة.</p>';
       bindDeleteExams($("adminExamsList"));
+      $("adminExamsList").querySelectorAll("[data-share-exam]").forEach(function (btn) {
+        btn.onclick = function () {
+          var ex = examsCache.find(function (e) { return String(e.id) === String(btn.dataset.shareExam); });
+          if (ex) shareExamAdmin(ex);
+        };
+      });
       $("adminExamsList").querySelectorAll("[data-edit-exam]").forEach(function (btn) {
         btn.onclick = function () { openEditExam(btn.dataset.editExam); };
       });

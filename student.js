@@ -65,6 +65,10 @@
   var examDeadlineAtMs = 0, examStartedAtMs = 0;
   var examLocked = false, examSubmitting = false, examSubmitted = false;
   var examsSubscribed = false;
+  var examsLoadedOnce = false;
+  var sharedExamId = "";
+  try { sharedExamId = new URLSearchParams(location.search).get("exam") || ""; } catch (e) {}
+  var sharedExamHandled = false, sharedExamOpening = false;
   var inExam = false;
   var unsubs = [];
   var messagesById = {};
@@ -1153,6 +1157,7 @@
     applyFloosLocks();
     if (settings.floosEnabled && !floosCanUse("examsOthers") && floosCanUse("upload"))
       openTab("upload");
+    openSharedExam();
   }
   function renderWho() {
     $("whoName").textContent = me.name;
@@ -2807,8 +2812,10 @@
           return ((b.createdAt && b.createdAt.seconds) || 0) -
                  ((a.createdAt && a.createdAt.seconds) || 0);
         });
+        examsLoadedOnce = true;
         dataCache.write("examsMeta:" + me.uid, examsMetaCache(exams));
         renderExams();
+        openSharedExam();
         syncCurrentExamFromLive();
       }, function (err) {
         examsSubscribed = false;
@@ -2895,6 +2902,72 @@
       askDuration(currentExam.id, true);
     }
   }
+
+  function examShareUrl(examId) {
+    return new URL("./?exam=" + encodeURIComponent(examId), location.href).href;
+  }
+  async function shareExam(ex) {
+    if (!ex || !ex.id) return;
+    var url = examShareUrl(ex.id);
+    var title = "امتحان: " + (ex.title || "");
+    var text = title + "\nافتح الامتحان من هنا:";
+    if (navigator.share) {
+      try { await navigator.share({ title: title, text: text, url: url }); return; }
+      catch (e) { if (e && e.name === "AbortError") return; }
+    }
+    try { await navigator.clipboard.writeText(url); toast("اتنسخ رابط الامتحان، ابعته للي عاوزه"); }
+    catch (e) { toast("رابط الامتحان: " + url); }
+    window.open("https://wa.me/?text=" + encodeURIComponent(text + "\n" + url), "_blank");
+  }
+  function bindShareButtons(container) {
+    container.querySelectorAll("[data-share-exam]").forEach(function (btn) {
+      btn.onclick = function () {
+        var ex = exams.find(function (e) { return String(e.id) === String(btn.dataset.shareExam); });
+        shareExam(ex || { id: btn.dataset.shareExam, title: btn.dataset.shareTitle || "" });
+      };
+    });
+  }
+  async function openSharedExam() {
+    if (!sharedExamId || sharedExamHandled || sharedExamOpening || !me || !appEntered) return;
+    if (settings.floosEnabled && !floosCanUse("examsOwn") && !floosCanUse("examsOthers")) {
+      openTab("flos");
+      toast("الامتحان ده محتاج بطاقة تفعيل، فعّل بطاقتك الأول وبعدين افتح الرابط تاني", true);
+      return;
+    }
+    var ex = exams.find(function (e) { return String(e.id) === String(sharedExamId); });
+    if (!ex) {
+      if (!examsLoadedOnce) return; /* لسه بنحمّل: هنحاول تاني مع وصول القائمة */
+      sharedExamOpening = true;
+      try {
+        var doc = await db.collection("examAppExams").doc(sharedExamId).get();
+        if (!doc.exists) {
+          sharedExamHandled = true;
+          return toast("الامتحان اللي في الرابط مش موجود، ممكن يكون اتحذف", true);
+        }
+        ex = Object.assign({ id: doc.id }, doc.data());
+        exams = [ex].concat(exams.filter(function (e) { return String(e.id) !== String(ex.id); }));
+      } catch (e) {
+        if (settings.floosEnabled && !floosCanUse("examsOthers")) {
+          openTab("flos");
+          return toast("الامتحان ده محتاج بطاقة تفعيل أعلى، فعّلها من خانة «فلوس»", true);
+        }
+        sharedExamHandled = true;
+        return toast("الامتحان ده مش متاح ليك، ممكن يكون خاص بصاحبه أو لناس معينين", true);
+      } finally { sharedExamOpening = false; }
+    }
+    if (!examVisibleToMe(ex)) {
+      sharedExamHandled = true;
+      return toast("الامتحان ده مش متاح ليك، ممكن يكون خاص بصاحبه أو لناس معينين", true);
+    }
+    if (settings.floosEnabled &&
+        !L.floosCanTakeExam(settings, floosAccessFeatures, ex, me.uid, me.universityId)) {
+      openTab("flos");
+      return toast("الامتحان ده محتاج بطاقة تفعيل أعلى، فعّلها من خانة «فلوس»", true);
+    }
+    sharedExamHandled = true;
+    openTab("exams");
+    askDuration(ex.id);
+  }
   function renderExams() {
     if (!me) return;
     if (settings.floosEnabled && !floosCanUse("examsOwn") && !floosCanUse("examsOthers")) {
@@ -2964,13 +3037,16 @@
               fmtDate(new Date(L.mandatoryClosesAt(ex))) + "</span>" : "") +
         '<div class="muted small">' + ex.questionCount + " سؤال · رفعه " + esc(ex.createdByName || "") +
         (ex.createdByLevel ? " · " + L.levelLabel(ex.createdByLevel) : "") +
-        " · " + fmtDate(ex.createdAt) + "</div></div>" + action + "</div>";
+        " · " + fmtDate(ex.createdAt) + "</div></div>" + action +
+        '<button class="secondary narrow" data-share-exam="' + esc(ex.id) +
+        '" data-share-title="' + esc(ex.title || "") + '">🔗 مشاركة</button></div>';
     }).join("") : '<p class="muted">لسه مفيش امتحانات محفوظة.' +
       (L.canUpload(settings, me) ? " ارفع ملف أسئلة من خانة «رفع ملف أسئلة»." : "") + "</p>");
     bindFloosOpenButtons($("examsList"));
     $("examsList").querySelectorAll("[data-exam]").forEach(function (btn) {
       btn.onclick = function () { askDuration(btn.dataset.exam); };
     });
+    bindShareButtons($("examsList"));
     $("examsList").querySelectorAll("[data-view]").forEach(function (btn) {
       btn.onclick = function () { viewQuestions(btn.dataset.view); };
     });
@@ -3074,6 +3150,9 @@
     }
     currentExam = exams.find(function (e) { return String(e.id) === String(examId); });
     if (!currentExam) return toast("الامتحان ده مش موجود دلوقتي", true);
+    try { history.replaceState(null, "", examShareUrl(currentExam.id)); } catch (e) {}
+    var shareBtn = $("shareExamBtn");
+    if (shareBtn) shareBtn.onclick = function () { shareExam(currentExam); };
     /* صفحة Quiz Info بتتفتح دايمًا: Start Quiz في النص لو يقدر يبدأ،
        ولو خلّص محاولاته أو الامتحان قفل يشوف بياناته ومحاولاته السابقة */
     var startAttemptState = generalAttemptState(currentExam);
