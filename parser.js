@@ -49,7 +49,12 @@
   function isSectionHeaderLine(line) {
     var t = stripMarks(line).replace(/^[|\s]+|[|\s:：\-—]+$/g, "");
     return /^(?:part\s*[\dIVXivx]+\s*[:：\-—]?\s*)?(?:true\s*(?:\/|or|and|&)?\s*false|multiple\s*choice|mcqs?|essay|short\s*answer|fill\s*in(?:\s*the)?\s*blanks?)\s*questions?$/i.test(t) ||
-      /^(?:true\s*(?:\/|or)\s*false|multiple\s*choice|essay\s*questions?)$/i.test(t);
+      /^(?:true\s*(?:\/|or)\s*false|multiple\s*choice|essay\s*questions?)$/i.test(t) ||
+      /* «Essay Writing» / «Essay MCQ» عناوين أقسام: من غيرها مقالات
+         القسم بتتلزق في اختيارات آخر سؤال اختياري قبله */
+      /^essay\s+(?:writing|mcqs?|questions?)$/i.test(t) ||
+      /^(?:unit|chapter|lesson)\s+\d+\s*[:：\-—].{0,60}$/i.test(t) ||
+      /^(?:reading\s+comprehension|reading|writing|listening|speaking|grammar|vocabulary|translation|composition)$/i.test(t);
   }
   /* عنوان قسم مرقّم («8. Norton's theorem» / «3. Nodal Analysis») ممكن
      يتسرب في آخر نص السؤال اللي قبله من ترتيب نص PDF، أو ييجي سطر لوحده
@@ -403,19 +408,24 @@
         /* عنوان متسرب في نص سؤال اختياري (بين اختياراته): يتخطى بس،
            والاختيار الحقيقي اللي بعده يكمل السؤال نفسه */
         if (current && current.choices.length &&
+            !/essay\s+writing|composition/i.test(line) &&
             [lines[li + 1], lines[li + 2]].some(function (n) {
               return n && (CHOICE_RE.test(n) || splitInlineChoices(n));
             })) continue;
         pushCurrent(); flushTF(); inEssayAnswer = false;
         currentSection = stripMarks(line); justSection = true;
-        sectionKind = /essay|short answer/i.test(line) ? "essay"
+        sectionKind = /essay\s+writing|composition|^writing$/i.test(line) ? "essayWriting"
+          : /mcqs?|multiple\s*choice/i.test(line) ? "mcq"
+          : /essay|short answer/i.test(line) ? "essay"
           : /true/i.test(line) ? "tf" : "mcq";
         continue;
       }
       if (SECTION_RE.test(line)) {
         pushCurrent(); flushTF(); inEssayAnswer = false;
         currentSection = stripMarks(line); justSection = true;
-        sectionKind = /essay|short answer|مقال/i.test(line) ? "essay"
+        sectionKind = /essay\s+writing|composition/i.test(line) ? "essayWriting"
+          : /mcqs?|multiple\s*choice/i.test(line) ? "mcq"
+          : /essay|short answer|مقال/i.test(line) ? "essay"
           : /true\s*(?:\/|or|and|&)?\s*false/i.test(line) ? "tf"
           : /multiple\s*choice|mcqs?/i.test(line) ? "mcq" : "";
         continue;
@@ -450,11 +460,14 @@
         /* ترقيم الشيتات ممكن ينقص رقم أو يكرره (Sheet 7: مفيش 12 و14 مكررة):
            أي سؤال Q: مرقّم أو عنوان PART ينهي إجابة اللي قبله. */
         var isNextQ = /^\s*\d{1,4}\s*[\).]\s*(?:q|question|سؤال)\s*[:：]/i.test(line) ||
-          SECTION_RE.test(line) || isSectionHeaderLine(line);
+          SECTION_RE.test(line) || isSectionHeaderLine(line) ||
+          (sectionKind === "essayWriting" && CHOICE_RE.test(line) &&
+           LETTER_TO_INDEX[String(line.match(CHOICE_RE)[1]).toLowerCase()] <= 3);
         if (!isNextQ) continue;
         inEssayAnswer = false;
       }
-      if (justSection && !QUESTION_RE.test(line) && !QUESTION_WORD_RE.test(line) &&
+      if (justSection && sectionKind !== "essayWriting" && line.length < 60 &&
+          !QUESTION_RE.test(line) && !QUESTION_WORD_RE.test(line) &&
           !CHOICE_RE.test(line)) {
         currentSection = clean(currentSection + " " + stripMarks(line));
         continue;
@@ -464,6 +477,24 @@
       var ans = line.match(ANSWER_RE);
       if (ans && current) { applyAnswerText(current, ans[1]); continue; }
 
+      if (sectionKind === "essayWriting") {
+        var promptM = line.match(CHOICE_RE);
+        if (promptM && LETTER_TO_INDEX[String(promptM[1]).toLowerCase()] <= 3 &&
+            promptM[3].length > 15) {
+          /* A-/B-/C-/D- موضوعات مقال، والمقال النموذجي اللي بعدها إجابة
+             ما تدخلش الامتحان ولا اختيارات السؤال اللي قبل القسم */
+          newQuestion(promptM[3], 0);
+          current.kind = "essay"; current.qStyle = true;
+          if (/[؟?.]\s*$/.test(promptM[3]) && promptM[3].length > 60) inEssayAnswer = true;
+          continue;
+        }
+        if (current && current.kind === "essay" && !inEssayAnswer) {
+          current.text = clean(current.text + " " + line);
+          if (/[؟?.]\s*$/.test(line)) inEssayAnswer = true;
+          continue;
+        }
+        if (!current) continue; /* فقرة مقال نموذجي من غير موضوع */
+      }
       var choice = line.match(CHOICE_RE);
       var inline = splitInlineChoices(line);
       if (inline && inline.length >= 2 && current &&
@@ -482,6 +513,18 @@
         current.kind = "essay";
         current.text = clean((current.text ? current.text + " " : "") +
           "(" + String(choice[1]).toLowerCase() + ") " + stripMarks(choice[3]));
+        continue;
+      }
+      if (choice && current && LETTER_TO_INDEX[String(choice[1]).toLowerCase()] != null &&
+          LETTER_TO_INDEX[String(choice[1]).toLowerCase()] < current.choices.length &&
+          current.choices[LETTER_TO_INDEX[String(choice[1]).toLowerCase()]] &&
+          cleanChoiceText(choice[3]).length > 40 &&
+          cleanChoiceText(choice[3]) !== cleanChoiceText(current.choices[LETTER_TO_INDEX[String(choice[1]).toLowerCase()]])) {
+        /* حرف اختيار بيتكرر من الأول (A بعد A-D) = قسم/موضوع جديد،
+           مش تعديل لاختيار السؤال الحالي: ما نكتبش فوق الاختيار */
+        pushCurrent(); inEssayAnswer = false;
+        newQuestion(choice[3], 0);
+        current.kind = "essay"; current.qStyle = true;
         continue;
       }
       if (choice && current && LETTER_TO_INDEX[String(choice[1]).toLowerCase()] != null &&
@@ -571,6 +614,11 @@
           current.text = clean(current.text + " " + line);
         }
         continue;
+      }
+      if (current && current.choices.length >= 4 && line.length > 80 &&
+          nextChoiceIndex(li) < 0) {
+        /* فقرة قراءة/مقال بعد سؤال مكتمل الاختيارات: مش تكملة اختيار */
+        pushCurrent(); continue;
       }
       if (current && current.choices.length >= 1 && line.length > 0) {
         if (appendColumnWrap(line)) continue;
