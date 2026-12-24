@@ -183,4 +183,15 @@ const appJs = read("app.js");
 assert.ok(appJs.includes("controllerchange"));
 assert.ok(appJs.includes('updateViaCache:"none"'));
 
+// Round 4: activated tier-1 card must stay inside. Gate derives access from
+// entitlements union access summary; empty/failed entitlement query never
+// wipes access; redeem enters immediately on allowed landing tab.
+assert.ok(student.includes("floosApplyEntitlements"));
+assert.ok(student.includes("floosRecomputeAccess"));
+assert.ok(student.includes("if (!(entList || []).length) return true;"));
+assert.ok(student.includes("openTab(floosLandingTab())"));
+assert.ok(student.includes('id="floosLockEnter"') || read("index.html").includes('id="floosLockEnter"'));
+assert.equal(L.floosHasAnyAccess({ floosEnabled: true }, { upload: true, examsOwn: true }), true);
+assert.equal(L.floosCanUse({ floosEnabled: true }, { upload: true, examsOwn: true }, "audio"), false);
+
 console.log("floos-cards: all assertions passed");
