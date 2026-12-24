@@ -63,7 +63,9 @@ if(origParse){
    var alt=origParse(String(text||""));
    if(alt&&(!qs||alt.length>qs.length))qs=alt;
   }
+  var skippedBefore=(qs&&qs.skippedEssay)||0;
   qs=(qs||[]).concat(fillBlanks);
+  qs.skippedEssay=skippedBefore;
   return postProcess(qs);
  };
 }
@@ -468,8 +470,10 @@ async function aiStructureText(text,onProgress){
   got.forEach(function(q){
    if(!q||!q.text)return;
    var qtext=String(q.text).replace(/^\s*(?:q|question|سؤال)\s*[:：\-]\s*/i,"").trim();
-   var key=qtext.toLowerCase().slice(0,90);
-   if(!qtext||seen[key])return;seen[key]=1;
+   /* من غير حذف مكرر: نفس نص المسألة بيتكرر فعلًا في شيتات
+      (Find thevenin's… أربع مرات برسومات مختلفة)، والدفعات
+      مش متداخلة فالمكرر هنا سؤال حقيقي تاني */
+   if(!qtext)return;
    var choices=Array.isArray(q.choices)?q.choices.map(String).filter(Boolean):[];
    var item;
    if(q.type==="essay"||choices.length<2)
@@ -520,7 +524,7 @@ window.extractQuestionsFromFile=async function(file,onProgress){
  qs=postProcess(qs||[]);
  /* صفر أو قليل جدًا = الذكاء الاصطناعي يطلّع الأسئلة من النص الخام
     (طبقة نص PDF أو OCR أو أي صيغة)، مش طريق مسدود */
- var tooFew=qs.length<2||((qs.skippedEssay||0)>qs.length&&qs.length<5);
+ var tooFew=qs.length<2||((qs.skippedEssay||0)>=4&&(qs.skippedEssay||0)>qs.length/2);
  if(tooFew){
   var rawText=window.__lastExtractedText||"";
   if(rawText.replace(/\s/g,"").length<40&&

@@ -51,8 +51,24 @@
     return /^(?:part\s*[\dIVXivx]+\s*[:：\-—]?\s*)?(?:true\s*(?:\/|or|and|&)?\s*false|multiple\s*choice|mcqs?|essay|short\s*answer|fill\s*in(?:\s*the)?\s*blanks?)\s*questions?$/i.test(t) ||
       /^(?:true\s*(?:\/|or)\s*false|multiple\s*choice|essay\s*questions?)$/i.test(t);
   }
+  /* عنوان قسم مرقّم («8. Norton's theorem» / «3. Nodal Analysis») ممكن
+     يتسرب في آخر نص السؤال اللي قبله من ترتيب نص PDF، أو ييجي سطر لوحده
+     قبل أسئلة القسم وترقيمها بيبدأ من 1. العنوان مش سؤال أبدًا. */
+  var TOPIC_HEADING_RE = /^(?:[A-Z]{2,}(?:\s*&\s*[A-Z]{2,})?|[\w'’\-]+(?:\s+[\w'’\-&]+){0,5}\s+(?:theorem|analysis|connections?|transformation|techniques?|methods?|laws?|circuits?|networks?|systems?|equations?|problems?))$/i;
+  function isTopicHeadingText(t) {
+    t = clean(t).replace(/[:：\-—]+$/, "");
+    return t.length >= 3 && t.length <= 70 && !/[؟?]/.test(t) &&
+      !/^(?:find|calculate|determine|solve|compute|obtain|using|use|what|which|how|why|explain|define|describe|list|state|compare|discuss|draw|derive|prove|show|verify|evaluate|analy[sz]e|classify|give|name|اشرح|احسب|أوجد|اوجد|اذكر|قارن|عرّف|عرف)/i.test(t) &&
+      TOPIC_HEADING_RE.test(t);
+  }
+  function stripTrailingTopicHeading(text) {
+    var t = clean(text);
+    var m = t.match(/^(.{8,}?)\s+\d{1,3}\s*[\).]\s+(.+)$/);
+    if (m && isTopicHeadingText(m[2])) return clean(m[1]);
+    return t.replace(/\s+(?:Electrical Circuits Analysis\s+Sheet|Sheet)\s*$/i, "").trim();
+  }
   function cleanChoiceText(value) {
-    var t = stripMarks(value).replace(/\u2212/g, "-");
+    var t = stripTrailingTopicHeading(stripMarks(value).replace(/\u2212/g, "-"));
     t = clean(t.replace(HEADER_PHRASE_RE, " "));
     t = t.replace(/\s*(?:J\w*\\?\s*)?DELTA\s+UNIVERSITY[\s\S]*$/i, "")
          .replace(/\s+\S{0,5}ELTA\s+\S*UNIVERSITY[\s\S]*$/i, "")
@@ -216,7 +232,7 @@
 
     function pushCurrent() {
       if (!current) return;
-      current.text = stripMarks(current.text);
+      current.text = stripTrailingTopicHeading(stripMarks(current.text));
       var choices = [], choiceLabels = [], correctIndex = -1;
       for (var index = 0; index < current.choices.length; index++) {
         /* حافظ على موضع الحرف: لو ضاع اختيار b وبقي c/d، لا نزيح c إلى موضع b
@@ -243,7 +259,9 @@
         }
         questions.push(current);
       } else if (current.text && wasExplicit &&
-          (kind === "essay" || /^(?:define|discuss|describe|explain|list|mention|compare|contrast|differentiate|enumerate|find|solve|calculate|determine|compute|derive|prove|draw|sketch|design|analy[sz]e|evaluate|obtain|show|verify|state|classify|what|why|how|when|where|which|briefly|illustrate|distinguish|give|name|outline|summari[sz]e|اشرح|ناقش|عرّف|عرف|اذكر|قارن|احسب|أوجد|اوجد|حل|ارسم|صمم|برهن|استنتج|بين|أثبت|اثبت)(?:\b|\s)/i.test(current.text) || /[؟?]\s*$/.test(current.text))) {
+          (kind === "essay" || /^(?:define|discuss|describe|explain|list|mention|compare|contrast|differentiate|enumerate|find|solve|calculate|determine|compute|derive|prove|draw|sketch|design|analy[sz]e|evaluate|obtain|show|verify|state|classify|what|why|how|when|where|which|briefly|illustrate|distinguish|give|name|outline|summari[sz]e|using|use|apply|for|given|refer|with|اشرح|ناقش|عرّف|عرف|اذكر|قارن|احسب|أوجد|اوجد|حل|ارسم|صمم|برهن|استنتج|بين|أثبت|اثبت)(?:\b|\s)/i.test(current.text) ||
+           /\b(?:find|calculate|determine|obtain|compute|solve|derive|evaluate)\b/i.test(current.text.slice(0, 120)) ||
+           /[؟?]\s*$/.test(current.text))) {
         /* المقالي يدخل بمجال إجابة بس، من غير إجابة جاهزة ولا درجة اختياري */
         current.type = "essay"; current.choices = []; current.correctIndex = -1;
         delete current.choiceLabels;
@@ -259,7 +277,9 @@
                   explicit: true, sourceNumber: sourceNumber || 0, section: currentSection, kind: sectionKind };
       if (pendingEssayMarks) { current.marks = pendingEssayMarks; pendingEssayMarks = 0; }
       /* سؤال Q: مقالي: (a)/(b) أجزاء سؤال مش اختيارات */
-      var inline = /^\s*(?:q|question|سؤال)\s*[:：]/i.test(qtext) ? null : splitInlineChoices(qtext);
+      var inline = /^\s*(?:q|question|سؤال)\s*[:：]/i.test(qtext) ||
+        /^\s*[a-hA-H]\s*[\).]\s*(?:find|calculate|determine|how|what|obtain|compute)/i.test(qtext)
+        ? null : splitInlineChoices(qtext);
       if (inline && inline.length >= 2) {
         // السؤال نفسه قبل أول اختيار
         var firstAt = qtext.search(/(?:^|\s)[\uE001✓✔☑✅]?\s*[\(\[]?\s*[أاaA]\s*[\)\]\.\-:：]\s*/);
@@ -359,6 +379,7 @@
       line = line.replace(/\s*\|?\s*\S{0,4}DELTA\s+UNIVERSITY[\s\S]*$/i, "").trim();
       if (!line) continue;
       if (/^[-_—–=·.\s]{8,}$/.test(line)) continue; /* سطور إجابة منقطة في الشيت */
+      if (/^(?:Electrical Circuits Analysis\s+Sheet|Sheet)$/i.test(line)) continue;
       if (/^\d{1,4}$/.test(line)) continue; /* رقم صفحة لوحده */
       if (/^\d+\s*\|\s*P\s*a\s*g\s*e$/i.test(line)) continue; /* تذييل صفحة */
       if (/^LECTURE\s+\d+\s+OF\s+\d+/i.test(line)) { pushCurrent(); flushTF(); sectionKind = ""; continue; }
@@ -454,6 +475,15 @@
         });
         continue;
       }
+      if (choice && current && current.choices.length === 0 &&
+          (!current.text || current.kind === "essay" || /^\([a-h]\)/i.test(current.text)) &&
+          /^(?:find|calculate|determine|how|what|obtain|compute|solve)/i.test(choice[3])) {
+        /* أجزاء مسألة (a)/(b)/(c) مش اختيارات: «4.» ثم a. Find… b. Find… */
+        current.kind = "essay";
+        current.text = clean((current.text ? current.text + " " : "") +
+          "(" + String(choice[1]).toLowerCase() + ") " + stripMarks(choice[3]));
+        continue;
+      }
       if (choice && current && LETTER_TO_INDEX[String(choice[1]).toLowerCase()] != null &&
           LETTER_TO_INDEX[String(choice[1]).toLowerCase()] <= current.choices.length + 1 &&
           current.choices.length < 8) {
@@ -483,13 +513,37 @@
         }
         continue;
       }
+      var bareQ = line.match(/^\s*(\d{1,4})\s*[\).]\s*$/);
+      if (bareQ) {
+        /* «4.» لوحدها والأجزاء a/b/c في الأسطر اللي بعدها */
+        newQuestion("", parseInt(bareQ[1], 10));
+        current.kind = "essay"; current.qStyle = true;
+        continue;
+      }
       var qm = line.match(QUESTION_RE);
       if (qm && qm[2].length > 2) {
+        /* عنوان قسم مرقّم والسؤال اللي بعده مرقّم من جديد (1.):
+           «8. Norton's theorem» ثم «1. Find Norton…» — العنوان قسم */
+        var afterHeading = (lines[li + 1] || "").match(QUESTION_RE);
+        if (isTopicHeadingText(qm[2]) && afterHeading) {
+          pushCurrent(); flushTF(); inEssayAnswer = false;
+          currentSection = stripMarks(qm[2]); sectionKind = "";
+          continue;
+        }
+        /* عنوان ملزوق في أول السؤال في نفس السطر:
+           «8. Norton's theorem 1. Find Norton…» */
+        var joined = qm[2].match(/^(.{3,70}?)\s+(\d{1,4})\s*[\).]\s+(.+)$/);
+        if (joined && isTopicHeadingText(joined[1])) {
+          pushCurrent(); flushTF(); inEssayAnswer = false;
+          currentSection = stripMarks(joined[1]); sectionKind = "";
+          newQuestion(joined[3], parseInt(joined[2], 10));
+          continue;
+        }
         /* عنوان قسم مرقّم («1. KVL & KCL») والسؤال اللي بعده بنفس الرقم:
            العنوان قسم مش سؤال، والسؤال الحقيقي هو اللي بعده */
         var nextQ = (lines[li + 1] || "").match(QUESTION_RE);
         if (nextQ && parseInt(nextQ[1], 10) === parseInt(qm[1], 10) &&
-            qm[2].length < 60 && !/[؟?]/.test(qm[2])) {
+            isTopicHeadingText(qm[2])) {
           pushCurrent(); flushTF(); currentSection = stripMarks(qm[2]).replace(/^[:：\-\s]+/, "");
           sectionKind = ""; continue;
         }
