@@ -235,7 +235,7 @@
       if (!current.section) delete current.section;
       current.correctIndex = correctIndex;
       var wasExplicit = current.explicit; delete current.explicit;
-      var kind = current.kind; delete current.kind;
+      var kind = current.kind; delete current.kind; delete current.qStyle;
       if (current.text && current.choices.length >= 2) {
         current.type = "objective";
         if (!current.sourceNumber) {
@@ -243,7 +243,7 @@
         }
         questions.push(current);
       } else if (current.text && wasExplicit &&
-          (kind === "essay" || /^(?:define|discuss|describe|explain|list|mention|compare|contrast|differentiate|enumerate|find|solve|calculate|determine|compute|derive|prove|draw|sketch|design|analy[sz]e|evaluate|obtain|show|verify|اشرح|ناقش|عرّف|عرف|اذكر|قارن|احسب|أوجد|اوجد|حل|ارسم|صمم|برهن|استنتج|بين|أثبت|اثبت)(?:\b|\s)/i.test(current.text) || /[؟?]\s*$/.test(current.text))) {
+          (kind === "essay" || /^(?:define|discuss|describe|explain|list|mention|compare|contrast|differentiate|enumerate|find|solve|calculate|determine|compute|derive|prove|draw|sketch|design|analy[sz]e|evaluate|obtain|show|verify|state|classify|what|why|how|when|where|which|briefly|illustrate|distinguish|give|name|outline|summari[sz]e|اشرح|ناقش|عرّف|عرف|اذكر|قارن|احسب|أوجد|اوجد|حل|ارسم|صمم|برهن|استنتج|بين|أثبت|اثبت)(?:\b|\s)/i.test(current.text) || /[؟?]\s*$/.test(current.text))) {
         /* المقالي يدخل بمجال إجابة بس، من غير إجابة جاهزة ولا درجة اختياري */
         current.type = "essay"; current.choices = []; current.correctIndex = -1;
         delete current.choiceLabels;
@@ -255,10 +255,11 @@
     }
     function newQuestion(qtext, sourceNumber) {
       pushCurrent(); inEssayAnswer = false;
-      current = { text: clean(qtext), choices: [], choiceLabels: [], correctIndex: -1,
+      current = { text: clean(String(qtext||"").replace(/^\s*(?:q|question|سؤال)\s*[:：\-]\s*/i, "")), choices: [], choiceLabels: [], correctIndex: -1,
                   explicit: true, sourceNumber: sourceNumber || 0, section: currentSection, kind: sectionKind };
       if (pendingEssayMarks) { current.marks = pendingEssayMarks; pendingEssayMarks = 0; }
-      var inline = splitInlineChoices(qtext);
+      /* سؤال Q: مقالي: (a)/(b) أجزاء سؤال مش اختيارات */
+      var inline = /^\s*(?:q|question|سؤال)\s*[:：]/i.test(qtext) ? null : splitInlineChoices(qtext);
       if (inline && inline.length >= 2) {
         // السؤال نفسه قبل أول اختيار
         var firstAt = qtext.search(/(?:^|\s)[\uE001✓✔☑✅]?\s*[\(\[]?\s*[أاaA]\s*[\)\]\.\-:：]\s*/);
@@ -363,8 +364,19 @@
       if (/^LECTURE\s+\d+\s+OF\s+\d+/i.test(line)) { pushCurrent(); flushTF(); sectionKind = ""; continue; }
       if (/^\d+\s*MCQ\b/i.test(line) || /^Lecture\s+\d+\b.*\bMCQ\b/i.test(line)) continue;
       if (/^Contents\b/i.test(line) || /^Lectures\s+MCQ\b/i.test(line)) continue;
-      if (KEY_HEADER_RE.test(line) && line.length < 100) { inKey = true; continue; }
-      if (inKey) { keyLines.push(line); continue; }
+      /* عنوان الملف نفسه («Lecture 10 — Model Answer Key») مش مفتاح إجابات
+         في آخر الملف؛ لو اعتبرناه مفتاحًا الملف كله بيضيع. */
+      if (KEY_HEADER_RE.test(line) && line.length < 100 &&
+          !/lecture|sheet|questions?\s*\+|model answers\b/i.test(line) &&
+          (/^(?:final\s+)?(?:answer|solutions?)\s*key\b/i.test(line) ||
+           /^(?:مفتاح|نموذج)\s*الإجاب/i.test(line) ||
+           /^Q#\s+Choice/i.test(line) || /الإجابات\s*الصحيحة\s*[:：]?$/i.test(line))) {
+        inKey = true; continue;
+      }
+      if (inKey) {
+        if (/^\s*\d{1,4}\s*[\).]\s*(?:q|question|سؤال)\s*[:：]/i.test(line)) inKey = false;
+        else { keyLines.push(line); continue; }
+      }
       if (FOOTER_RE.test(line)) continue;
       if (isSectionHeaderLine(line)) {
         /* عنوان متسرب في نص سؤال اختياري (بين اختياراته): يتخطى بس،
@@ -383,7 +395,8 @@
         pushCurrent(); flushTF(); inEssayAnswer = false;
         currentSection = stripMarks(line); justSection = true;
         sectionKind = /essay|short answer|مقال/i.test(line) ? "essay"
-          : /true\s*(?:\/|or|and|&)?\s*false/i.test(line) ? "tf" : "mcq";
+          : /true\s*(?:\/|or|and|&)?\s*false/i.test(line) ? "tf"
+          : /multiple\s*choice|mcqs?/i.test(line) ? "mcq" : "";
         continue;
       }
       if (/^No\.?\s+Statement\s+Answer/i.test(line)) { sectionKind = "tf"; continue; }
@@ -404,11 +417,20 @@
         }
         continue;
       }
-      if ((sectionKind === "essay" || (current && !current.choices.length)) && /^Answer\s*:/i.test(line)) { inEssayAnswer = true; continue; }
+      var ansHead = line.match(/^(?:Answer|Solution|Model answer)\s*[:：]\s*(.*)$/i);
+      if (ansHead && current && (sectionKind === "essay" || !current.choices.length ||
+          (current.qStyle && (ansHead[1].length === 0 || ansHead[1].length > 25)))) {
+        /* سؤال Q: مقالي وإجابته النموذجية بعده: أجزاء (a)/(b) في نص السؤال
+           مش اختيارات، والإجابة والترجمة ما يدخلوش الامتحان */
+        if (current.qStyle) { current.kind = "essay"; current.choices = []; current.choiceLabels = []; }
+        inEssayAnswer = true; continue;
+      }
       if (inEssayAnswer) {
-        var nextEssay = line.match(QUESTION_RE);
-        var expected = current && current.sourceNumber ? current.sourceNumber + 1 : 0;
-        if (!nextEssay || parseInt(nextEssay[1], 10) !== expected) continue;
+        /* ترقيم الشيتات ممكن ينقص رقم أو يكرره (Sheet 7: مفيش 12 و14 مكررة):
+           أي سؤال Q: مرقّم أو عنوان PART ينهي إجابة اللي قبله. */
+        var isNextQ = /^\s*\d{1,4}\s*[\).]\s*(?:q|question|سؤال)\s*[:：]/i.test(line) ||
+          SECTION_RE.test(line) || isSectionHeaderLine(line);
+        if (!isNextQ) continue;
         inEssayAnswer = false;
       }
       if (justSection && !QUESTION_RE.test(line) && !QUESTION_WORD_RE.test(line) &&
@@ -471,7 +493,9 @@
           pushCurrent(); flushTF(); currentSection = stripMarks(qm[2]).replace(/^[:：\-\s]+/, "");
           sectionKind = ""; continue;
         }
-        newQuestion(qm[2], parseInt(qm[1], 10)); continue;
+        newQuestion(qm[2], parseInt(qm[1], 10));
+        if (/^\s*(?:q|question|سؤال)\s*[:：]/i.test(qm[2])) current.qStyle = true;
+        continue;
       }
       var sm = line.match(QUESTION_WORD_RE);
       if (sm) {

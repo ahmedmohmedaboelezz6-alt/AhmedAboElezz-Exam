@@ -222,6 +222,7 @@
       var line = Array.prototype.map.call(p.childNodes || [], nodeText).join("");
       if (line.trim()) lines.push(line.trim());
     });
+    window.__lastExtractedText = lines.join("\n");
     return window.ExamParser.parseTextToQuestions(lines.join("\n"));
   }
 
@@ -517,6 +518,7 @@
         });
       }
       var text = pagesText.join("\n");
+      window.__lastExtractedText = text;
       var questions = window.ExamParser.parseTextToQuestions(text);
       /* ملفات زي بنك الأسئلة: الإجابة الصح والمقالي مرسومين كخطوط/صور
          بره طبقة النص، فالاختيار الصح يضيع والمقالي ما يظهرش خالص.
@@ -559,6 +561,7 @@
           incomplete.failedPages = ocrResult.failedPages;
           throw incomplete;
         }
+        window.__lastExtractedText = text + "\n" + (ocrResult.text || "");
         var ocrQuestions = window.ExamParser.parseTextToQuestions(ocrResult.text);
         var merged = window.ExamParser.mergeOcrQuestions(ocrQuestions, questions);
         var scoreOf = function (list) {
