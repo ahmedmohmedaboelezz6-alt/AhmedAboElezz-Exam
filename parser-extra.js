@@ -418,35 +418,72 @@ async function importMissingAnswers(qs,onProgress){
    دفعات ويرجع JSON أسئلة منظمة، من غير اختراع إجابات */
 async function aiStructureText(text,onProgress){
  var raw=String(text||"").trim();
- if(raw.length<40||!navigator.onLine)return [];
- var chunks=[];
- for(var i=0;i<raw.length&&chunks.length<4;i+=6000)chunks.push(raw.slice(i,i+6000));
- var out=[];
+ window.__lastExtractedText=raw;
+ if(raw.length<40)return [];
+ if(!navigator.onLine){var off=new Error("ai-offline");off.code="ai-offline";throw off}
+ /* دفعات على حدود الأسطر عشان السؤال ما يتقطعش في النص */
+ var chunks=[],cur="";
+ raw.split("\n").forEach(function(line){
+  if(cur.length+line.length>5200&&cur){chunks.push(cur);cur=""}
+  cur+=line+"\n";
+ });
+ if(cur.trim())chunks.push(cur);
+ chunks=chunks.slice(0,16);
+ var out=[],seen={},lastError=null;
  for(var c=0;c<chunks.length;c++){
-  if(onProgress)onProgress(c,chunks.length,"النمط مش واضح، بننظّم الأسئلة بالذكاء الاصطناعي… "+(c+1)+" من "+chunks.length);
-  try{
-   var ctrl=new AbortController(),timer=setTimeout(function(){ctrl.abort()},20000);
-   var res=await fetch("https://text.pollinations.ai/openai",{method:"POST",signal:ctrl.signal,
-    headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({model:"openai-fast",messages:[{role:"user",content:
-     "Extract exam questions from this text in file order. Reply ONLY a JSON array: "+
-     "[{\"text\":\"question\",\"choices\":[\"a\",\"b\"],\"correctIndex\":0,\"type\":\"objective\"}] "+
-     "Use type essay with choices [] for essay/short-answer. correctIndex -1 if the correct answer is not marked in the text; never guess. Keep symbols and numbers exact.\n\n"+chunks[c]}]})});
-   clearTimeout(timer);
-   if(!res.ok)break;
-   var data=await res.json();
-   var m=String(((data.choices||[])[0]||{}).message&&data.choices[0].message.content||"").match(/\[[\s\S]*\]/);
-   if(!m)continue;
-   JSON.parse(m[0]).forEach(function(q){
-    if(!q||!q.text)return;
-    var choices=Array.isArray(q.choices)?q.choices.map(String).filter(Boolean):[];
-    if(q.type==="essay"||choices.length<2)out.push({text:String(q.text),choices:[],correctIndex:-1,type:"essay"});
-    else out.push({text:String(q.text),choices:choices,
-      correctIndex:(typeof q.correctIndex==="number"&&q.correctIndex>=0&&q.correctIndex<choices.length)?q.correctIndex:-1,
-      type:"objective"});
-   });
-  }catch(e){break}
+  if(onProgress)onProgress(c,chunks.length,
+   "الذكاء الاصطناعي بيطلّع الأسئلة… جزء "+(c+1)+" من "+chunks.length);
+  var got=null;
+  for(var attempt=0;attempt<2&&!got;attempt++){
+   try{
+    var ctrl=new AbortController(),timer=setTimeout(function(){ctrl.abort()},30000);
+    var res=await fetch("https://text.pollinations.ai/openai",{method:"POST",signal:ctrl.signal,
+     headers:{"Content-Type":"application/json"},
+     body:JSON.stringify({model:"openai-fast",messages:[{role:"user",content:
+      "Extract EVERY exam question from this text, in file order. Reply ONLY a JSON array: "+
+      "[{\"n\":1,\"text\":\"question\",\"choices\":[\"a\",\"b\"],\"correctIndex\":0,\"type\":\"objective\"}] "+
+      "Rules: (1) Model Answer Key / sheet style: each numbered problem (e.g. '1. Q: ...') followed by 'Answer:'/'Solution:' and possibly an Arabic translation (الترجمة) is ONE essay question: text = the question only, type essay, choices [], correctIndex -1; NEVER include the model answer or its translation in the question. "+
+      "(2) MCQ with an answer key table or marked answer: type objective, choices in order, correctIndex = the keyed/marked choice. "+
+      "(3) correctIndex -1 if the correct answer is not marked in the text; never guess or invent questions/answers beyond the text. "+
+      "(4) Keep symbols, numbers, minus signs and units exact. n = the question number printed in the file if any.\n\n"+chunks[c]}]})});
+    clearTimeout(timer);
+    if(res.status===402||res.status===429){var qe=new Error("ai-quota");qe.code="ai-quota";throw qe}
+    if(!res.ok)throw new Error("ai-"+res.status);
+    var data=await res.json();
+    var content=String(((data.choices||[])[0]||{}).message&&data.choices[0].message.content||"");
+    if(/quota|rate.?limit|api.?key/i.test(content)){var qe2=new Error("ai-quota");qe2.code="ai-quota";throw qe2}
+    var m=content.match(/\[[\s\S]*\]/);if(!m)throw new Error("ai-parse");
+    got=JSON.parse(m[0]);
+   }catch(e){
+    lastError=e;
+    if(e&&e.code==="ai-quota")break;
+    await new Promise(function(r){setTimeout(r,800)});
+   }
+  }
+  if(!got){
+   /* جزء فشل: اللي طلع قبل كده يفضل، ونكمّل باقي الأجزاء */
+   if(lastError&&lastError.code==="ai-quota")break;
+   continue;
+  }
+  got.forEach(function(q){
+   if(!q||!q.text)return;
+   var qtext=String(q.text).replace(/^\s*(?:q|question|سؤال)\s*[:：\-]\s*/i,"").trim();
+   var key=qtext.toLowerCase().slice(0,90);
+   if(!qtext||seen[key])return;seen[key]=1;
+   var choices=Array.isArray(q.choices)?q.choices.map(String).filter(Boolean):[];
+   var item;
+   if(q.type==="essay"||choices.length<2)
+    item={text:qtext,choices:[],correctIndex:-1,type:"essay"};
+   else item={text:qtext,choices:choices,
+     correctIndex:(typeof q.correctIndex==="number"&&q.correctIndex>=0&&q.correctIndex<choices.length)?q.correctIndex:-1,
+     type:"objective"};
+   if(q.n&&+q.n>0){item.number=+q.n;item.sourceNumber=+q.n}
+   out.push(item);
+  });
+  if(onProgress)onProgress(c+1,chunks.length,
+   "الذكاء الاصطناعي بيطلّع الأسئلة… طلع "+out.length+" سؤال لحد دلوقتي");
  }
+ if(!out.length&&lastError)throw lastError;
  return postProcess(out);
 }
 window.extractQuestionsFromFile=async function(file,onProgress){
@@ -481,11 +518,26 @@ window.extractQuestionsFromFile=async function(file,onProgress){
  }
  else qs=await origExtract(file,onProgress);
  qs=postProcess(qs||[]);
- if(qs.length<2&&["txt","text","md","markdown","html","htm","rtf","xml","csv","json","log","tex","latex"].indexOf(ext)>=0){
-  try{
-   var aiQs=await aiStructureText(decodeText(await file.arrayBuffer()),onProgress);
-   if(aiQs.length>qs.length)qs=aiQs;
-  }catch(e){/* التنظيم اختياري */}
+ /* صفر أو قليل جدًا = الذكاء الاصطناعي يطلّع الأسئلة من النص الخام
+    (طبقة نص PDF أو OCR أو أي صيغة)، مش طريق مسدود */
+ var tooFew=qs.length<2||((qs.skippedEssay||0)>qs.length&&qs.length<5);
+ if(tooFew){
+  var rawText=window.__lastExtractedText||"";
+  if(rawText.replace(/\s/g,"").length<40&&
+     ["txt","text","md","markdown","html","htm","rtf","xml","csv","json","log","tex","latex","yaml","yml","srt","vtt","org","wiki"].indexOf(ext)>=0){
+   try{rawText=decodeText(await file.arrayBuffer())}catch(e){}
+  }
+  if(rawText.replace(/\s/g,"").length>=40){
+   try{
+    var aiQs=await aiStructureText(rawText,onProgress);
+    if(aiQs.length>qs.length)qs=aiQs;
+   }catch(e){
+    window.__lastAiExtractError=e&&e.code?e.code:"ai-failed";
+    if(onProgress)onProgress(0,0,e&&e.code==="ai-quota"
+     ?"حد الذكاء الاصطناعي اليومي خلص، دوس إعادة المحاولة بعد شوية"
+     :"الذكاء الاصطناعي ما قدرش يطلّع الأسئلة دلوقتي، دوس إعادة المحاولة");
+   }
+  }
  }
  try{qs=await importMissingAnswers(qs,onProgress)}catch(e){/* من غير نت تفضل للإدارة */}
  return qs;

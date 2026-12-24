@@ -3928,8 +3928,13 @@
           });
       }
       if (!extracted.length) {
-        $("uploadStatus").textContent = "معرفناش نطلّع أسئلة من الملف ده، جرّب ترفعه تاني";
+        $("uploadStatus").textContent = "معرفناش نطلّع أسئلة من الملف ده حتى بالذكاء الاصطناعي، دوس إعادة المحاولة وهيحاول تاني من غير ما ترفع الملف من جديد";
         toast("معرفناش نطلّع أسئلة من الملف ده", true);
+        var retryAi = document.createElement("button");
+        retryAi.type = "button"; retryAi.textContent = "🔁 إعادة المحاولة بالذكاء الاصطناعي";
+        retryAi.style.cssText = "display:block;margin:10px auto;padding:12px 22px;border-radius:999px;font-weight:700;cursor:pointer";
+        retryAi.onclick = function () { retryAi.remove(); button.click(); };
+        $("uploadStatus").after(retryAi);
         return;
       }
       /* الأسئلة اللي ما اتكشفتش إجابتها ما تدخلش الاختبار، وننبّه بالعدد بس */
