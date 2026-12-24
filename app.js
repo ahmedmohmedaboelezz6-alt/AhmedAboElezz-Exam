@@ -54,6 +54,7 @@ function loadLibraryData(){
 }
 function openLibrary(){
  ensureLibraryTab();ensureAssistantTab();
+ if(window.__floosCanUse&&!window.__floosCanUse("assistant")){openAssistant();return}
  loadLibraryData().then(function(lib){
   var c=document.getElementById("libCount");
   if(c&&lib)c.textContent="المكتبة فيها "+lib.count.toLocaleString("ar-EG")+
@@ -169,9 +170,21 @@ function ensureAssistantTab(){
 }
 function openAssistant(){
  ensureAssistantTab();
+ var locked=window.__floosCanUse&&!window.__floosCanUse("assistant");
+ var sec=document.getElementById("tab-assistant");
+ if(locked&&sec&&!sec.dataset.floosLocked){
+  sec.dataset.floosLocked="1";sec.dataset.floosHtml=sec.innerHTML;
+  sec.innerHTML="<h2>🤖 مساعد ذكي</h2><div class='floos-locked-panel'>🔐 <strong>المساعد الذكي مقفول ببطاقة فلوس</strong><div>شوف البطاقات والأسعار واطلب التفعيل.</div><button type='button' id='aiFloosOpen'>شوف البطاقات واطلب التفعيل</button></div>";
+  var b=document.getElementById("aiFloosOpen");
+  if(b)b.onclick=function(){var t=document.querySelector('.tabs button[data-tab="flos"]');if(t)t.click();window.scrollTo({top:0,behavior:"smooth"})};
+ }else if(!locked&&sec&&sec.dataset.floosLocked){
+  delete sec.dataset.floosLocked;sec.innerHTML=sec.dataset.floosHtml||sec.innerHTML;
+  /* إعادة ربط أزرار الشات بعد رجوع المحتوى */
+  var send=document.getElementById("aiSend");if(send)send.onclick=sendAi;
+ }
  document.querySelectorAll(".tabs button").forEach(function(b){b.classList.toggle("active",b.dataset.tab==="assistant")});
  document.querySelectorAll("[data-shell-tab]").forEach(function(b){b.classList.toggle("active",b.dataset.shellTab==="assistant")});
- ["exams","upload","messages","results","suggest","library"].forEach(function(t){
+ ["exams","upload","messages","results","mistakes","suggest","library","flos"].forEach(function(t){
   var el=document.getElementById("tab-"+t);if(el)el.classList.add("hidden")});
  document.getElementById("tab-assistant").classList.remove("hidden");
  syncBottom("assistant");
@@ -428,6 +441,7 @@ async function wikiAi(q){
  return null;
 }
 async function sendAi(){
+ if(window.__floosCanUse&&!window.__floosCanUse("assistant")){openAssistant();return}
  var input=document.getElementById("aiInput"),q=input.value.trim();
  if(!q)return;
  input.value="";addAiMsg("me",q);

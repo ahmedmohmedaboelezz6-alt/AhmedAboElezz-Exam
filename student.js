@@ -4,6 +4,16 @@
   var L = window.ExamLogic;
   var me = null;              // {uid, name, universityId, level, blocked, sessionVersion}
   var settings = L.defaultSettings();
+  try {
+    var cachedFloos = JSON.parse(localStorage.getItem("examFloosSettings") || "null");
+    if (cachedFloos) settings = L.normalizeSettings(Object.assign({}, settings, cachedFloos));
+  } catch (e) {}
+  var floosCards = [], floosRequests = {}, floosEntitlements = {};
+  var floosAccessFeatures = {}, floosAccessAttempts = null;
+  var floosUnsubs = [], floosSubscribedUid = "", floosStateReady = false;
+  var floosLastSignature = "", appEntered = false, floosJustFinishedResultId = "";
+  var settingsReadyResolve = null;
+  var settingsReady = new Promise(function (resolve) { settingsReadyResolve = resolve; });
   var exams = [];
   var myResults = [];
   var pickedFile = null;
@@ -119,7 +129,7 @@
   }
   function clearSubs() {
     unsubs.forEach(function (u) { try { u(); } catch (e) {} });
-    unsubs = []; examsSubscribed = false;
+    unsubs = []; examsSubscribed = false; appEntered = false;
     if (typeof suggestionsSubscribed !== "undefined") suggestionsSubscribed = false;
     if (typeof audioSubscribed !== "undefined") audioSubscribed = false;
   }
@@ -478,12 +488,16 @@
 
   async function forceLogout(message, clearSaved) {
     stopAllAudio();
-    stopTimer(); inExam = false; clearSubs(); hideMessageModal(); me = null;
+    stopTimer(); inExam = false; clearSubs(); clearFloosStudentSubs();
+    floosAccessFeatures = {}; floosAccessAttempts = null;
+    floosRequests = {}; floosEntitlements = {}; floosStateReady = false;
+    hideMessageModal(); me = null;
     /* الخروج الصريح بيوقف الدخول التلقائي، وتبديل الطالب بيمسح الحفظ كمان */
     try { localStorage.setItem(AUTO_LOGIN_OFF_KEY, "1"); } catch (e) {}
     if (clearSaved) forgetSavedStudent();
     try { await auth.signOut(); } catch (e) {}
     $("app").classList.add("hidden");
+    $("floosLockCard").classList.add("hidden");
     document.body.classList.remove("dulms-shell-on", "dulms-in-exam");
     $("examCard").classList.add("hidden");
     if (clearSaved) {
@@ -495,22 +509,386 @@
   }
   $("logoutBtn").onclick = function () { forceLogout("", true); };
 
-  function showApp() {
+  /* ---------- فلوس: كل بطاقة لخاصية بسعرها ----------
+     مقفولة افتراضيًا: الموقع يشتغل زي ما هو بالظبط. لما أحمد يفعّلها من
+     لوحة التحكم، اللي ما فعّلش أي بطاقة يشوف شاشة القفل والبطاقات والأسعار
+     ورسالة أحمد، واللي مفعّل خاصية يدخلها بس وباقي الأقسام مقفولة ببطاقتها. */
+  function floosCanUse(feature) { return L.floosCanUse(settings, floosAccessFeatures, feature); }
+  window.__floosCanUse = floosCanUse;
+  function floosFullLock() {
+    return settings.floosEnabled && !!me && !L.floosHasAnyAccess(settings, floosAccessFeatures);
+  }
+  function floosGateSignature() {
+    return (settings.floosEnabled ? "on" : "off") + ":" +
+      Object.keys(floosAccessFeatures).filter(function (k) { return floosAccessFeatures[k]; }).sort().join(",") +
+      ":" + (floosAccessAttempts == null ? "" : floosAccessAttempts);
+  }
+  function floosPriceText(card) {
+    return card && card.price != null && Number.isFinite(Number(card.price))
+      ? Number(card.price).toLocaleString("ar-EG") + " جنيه" : "السعر لسه ما اتحددش";
+  }
+  function floosCardEntitled(card) {
+    var ent = floosEntitlements[card.id];
+    return !!(ent && ent.active === true);
+  }
+  function floosCardHtml(card) {
+    var req = floosRequests[card.id];
+    var entitled = floosCardEntitled(card);
+    var priceSet = card.price != null && Number.isFinite(Number(card.price));
+    var action = "";
+    if (entitled) {
+      action = '<span class="badge published">✅ مفعّلة على حسابك</span>';
+    } else if (req && req.status === "pending") {
+      action = '<span class="badge pending">⏳ طلبك وصل للإدارة ومستني الموافقة</span>' +
+        '<button type="button" disabled>طلب إرسال الرقم السري</button>';
+    } else if (req && req.status === "approved" && req.revealedCode) {
+      action = '<div class="floos-code-reveal" dir="ltr">' + esc(L.formatFloosCode(req.revealedCode)) + "</div>" +
+        '<p class="muted small">ده الرقم السري بتاعك للبطاقة دي. اكتبه تحت ودوس «فعّل بالرقم السري»، وهو بيشتغل مرة واحدة بس على حسابك.</p>';
+    } else if (!priceSet) {
+      action = '<button type="button" disabled>السعر لسه ما اتحددش</button>';
+    } else {
+      action = '<button type="button" data-floos-request="' + esc(card.id) + '">' +
+        (req && req.status === "rejected" ? "اطلب تاني — طلب إرسال الرقم السري" : "طلب إرسال الرقم السري") + "</button>" +
+        (req && req.status === "rejected"
+          ? '<p class="muted small">طلبك اللي فات اترفض، تقدر تطلب تاني.</p>' : "");
+    }
+    return '<div class="floos-card"><h3>' + esc(card.name || "بطاقة") + "</h3>" +
+      '<div class="floos-price">' + esc(floosPriceText(card)) + "</div>" +
+      (card.description ? '<div class="floos-desc">' + esc(card.description) + "</div>" : "") +
+      '<div class="floos-features">' + L.normalizeFloosFeatures(card.features).map(function (f) {
+        return "<span>" + esc(L.floosFeatureLabel(f)) + "</span>";
+      }).join("") + "</div>" +
+      '<div class="muted small">' + (Number(card.attemptsLimit) === 0
+        ? "محاولات إعادة مفتوحة في الامتحانات المرفوعة"
+        : "عدد المحاولات في كل امتحان: " + (Number(card.attemptsLimit) || 1)) + "</div>" +
+      action + "</div>";
+  }
+  function renderFloosCards() {
+    var html = floosCards.length ? floosCards.map(floosCardHtml).join("")
+      : '<p class="muted">لسه مفيش بطاقات منشورة. كلّم الإدارة.</p>';
+    ["floosLockCards", "floosCards"].forEach(function (id) {
+      var box = $(id); if (box) box.innerHTML = html;
+    });
+    document.querySelectorAll("[data-floos-request]").forEach(function (btn) {
+      btn.onclick = function () { requestFloosCard(btn.dataset.floosRequest, btn); };
+    });
+    var msg = L.floosMessageHtml(settings.floosMessage);
+    ["floosLockMessage", "floosMessage"].forEach(function (id) {
+      var el = $(id); if (el) el.innerHTML = msg;
+    });
+    var notice = $("floosLoginNotice");
+    if (notice) {
+      notice.classList.toggle("hidden", !settings.floosEnabled);
+      if (settings.floosEnabled) {
+        notice.innerHTML = "<strong>🔐 تسجيل الدخول بالرقم السري</strong><br>" +
+          "سجّل بياناتك الأول مرة واحدة، وبعدها هتظهر لك البطاقات والأسعار وتطلب الرقم السري." +
+          '<div class="floos-admin-message">' + msg + "</div>";
+      }
+    }
+    var who = $("floosLockWho");
+    if (who && me) who.textContent = "حسابك موجود يا " + me.name + " (ID الجامعة: " + me.universityId + ")، فعّل بطاقة عشان تدخل.";
+  }
+  function floosLockedPanelHtml(feature, title) {
+    var cards = floosCards.filter(function (c) {
+      var feats = L.normalizeFloosFeatures(c.features);
+      return feats.indexOf("all") >= 0 || feats.indexOf(feature) >= 0 ||
+        (feature === "examsOwn" && feats.indexOf("examsOthers") >= 0);
+    });
+    return '<div class="floos-locked-panel">🔐 <strong>' + esc(title) + " مقفول ببطاقة فلوس</strong>" +
+      (cards.length ? cards.map(function (c) {
+        return "<div>" + esc(c.name) + " — <strong>" + esc(floosPriceText(c)) + "</strong></div>";
+      }).join("") : "<div>كلّم الإدارة للتفعيل.</div>") +
+      '<button type="button" data-floos-open>شوف البطاقات واطلب التفعيل</button></div>';
+  }
+  function bindFloosOpenButtons(root) {
+    (root || document).querySelectorAll("[data-floos-open]").forEach(function (btn) {
+      btn.onclick = function () { openTab("flos"); window.scrollTo({ top: 0, behavior: "smooth" }); };
+    });
+  }
+  async function requestFloosCard(cardId, btn) {
+    if (!me) return toast("سجّل بياناتك الأول وبعدها اطلب البطاقة", true);
+    var card = floosCards.find(function (c) { return String(c.id) === String(cardId); });
+    if (!card) return toast("البطاقة دي مش موجودة دلوقتي", true);
+    if (card.price == null) return toast("سعر البطاقة لسه ما اتحددش من الإدارة", true);
+    var old = floosRequests[cardId];
+    if (old && old.status === "pending") return toast("طلبك وصل للإدارة خلاص ومستني الموافقة");
+    if (btn) { btn.disabled = true; btn.textContent = "بنبعت الطلب…"; }
+    try {
+      await db.collection("examAppFloosRequests").doc(me.uid + "_" + cardId).set({
+        uid: me.uid, name: (me.name || "طالب").slice(0, 80),
+        universityId: String(me.universityId || "").slice(0, 30),
+        faculty: String(me.faculty || "").slice(0, 80),
+        profileLevel: Number(me.profileLevel) || Number(me.level) || 1,
+        cgpa: me.cgpa === "" || me.cgpa == null ? null : Number(me.cgpa),
+        tph: me.tph === "" || me.tph == null ? null : Number(me.tph),
+        cardId: cardId, cardName: String(card.name || "").slice(0, 80),
+        price: Number(card.price), features: L.normalizeFloosFeatures(card.features),
+        attemptsLimit: Number(card.attemptsLimit) || 0,
+        status: "pending", codeReady: false, revealedCode: "",
+        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+        decidedAtMs: 0, decidedBy: ""
+      });
+      floosRequests[cardId] = Object.assign({}, old || {}, { cardId: cardId, status: "pending", revealedCode: "" });
+      renderFloosCards();
+      toast("وصل طلبك للإدارة ✅ بعد الموافقة هيظهر لك الرقم السري هنا");
+    } catch (e) {
+      if (btn) btn.disabled = false;
+      renderFloosCards();
+      toast(/permission-denied/i.test(String(e && e.code || ""))
+        ? "معرفناش نبعت الطلب: الإدارة محتاجة تنشر قواعد Firestore الجديدة الأول"
+        : "معرفناش نبعت الطلب، جرّب تاني", true);
+    }
+  }
+  async function floosCodeHash(code) {
+    var clean = L.normalizeFloosCode(code);
+    if (!window.crypto || !crypto.subtle) throw new Error("no-crypto");
+    var buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(clean));
+    return Array.from(new Uint8Array(buf)).map(function (b) {
+      return b.toString(16).padStart(2, "0");
+    }).join("");
+  }
+  async function redeemFloosCode(inputId, statusId, btn) {
+    if (!me) return toast("سجّل بياناتك الأول وبعدها دخّل الرقم السري", true);
+    var input = $(inputId), status = $(statusId);
+    var code = input ? input.value : "";
+    function say(text, isError) {
+      if (status) status.textContent = text;
+      toast(text, !!isError);
+    }
+    if (!L.validFloosCode(code)) return say("اكتب الرقم السري صح زي ما وصلك", true);
+    if (btn) { btn.disabled = true; btn.textContent = "بنفعّل…"; }
+    if (status) status.textContent = "بنفعّل البطاقة على حسابك…";
+    try {
+      var hash = await floosCodeHash(code);
+      var codeRef = db.collection("examAppFloosCodes").doc(hash);
+      var result = await db.runTransaction(async function (tx) {
+        var codeDoc = await tx.get(codeRef);
+        if (!codeDoc.exists) { var e1 = new Error("wrong"); e1.code = "floos-wrong"; throw e1; }
+        var c = codeDoc.data();
+        if (c.status === "used") { var e2 = new Error("used"); e2.code = "floos-used"; throw e2; }
+        if (c.status !== "unused" || c.revealed !== true) {
+          var e3 = new Error("unavailable"); e3.code = "floos-unavailable"; throw e3;
+        }
+        if (c.boundUid && String(c.boundUid) !== String(me.uid)) {
+          var e4 = new Error("bound"); e4.code = "floos-bound"; throw e4;
+        }
+        var entRef = db.collection("examAppFloosEntitlements").doc(me.uid + "_" + c.cardId);
+        var accessRef = db.collection("examAppFloosAccess").doc(me.uid);
+        var entDoc = await tx.get(entRef);
+        var accessDoc = await tx.get(accessRef);
+        var oldAccess = accessDoc.exists ? accessDoc.data() : {};
+        var features = Object.assign({}, oldAccess.features || {});
+        L.normalizeFloosFeatures(c.features).forEach(function (f) { features[f] = true; });
+        var cards = Object.assign({}, oldAccess.cards || {});
+        cards[c.cardId] = true;
+        var attempts = L.floosHighestAttempts([oldAccess.attemptsLimit, c.attemptsLimit]);
+        tx.update(codeRef, {
+          status: "used", usedBy: me.uid, usedName: (me.name || "").slice(0, 80),
+          usedUniversityId: String(me.universityId || "").slice(0, 30),
+          usedAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        tx.set(entRef, {
+          uid: me.uid, name: (me.name || "").slice(0, 80),
+          universityId: String(me.universityId || "").slice(0, 30),
+          cardId: c.cardId, cardName: String(c.cardName || "").slice(0, 80),
+          features: L.normalizeFloosFeatures(c.features),
+          attemptsLimit: Number(c.attemptsLimit) || 0,
+          active: true, source: "code", codeHash: hash,
+          activatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+          activatedBy: "code",
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+        tx.set(accessRef, {
+          uid: me.uid, name: (me.name || "").slice(0, 80),
+          universityId: String(me.universityId || "").slice(0, 30),
+          features: features, cards: cards,
+          attemptsLimit: attempts == null ? Number(c.attemptsLimit) || 0 : attempts,
+          lastCodeHash: hash,
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+        return c;
+      });
+      if (input) input.value = "";
+      say("اتفعّلت بطاقة «" + (result.cardName || "") + "» على حسابك ✅");
+      /* مستمع التفعيل هيفتح الخاصية لحظيًا، ولو اتأخر نحدّث بنفسنا */
+      setTimeout(function () { ensureFloosState(true).then(refreshFloosGate); }, 600);
+    } catch (e) {
+      var codeErr = String(e && e.code || "");
+      if (codeErr === "floos-used") say("الرقم ده اتستخدم قبل كده", true);
+      else if (codeErr === "floos-wrong") say("الرقم السري ده مش صح، اتأكد منه وجرّب تاني", true);
+      else if (codeErr === "floos-bound") say("الرقم ده مربوط بحساب طالب تاني، ما ينفعش يفتح حسابك", true);
+      else if (codeErr === "floos-unavailable") say("الرقم ده لسه مش متاح للتفعيل، استنى موافقة الإدارة", true);
+      else if (/permission-denied/i.test(codeErr)) say("معرفناش نفعّل: الرقم ممكن يكون مربوط بطالب تاني، أو الإدارة محتاجة تنشر قواعد Firestore الجديدة", true);
+      else say("معرفناش نفعّل دلوقتي، جرّب تاني", true);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "فعّل بالرقم السري"; }
+    }
+  }
+  $("floosCodeBtn").onclick = function () { redeemFloosCode("floosCodeInput", "floosCodeStatus", this); };
+  $("floosCodeBtn2").onclick = function () { redeemFloosCode("floosCodeInput2", "floosCodeStatus2", this); };
+  $("floosLockLogout").onclick = function () { forceLogout("", true); };
+
+  function subscribeFloosCards() {
+    db.collection("examAppFloosCards").where("visible", "==", true).limit(100)
+      .onSnapshot(function (snap) {
+        floosCards = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); })
+          .sort(function (a, b) { return String(a.name || "").localeCompare(String(b.name || ""), "ar"); });
+        renderFloosCards();
+        applyFloosLocks();
+      }, function () { floosCards = []; renderFloosCards(); });
+  }
+  function clearFloosStudentSubs() {
+    floosUnsubs.forEach(function (u) { try { u(); } catch (e) {} });
+    floosUnsubs = []; floosSubscribedUid = "";
+  }
+  function subscribeFloosStudent() {
+    if (!me || floosSubscribedUid === me.uid) return;
+    clearFloosStudentSubs();
+    floosSubscribedUid = me.uid;
+    floosUnsubs.push(db.collection("examAppFloosAccess").doc(me.uid).onSnapshot(function (doc) {
+      var d = doc.exists ? doc.data() : {};
+      floosAccessFeatures = d.features && typeof d.features === "object" ? d.features : {};
+      floosAccessAttempts = d.attemptsLimit == null ? null : Number(d.attemptsLimit);
+      floosStateReady = true;
+      refreshFloosGate();
+    }, function () { floosStateReady = true; refreshFloosGate(); }));
+    floosUnsubs.push(db.collection("examAppFloosEntitlements").where("uid", "==", me.uid).limit(100)
+      .onSnapshot(function (snap) {
+        floosEntitlements = {};
+        snap.docs.forEach(function (d) { var x = d.data(); floosEntitlements[x.cardId] = x; });
+        renderFloosCards();
+      }, function () {}));
+    floosUnsubs.push(db.collection("examAppFloosRequests").where("uid", "==", me.uid).limit(100)
+      .onSnapshot(function (snap) {
+        floosRequests = {};
+        snap.docs.forEach(function (d) { var x = d.data(); floosRequests[x.cardId] = x; });
+        renderFloosCards();
+      }, function () {}));
+  }
+  async function ensureFloosState(force) {
+    if (!me) return;
+    subscribeFloosStudent();
+    if (floosStateReady && !force) return;
+    try {
+      var pair = await Promise.race([
+        Promise.all([
+          db.collection("examAppFloosAccess").doc(me.uid).get(),
+          db.collection("examAppFloosEntitlements").where("uid", "==", me.uid).limit(100).get(),
+          db.collection("examAppFloosRequests").where("uid", "==", me.uid).limit(100).get()
+        ]),
+        new Promise(function (_, reject) { setTimeout(function () { reject(new Error("timeout")); }, 4000); })
+      ]);
+      var d = pair[0].exists ? pair[0].data() : {};
+      floosAccessFeatures = d.features && typeof d.features === "object" ? d.features : {};
+      floosAccessAttempts = d.attemptsLimit == null ? null : Number(d.attemptsLimit);
+      floosEntitlements = {};
+      pair[1].docs.forEach(function (doc) { var x = doc.data(); floosEntitlements[x.cardId] = x; });
+      floosRequests = {};
+      pair[2].docs.forEach(function (doc) { var x = doc.data(); floosRequests[x.cardId] = x; });
+    } catch (e) { /* القواعد لسه ما اتنشرتش أو النت قاطع: فلوس مقفولة افتراضيًا فالموقع يشتغل */ }
+    floosStateReady = true;
+    renderFloosCards();
+  }
+  function showFloosLock() {
+    stopAllAudio(); hideMessageModal();
+    if (inExam) {
+      stopTimer(); inExam = false;
+      document.body.classList.remove("dulms-in-exam");
+      $("examCard").classList.add("hidden");
+    }
+    clearSubs(); appEntered = false;
+    $("app").classList.add("hidden");
+    $("loginCard").classList.add("hidden");
+    $("autoLoginCard").classList.add("hidden");
+    $("introAudioCard").classList.add("hidden");
+    $("broadcastBanner").classList.add("hidden");
+    document.body.classList.remove("dulms-shell-on");
+    $("floosLockCard").classList.remove("hidden");
+    renderFloosCards();
+  }
+  function applyFloosLocks() {
+    var on = settings.floosEnabled;
+    document.querySelectorAll('.tabs button[data-tab="flos"],[data-shell-tab="flos"]').forEach(function (b) {
+      b.classList.toggle("hidden", !on);
+    });
+    if (!me || !appEntered) return;
+    if (on && !floosCanUse("audio")) {
+      stopAllAudio();
+      $("audioList").innerHTML = floosLockedPanelHtml("audio", "قسم الصوتيات");
+      audioListSignature = "";
+      bindFloosOpenButtons($("audioList"));
+    }
+    if (on && !floosCanUse("examsOwn") && !floosCanUse("examsOthers")) {
+      $("examsList").innerHTML = floosLockedPanelHtml("examsOthers", "الامتحانات");
+      bindFloosOpenButtons($("examsList"));
+    }
+    if (on && !floosCanUse("results")) {
+      $("resultsList").innerHTML = floosLockedPanelHtml("results", "نتايجي");
+      $("mistakesPageList").innerHTML = floosLockedPanelHtml("results", "قايمة أخطائي");
+      bindFloosOpenButtons($("tab-results")); bindFloosOpenButtons($("tab-mistakes"));
+    }
+    renderFloosCards();
+  }
+  function refreshFloosGate() {
+    renderFloosCards();
+    if (!me) return;
+    var sig = floosGateSignature();
+    if (floosFullLock()) {
+      floosLastSignature = sig;
+      showFloosLock();
+      return;
+    }
+    $("floosLockCard").classList.add("hidden");
+    if (!appEntered) { showApp(); return; }
+    if (sig !== floosLastSignature) {
+      floosLastSignature = sig;
+      /* خاصية اتفعّلت أو اتلغت وهو جوه: نعيد الاشتراكات على قد المسموح */
+      if (inExam && !L.floosCanTakeExam(settings, floosAccessFeatures, currentExam, me.uid)) {
+        stopTimer(); inExam = false;
+        document.body.classList.remove("dulms-in-exam");
+        $("examCard").classList.add("hidden");
+        toast("خاصية الامتحان ده اتقفلت من الإدارة", true);
+      }
+      enterApp(true);
+    } else {
+      applyFloosLocks();
+    }
+  }
+
+  async function showApp() {
     if (me && !profileComplete(me)) return showMandatoryProfile(me);
+    if (!me) return;
+    subscribeFloosStudent();
+    await Promise.race([settingsReady,
+      new Promise(function (resolve) { setTimeout(resolve, 3500); })]);
+    await ensureFloosState();
+    if (floosFullLock()) { floosLastSignature = floosGateSignature(); showFloosLock(); return; }
+    enterApp(false);
+  }
+  function enterApp(resetSubs) {
+    if (!me) return;
+    if (resetSubs) clearSubs();
+    floosLastSignature = floosGateSignature();
+    $("floosLockCard").classList.add("hidden");
     $("loginCard").classList.add("hidden");
     $("autoLoginCard").classList.add("hidden");
     $("app").classList.remove("hidden");
     document.body.classList.add("dulms-shell-on");
+    appEntered = true;
     renderWho();
     subscribeProfile();
-    subscribeMessages();
-    queueBroadcastMessage();
-    subscribeMandatoryAttempts();
-    loadExams();
-    loadResults();
-    /* الصوتيات فوق على طول فتتجهّز فورًا، والاقتراحات وقت الفراغ */
-    subscribeAudioLinks();
+    if (floosCanUse("messages")) { subscribeMessages(); queueBroadcastMessage(); }
+    if (floosCanUse("examsOwn") || floosCanUse("examsOthers") || floosCanUse("results")) {
+      subscribeMandatoryAttempts();
+    }
+    if (floosCanUse("examsOwn") || floosCanUse("examsOthers")) loadExams();
+    if (floosCanUse("examsOwn") || floosCanUse("examsOthers") || floosCanUse("results")) loadResults();
+    /* الصوتيات فوق على طول فتتجهّز فورًا لو مفعّلة، والاقتراحات وقت الفراغ */
+    if (floosCanUse("audio")) subscribeAudioLinks();
     whenIdle(function () { subscribeSuggestions(); });
+    applySettings();
+    applyFloosLocks();
   }
   function renderWho() {
     $("whoName").textContent = me.name;
@@ -536,10 +914,23 @@
 
   /* ---------- الإعدادات والحساب لحظيًا ---------- */
   /* الإعدادات شغالة من أول فتح الصفحة، حتى قبل الدخول، عشان الرسالة العامة تظهر */
+  subscribeFloosCards();
   db.collection("examAppSettings").doc("global").onSnapshot(function (doc) {
     settings = L.normalizeSettings(doc.exists ? doc.data() : null);
+    try {
+      localStorage.setItem("examFloosSettings", JSON.stringify({
+        floosEnabled: settings.floosEnabled, floosMessage: settings.floosMessage
+      }));
+    } catch (e) {}
+    if (settingsReadyResolve) { settingsReadyResolve(); settingsReadyResolve = null; }
+    renderFloosCards();
+    if (me && floosStateReady && floosFullLock()) { showFloosLock(); return; }
     applySettings();
-  }, function () { /* الإعدادات الافتراضية تفضل شغالة */ });
+    refreshFloosGate();
+  }, function () {
+    if (settingsReadyResolve) { settingsReadyResolve(); settingsReadyResolve = null; }
+    renderFloosCards();
+  });
   function subscribeProfile() {
     unsubs.push(db.collection("examAppStudents").doc(me.uid).onSnapshot(function (doc) {
       if (!doc.exists || !me) return;
@@ -568,7 +959,7 @@
     /* intro تحت تحكم الأدمن: إخفاء/حذف/فيديو مرفوع/افتراضي.
        إعداد إخفاء الصوتيات بيخفي خانة الصوتيات بس مش المقدمة */
     syncIntroFromSettings();
-    if (!settings.showAudio) stopAllAudio("");
+    if (!settings.showAudio || !floosCanUse("audio")) stopAllAudio("");
     if (!settings.showMessages) hideMessageModal();
     /* اسم ورسالة الترحيب */
     var hasWelcome = !!(settings.welcomeTitle || settings.welcomeMessage);
@@ -578,10 +969,13 @@
     $("welcomeMessage").classList.toggle("hidden", !settings.welcomeMessage);
     queueBroadcastMessage();
 
-    var uploadOk = L.canUpload(settings, me);
+    var uploadOk = L.canUpload(settings, me) && floosCanUse("upload");
     $("uploadBody").classList.toggle("hidden", !uploadOk);
     $("uploadNotice").innerHTML = uploadOk ? ""
-      : '<div class="notice">رفع ملفات الأسئلة مقفول دلوقتي من الإدارة.</div>';
+      : settings.floosEnabled && !floosCanUse("upload")
+        ? floosLockedPanelHtml("upload", "رفع الملفات")
+        : '<div class="notice">رفع ملفات الأسئلة مقفول دلوقتي من الإدارة.</div>';
+    bindFloosOpenButtons($("uploadNotice"));
 
     var mode = L.examMode(settings);
     $("examsNotice").innerHTML =
@@ -663,6 +1057,9 @@
   function renderTopAnnounce() {
     var bar = $("broadcastBanner");
     if (!bar) return;
+    if (floosFullLock() || (settings.floosEnabled && !floosCanUse("messages"))) {
+      bar.classList.add("hidden"); return;
+    }
     var all = topAnnouncements();
     /* إشعار جديد وصل والبرنامج مفتوح: تنبيه فوري والعدّاد يزيد */
     if (announceKnownIds === null) {
@@ -866,6 +1263,11 @@
   });
 
   function renderMessages() {
+    if (settings.floosEnabled && me && !floosCanUse("messages")) {
+      var mbox = $("messagesList");
+      if (mbox) { mbox.innerHTML = floosLockedPanelHtml("messages", "قسم رسائلي"); bindFloosOpenButtons(mbox); }
+      return;
+    }
     if (!me) return;
     var list = visibleMessages().sort(function (a, b) {
       return ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0);
@@ -1040,6 +1442,7 @@
   function renderAudioLinks() {
     var box = $("audioList");
     if (!box) return;
+    if (settings.floosEnabled && !floosCanUse("audio")) { applyFloosLocks(); return; }
     var keepEmbed = playingEmbedId;
     var items = L.mergeAudioLinks(audioLinks);
     var signature = JSON.stringify(items.map(function (item) {
@@ -1435,11 +1838,15 @@
       document.querySelectorAll("[data-shell-tab]").forEach(function (b) {
         b.classList.toggle("active", b.dataset.shellTab === btn.dataset.tab);
       });
-      ["exams", "upload", "messages", "results", "mistakes", "suggest"].forEach(function (t) {
+      ["exams", "upload", "messages", "results", "mistakes", "suggest", "flos"].forEach(function (t) {
         $("tab-" + t).classList.toggle("hidden", t !== btn.dataset.tab);
       });
-      if (btn.dataset.tab === "exams") loadExams();
-      if (btn.dataset.tab === "results" || btn.dataset.tab === "mistakes") { loadResults(); renderMistakes(); }
+      if (btn.dataset.tab === "exams" && (floosCanUse("examsOwn") || floosCanUse("examsOthers"))) loadExams();
+      if (btn.dataset.tab === "results" || btn.dataset.tab === "mistakes") {
+        if (floosCanUse("results") || floosCanUse("examsOwn") || floosCanUse("examsOthers")) loadResults();
+        renderMistakes();
+      }
+      if (btn.dataset.tab === "flos") renderFloosCards();
       if (btn.dataset.tab === "suggest") subscribeSuggestions();
       if (btn.dataset.tab === "messages") { renderMessages(); markAnnouncementsRead(); }
     };
@@ -1499,7 +1906,8 @@
       submittedCountsByExamId[String(ex && ex.id)] || 0);
   }
   function generalAttemptState(ex) {
-    var limit = L.attemptsLimit(ex); /* null = مفتوح (ملف مرفوع) */
+    var limit = L.floosEffectiveAttemptsLimit(ex, settings,
+      { features: floosAccessFeatures, attemptsLimit: floosAccessAttempts });
     var used = submittedCountsByExamId[String(ex && ex.id)] || 0;
     var active = L.isMandatoryExam(ex) ? attemptStateFor(ex).activeAttempt : null;
     if (limit === null) {
@@ -1608,7 +2016,9 @@
   function renderResumeBanner() {
     var box = $("resumeBanner");
     if (!box) return;
-    var list = inExam ? [] : savedAttempts();
+    var list = inExam ? [] : savedAttempts().filter(function (item) {
+      return L.floosCanTakeExam(settings, floosAccessFeatures, item.exam, me.uid);
+    });
     if (!list.length) { box.classList.add("hidden"); box.innerHTML = ""; return; }
     box.innerHTML = "<h2>⏳ عندك امتحان ما خلّصتوش</h2>" +
       '<p class="small">إجاباتك متسجلة على جهازك. كمّل من مكان ما وقفت، أو انهي وسلّم على كده.</p>' +
@@ -1815,6 +2225,7 @@
   function renderMistakes() {
     var boxes = [$("mistakesPageList")].filter(Boolean);
     if (!boxes.length || !me) return;
+    if (settings.floosEnabled && !floosCanUse("results")) { applyFloosLocks(); return; }
     if (!myResults.length) {
       boxes.forEach(function (box) {
         box.innerHTML = '<p class="muted">لسه مفيش أخطاء. أي سؤال تغلط فيه هيظهر هنا.</p>';
@@ -2103,7 +2514,12 @@
       }
     }
     examsSubscribed = true;
-    unsubs.push(db.collection("examAppExams").orderBy("createdAt", "desc").limit(100)
+    /* بطاقة «رفع الملفات» بس: نطلب امتحاناته هو بس من Firestore،
+       فامتحانات غيره ما توصلهوش أصلًا لحد ما يفعّل بطاقة أعلى. */
+    var examsQuery = settings.floosEnabled && !floosCanUse("examsOthers")
+      ? db.collection("examAppExams").where("createdBy", "==", me.uid).limit(100)
+      : db.collection("examAppExams").orderBy("createdAt", "desc").limit(100);
+    unsubs.push(examsQuery
       .onSnapshot(function (snap) {
         exams = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
         dataCache.write("examsMeta:" + me.uid, examsMetaCache(exams));
@@ -2177,6 +2593,9 @@
   }
   function renderExams() {
     if (!me) return;
+    if (settings.floosEnabled && !floosCanUse("examsOwn") && !floosCanUse("examsOthers")) {
+      applyFloosLocks(); return;
+    }
     scheduleWake();
     var mode = L.examMode(settings);
     var pending = pendingMandatory();
@@ -2185,7 +2604,17 @@
     var visible = exams.filter(function (ex) {
       return examVisibleToMe(ex) && (!L.isMandatoryExam(ex) ||
         (L.mandatoryAppliesTo(ex, me) && L.mandatoryWindowState(ex) !== "before"));
-    }).slice().sort(function (a, b) {
+    });
+    var lockedOthersCount = 0;
+    if (settings.floosEnabled && !floosCanUse("examsOthers")) {
+      lockedOthersCount = visible.filter(function (ex) {
+        return !L.floosCanTakeExam(settings, floosAccessFeatures, ex, me.uid);
+      }).length;
+      visible = visible.filter(function (ex) {
+        return L.floosCanTakeExam(settings, floosAccessFeatures, ex, me.uid);
+      });
+    }
+    visible = visible.slice().sort(function (a, b) {
       return (L.isMandatoryExam(b) ? 1 : 0) - (L.isMandatoryExam(a) ? 1 : 0);
     });
     var notice = pending && L.canTakeExam(settings, me, pending)
@@ -2193,7 +2622,10 @@
         " · مدته ثابتة " + L.mandatoryDuration(pending) +
         " دقيقة، ولازم تخلّصه قبل أي امتحان تاني.</div>"
       : "";
-    $("examsList").innerHTML = notice + (visible.length ? visible.map(function (ex) {
+    $("examsList").innerHTML = notice +
+      (lockedOthersCount ? floosLockedPanelHtml("examsOthers",
+        "امتحانات غيرك (" + lockedOthersCount + " امتحان)") : "") +
+      (visible.length ? visible.map(function (ex) {
       var mandatory = L.isMandatoryExam(ex);
       var closed = mandatory && L.mandatoryWindowState(ex) === "closed";
       var done = submittedExamIds.map(String).indexOf(String(ex.id)) >= 0;
@@ -2231,6 +2663,7 @@
         " · " + fmtDate(ex.createdAt) + "</div></div>" + action + "</div>";
     }).join("") : '<p class="muted">لسه مفيش امتحانات محفوظة.' +
       (L.canUpload(settings, me) ? " ارفع ملف أسئلة من خانة «رفع ملف أسئلة»." : "") + "</p>");
+    bindFloosOpenButtons($("examsList"));
     $("examsList").querySelectorAll("[data-exam]").forEach(function (btn) {
       btn.onclick = function () { askDuration(btn.dataset.exam); };
     });
@@ -2243,7 +2676,8 @@
   async function viewQuestions(examId) {
     var ex = exams.find(function (e) { return e.id === examId; });
     if (ex && !(ex.questions || []).length) ex = await ensureExamFull(ex);
-    if (!ex || !L.canViewQuestions(settings, me, ex)) {
+    if (!ex || !L.canViewQuestions(settings, me, ex) ||
+        !L.floosCanTakeExam(settings, floosAccessFeatures, ex, me.uid)) {
       return toast("عرض الأسئلة مش متاح دلوقتي", true);
     }
     $("viewTitle").textContent = ex.title;
@@ -2275,7 +2709,8 @@
     var endMs = meta.endedAtMs || att.submittedAtMs ||
       (r.createdAt && r.createdAt.seconds ? r.createdAt.seconds * 1000 : 0);
     var ex = exams.find(function (e) { return String(e.id) === String(r.examId); });
-    var canRetake = ex && !generalAttemptState(ex).exhausted && L.canTakeExam(settings, me, ex);
+    var canRetake = ex && !generalAttemptState(ex).exhausted && L.canTakeExam(settings, me, ex) &&
+      L.floosCanTakeExam(settings, floosAccessFeatures, ex, me.uid);
     var reviewAllowed = L.reviewEnabled(ex);
     var gradeShown = published;
     /* Preview والأخطاء على طول، في كل الامتحانات والقديم كمان */
@@ -2338,11 +2773,14 @@
     /* صفحة Quiz Info بتتفتح دايمًا: Start Quiz في النص لو يقدر يبدأ،
        ولو خلّص محاولاته أو الامتحان قفل يشوف بياناته ومحاولاته السابقة */
     var startAttemptState = generalAttemptState(currentExam);
-    var canStart = L.canTakeExam(settings, me, currentExam) && !startAttemptState.exhausted;
+    var canStart = L.canTakeExam(settings, me, currentExam) && !startAttemptState.exhausted &&
+      L.floosCanTakeExam(settings, floosAccessFeatures, currentExam, me.uid);
     var reason = "";
     if (startAttemptState.exhausted) {
       reason = "خلصت محاولاتك (" + startAttemptState.used + " من " + startAttemptState.limit +
         ")، ما ينفعش تعيده تاني إلا لو الإدارة زوّدت عدد المحاولات";
+    } else if (!L.floosCanTakeExam(settings, floosAccessFeatures, currentExam, me.uid)) {
+      reason = "الامتحان ده محتاج بطاقة تفعيل أعلى، افتح خانة «فلوس» واطلبها";
     } else if (!L.canTakeExam(settings, me, currentExam)) {
       reason = "الامتحانات مش متاحة دلوقتي من الإدارة";
     }
@@ -2470,6 +2908,9 @@
         generalAttemptState(currentExam).exhausted) {
       clearInProgress(currentExam.id);
       return toast("المحاولة دي اتسلّمت قبل كده وخلصت محاولاتك", true);
+    }
+    if (!finishOnly && !L.floosCanTakeExam(settings, floosAccessFeatures, currentExam, me.uid)) {
+      return toast("الامتحان ده محتاج بطاقة تفعيل أعلى من خانة «فلوس»", true);
     }
     if (!finishOnly && !L.canTakeExam(settings, me, currentExam)) {
       return toast("الامتحانات مش متاحة دلوقتي", true);
@@ -3143,6 +3584,7 @@
   }
 
   $("extractBtn").onclick = async function () {
+    if (!floosCanUse("upload")) return toast("رفع الملفات محتاج بطاقة «رفع الملفات» من خانة «فلوس»", true);
     if (!L.canUpload(settings, me)) return toast("رفع الملفات مقفول دلوقتي من الإدارة", true);
     if (!pickedFile && !$("pasteText").value.trim()) {
       return toast("اختار ملف أو الصق الأسئلة الأول", true);
@@ -3300,6 +3742,7 @@
       renderResults(myResults);
     }
     await ensureImmediateGrade(result);
+    floosJustFinishedResultId = String(result.id);
     renderResults(myResults);
     openTab("results");
     var card = $("resultsList").querySelector(
@@ -3338,6 +3781,28 @@
     myResults = results;
     renderMistakes();
     renderResumeBanner();
+    if (settings.floosEnabled && !floosCanUse("results")) {
+      /* الدرجة وPreview بعد Finish بيظهروا من كارت المحاولة، وقسم نتايجي
+         نفسه ببطاقة أعلى. ما نمسحش النتائج ولا الدرجة المحسوبة. */
+      var just = results.find(function (r) {
+        return String(r.id) === String(floosJustFinishedResultId);
+      });
+      if (just) {
+        $("resultsList").innerHTML = attemptCardHtml(just) +
+          floosLockedPanelHtml("results", "قسم نتايجي وقايمة أخطائي");
+        bindAttemptCards($("resultsList"));
+        bindFloosOpenButtons($("resultsList"));
+      } else {
+        applyFloosLocks();
+      }
+      if (currentExam && !$("startCard").classList.contains("hidden")) {
+        renderPreviousAttempts(currentExam.id);
+      }
+      ensureImmediateGrades(results).then(function (changed) {
+        if (changed && myResults === results) renderResults(results);
+      });
+      return;
+    }
     $("resultsList").innerHTML = results.length ? results.map(attemptCardHtml).join("")
       : '<p class="muted">لسه مفيش نتائج. ادخل اختبار من خانة «الامتحانات».</p>';
     bindAttemptCards($("resultsList"));

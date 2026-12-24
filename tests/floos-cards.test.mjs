@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const L = require("../logic.js");
+const read = (name) => readFileSync(new URL("../" + name, import.meta.url), "utf8");
+const student = read("student.js"), admin = read("admin.js");
+const index = read("index.html"), adminHtml = read("admin.html");
+const rules = read("firestore-rules-exam.txt");
+
+// Default OFF: everything open exactly as before.
+assert.equal(L.defaultSettings().floosEnabled, false);
+assert.equal(L.normalizeSettings({}).floosEnabled, false);
+assert.equal(L.normalizeSettings({ floosEnabled: true }).floosEnabled, true);
+const off = { floosEnabled: false }, on = { floosEnabled: true };
+const uploaded = { id: "u1", createdBy: "me", examSource: "upload", createdByLevel: 1 };
+const otherUploaded = { id: "u2", createdBy: "other", examSource: "upload", createdByLevel: 1 };
+const adminExam = { id: "a1", createdBy: "admin", examSource: "admin", createdByLevel: 0, mandatory: true, mandatoryAttempts: 2 };
+assert.equal(L.floosCanUse(off, {}, "audio"), true);
+assert.equal(L.floosEffectiveAttemptsLimit(uploaded, off, { attemptsLimit: 1 }), null);
+assert.equal(L.floosEffectiveAttemptsLimit(adminExam, off, { attemptsLimit: 1 }), 2);
+
+// Presets: Ahmed's tiers, no invented prices.
+assert.equal(L.FLOOS_PRESETS.length, 4);
+assert.deepEqual(L.FLOOS_PRESETS.map((p) => p.attemptsLimit), [1, 2, 3, 0]);
+assert.ok(L.FLOOS_PRESETS.every((p) => !("price" in p)));
+assert.deepEqual(L.FLOOS_PRESETS[0].features, ["upload", "examsOwn"]);
+assert.ok(L.FLOOS_PRESETS[2].features.includes("results"));
+assert.ok(L.FLOOS_PRESETS[2].features.includes("audio"));
+assert.ok(L.FLOOS_PRESETS[2].features.includes("assistant"));
+assert.deepEqual(L.FLOOS_PRESETS[3].features, ["all"]);
+
+// Tier 1: upload + own exams only, 1 attempt; audio/results/assistant locked.
+const tier1 = { upload: true, examsOwn: true };
+assert.equal(L.floosCanUse(on, tier1, "upload"), true);
+assert.equal(L.floosCanTakeExam(on, tier1, uploaded, "me"), true);
+assert.equal(L.floosCanTakeExam(on, tier1, otherUploaded, "me"), false);
+assert.equal(L.floosCanTakeExam(on, tier1, adminExam, "me"), false);
+assert.equal(L.floosCanUse(on, tier1, "audio"), false);
+assert.equal(L.floosCanUse(on, tier1, "results"), false);
+assert.equal(L.floosCanUse(on, tier1, "assistant"), false);
+assert.equal(L.floosEffectiveAttemptsLimit(uploaded, on, { features: tier1, attemptsLimit: 1 }), 1);
+
+// Tier 2: others' exams, 2 attempts. Tier 3: extras, 3 attempts.
+const tier2 = { upload: true, examsOthers: true };
+assert.equal(L.floosCanTakeExam(on, tier2, otherUploaded, "me"), true);
+assert.equal(L.floosCanTakeExam(on, tier2, uploaded, "me"), true);
+assert.equal(L.floosEffectiveAttemptsLimit(otherUploaded, on, { attemptsLimit: 2 }), 2);
+const tier3 = { upload: true, examsOthers: true, results: true, audio: true, assistant: true, messages: true };
+for (const f of ["results", "audio", "assistant", "messages"]) assert.equal(L.floosCanUse(on, tier3, f), true);
+assert.equal(L.floosEffectiveAttemptsLimit(otherUploaded, on, { attemptsLimit: 3 }), 3);
+
+// VIP: everything, unlimited uploaded; admin exam still capped by Ahmed's limit.
+assert.equal(L.floosCanUse(on, { all: true }, "audio"), true);
+assert.equal(L.floosEffectiveAttemptsLimit(uploaded, on, { attemptsLimit: 0 }), null);
+assert.equal(L.floosEffectiveAttemptsLimit(adminExam, on, { attemptsLimit: 0 }), 2);
+assert.equal(L.floosEffectiveAttemptsLimit(adminExam, on, { attemptsLimit: 3 }), 2);
+assert.equal(L.floosEffectiveAttemptsLimit(adminExam, on, { attemptsLimit: 1 }), 1);
+
+// Multiple cards: highest allowance wins, unlimited wins over numbers.
+assert.equal(L.floosHighestAttempts([1, 3, 2]), 3);
+assert.equal(L.floosHighestAttempts([3, 0]), 0);
+assert.equal(L.floosHighestAttempts([]), null);
+assert.equal(L.floosHighestAttempts([null, 1]), 1);
+
+// Codes: grouped, valid, normalization.
+const code = L.floosCodeFromBytes(new Uint8Array(16).fill(7));
+assert.equal(code.length, 16);
+assert.equal(L.validFloosCode(L.formatFloosCode(code)), true);
+assert.equal(L.validFloosCode("short"), false);
+assert.match(L.formatFloosCode(code), /^.{4}-.{4}-.{4}-.{4}$/);
+
+// Ahmed's lock message: escaped, line breaks kept by caller CSS, safe links only.
+const html = L.floosMessageHtml("<script>x</script>\nكلمني 01001234567 أو https://example.com/pay");
+assert.ok(!html.includes("<script>"));
+assert.ok(html.includes("&lt;script&gt;"));
+assert.ok(html.includes('href="tel:01001234567"'));
+assert.ok(html.includes('href="https://example.com/pay"'));
+assert.equal(L.floosMessageHtml(""), "للتفعيل كلّم الإدارة");
+
+// UI wiring: lock screen, cards, request, redeem, partial locks, immediate grade.
+assert.ok(index.includes("تسجيل الدخول بالرقم السري"));
+assert.ok(index.includes('id="floosLockCards"'));
+assert.ok(student.includes("طلب إرسال الرقم السري"));
+assert.ok(student.includes("الرقم ده اتستخدم قبل كده"));
+assert.ok(student.includes("floosJustFinishedResultId"));
+assert.ok(student.includes('where("createdBy", "==", me.uid)'));
+assert.ok(adminHtml.includes('data-tab="flos"'));
+assert.ok(admin.includes("FLOOS_PRESETS"));
+assert.ok(admin.includes("ensureFloosRequestCode"));
+assert.ok(admin.includes("data-floos-approve"));
+assert.ok(admin.includes("data-floos-reject"));
+assert.ok(admin.includes("setFloosEntitlement"));
+
+// Rules: cards public-visible, secrets admin-only, no self-grant, content gated.
+assert.ok(rules.includes("match /examAppFloosCards/{cardId}"));
+assert.ok(rules.includes("match /examAppFloosRequestSecrets/{requestId}"));
+assert.ok(rules.includes("allow get, list, create, update, delete: if isAdmin();"));
+assert.ok(rules.includes("examAppFloosFeature('audio')"));
+assert.ok(rules.includes("examAppFloosFeature('upload')"));
+assert.ok(rules.includes("examAppFloosCanTakeData(resource.data)"));
+assert.ok(rules.includes("getAfter(/databases/$(database)/documents/examAppFloosCodes/"));
+assert.ok(rules.includes("'floosEnabled', 'floosMessage'"));
+
+console.log("floos-cards: all assertions passed");

@@ -601,3 +601,27 @@ body.dulms-in-exam .resume-banner{display:none}
   box-shadow:0 0 18px 4px rgba(232,193,90,.85)}
 @keyframes audioSideGlow{from{opacity:.55}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){.audio-top::before,.audio-top::after{animation:none}}
+
+/* فلوس: بطاقات كل خاصية بسعرها + شاشة القفل */
+.floos-lock{border:1px solid rgba(232,193,90,.65);box-shadow:0 0 24px rgba(232,193,90,.14)}
+.floos-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:14px 0}
+.floos-card{border:1px solid var(--border);border-radius:16px;padding:16px;background:rgba(255,255,255,.05);display:flex;flex-direction:column;gap:8px}
+.floos-card h3{margin:0;font-size:19px}
+.floos-price{font-size:24px;font-weight:900;color:var(--gold)}
+.floos-price small{font-size:14px}
+.floos-card .floos-desc{white-space:pre-wrap;line-height:1.7}
+.floos-features{display:flex;flex-wrap:wrap;gap:6px}
+.floos-features span{border:1px solid var(--border);border-radius:999px;padding:3px 10px;font-size:13px}
+.floos-card button{margin-top:auto;width:100%}
+.floos-code-reveal{border:1px dashed var(--gold);border-radius:12px;padding:10px;text-align:center;font-weight:900;letter-spacing:1px;overflow-wrap:anywhere}
+.floos-admin-message{white-space:pre-wrap;line-height:1.8;border-top:1px solid var(--border);margin-top:16px;padding-top:14px;overflow-wrap:anywhere}
+.floos-admin-message a{color:var(--accent2);font-weight:800}
+.floos-login-notice{border:1px solid rgba(232,193,90,.6);border-radius:14px;padding:12px;margin-top:14px;white-space:pre-wrap;line-height:1.8}
+.floos-admin-link{align-self:center;color:var(--muted);font-size:14px}
+.floos-locked-panel{border:1px dashed rgba(232,193,90,.65);border-radius:16px;padding:18px;text-align:center;line-height:1.8}
+.floos-locked-panel button{margin-top:10px}
+.floos-admin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:12px 0}
+.floos-admin-item{border:1px solid var(--border);border-radius:16px;padding:14px;background:rgba(255,255,255,.04);line-height:1.7;overflow-wrap:anywhere}
+.floos-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;margin:10px 0}
+.floos-checks label{display:flex;gap:8px;align-items:center;border:1px solid var(--border);border-radius:12px;padding:10px;cursor:pointer}
+.floos-status-line{font-weight:800}
