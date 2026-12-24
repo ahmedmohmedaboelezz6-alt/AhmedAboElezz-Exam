@@ -623,7 +623,12 @@
                     plan.push({ q: a.q, page: pi + 1, rect: a.rect });
                   }
                 });
-            } else if (targets.length === 1 && figRe.test(targets[0].text || "")) {
+            } else if (targets.length === 1 &&
+                (figRe.test(targets[0].text || "") || rects.length === 1)) {
+              /* صفحة بسؤال واحد وصورة مضمّنة واحدة (شيتات الدواير:
+                 كل صفحة مسألة + رسمتها، ونصها «Find Req» من غير كلمة
+                 figure): الصورة دي رسمة السؤال، واللوجو المتكرر
+                 اتفلتر أصلًا في filterFigureRects */
               /* سؤال واحد وصور كتير: الشكل اللي تحت السؤال، مش اللوجو فوق */
               var anchorY = anchors.length ? anchors[0].y : null;
               var below = anchorY == null ? rects
@@ -715,7 +720,7 @@
                     sh = Math.min(sh, maxY - minY + tpad * 2);
                   }
                 } catch (trimError) { /* من غير تشذيب أحسن من مفيش */ }
-                var outW = Math.min(900, Math.round(sw));
+                var outW = Math.min(plan.length > 20 ? 720 : 900, Math.round(sw));
                 var outH = Math.max(1, Math.round(sh * outW / sw));
                 if (outH > 700) { outW = Math.round(outW * 700 / outH); outH = 700; }
                 var out = document.createElement("canvas");
@@ -723,7 +728,7 @@
                 var octx = out.getContext("2d");
                 octx.fillStyle = "#fff"; octx.fillRect(0, 0, out.width, out.height);
                 octx.drawImage(canvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
-                var url = out.toDataURL("image/jpeg", 0.82);
+                var url = out.toDataURL("image/jpeg", plan.length > 20 ? 0.62 : 0.82);
                 if (url.length > 160 * 1024) url = out.toDataURL("image/jpeg", 0.62);
                 if (url.length <= budget) { item.q.image = url; budget -= url.length; }
                 out.width = 0; out.height = 0;
