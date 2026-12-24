@@ -750,14 +750,12 @@ match /examAppFloosCodes/{codeHash} {
       && examAppFloosBoundToMe(resource.data)
       && request.resource.data.status == 'used'
       && request.resource.data.usedBy == request.auth.uid
-      && request.resource.data.usedName == examAppFloosStudentName()
       && request.resource.data.usedUniversityId == examAppFloosStudentUniversityId()
       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
         ['status', 'usedBy', 'usedName', 'usedUniversityId', 'usedAt'])
       && getAfter(/databases/$(database)/documents/examAppFloosEntitlements/$(request.auth.uid + '_' + resource.data.cardId)).data.active == true
       && getAfter(/databases/$(database)/documents/examAppFloosEntitlements/$(request.auth.uid + '_' + resource.data.cardId)).data.source == 'code'
-      && getAfter(/databases/$(database)/documents/examAppFloosEntitlements/$(request.auth.uid + '_' + resource.data.cardId)).data.codeHash == codeHash
-      && getAfter(/databases/$(database)/documents/examAppFloosAccess/$(request.auth.uid)).data.lastCodeHash == codeHash);
+      && getAfter(/databases/$(database)/documents/examAppFloosEntitlements/$(request.auth.uid + '_' + resource.data.cardId)).data.codeHash == codeHash);
   allow delete: if isAdmin() && resource.data.status == 'unused';
 }
 
@@ -878,7 +876,6 @@ match /examAppFloosEntitlements/{entitlementId} {
     || (examAppSignedIn() && examAppNotBlocked()
       && entitlementId == request.auth.uid + '_' + request.resource.data.cardId
       && request.resource.data.uid == request.auth.uid
-      && request.resource.data.name == examAppFloosStudentName()
       && request.resource.data.universityId == examAppFloosStudentUniversityId()
       && request.resource.data.active == true
       && request.resource.data.source == 'code'
@@ -925,7 +922,6 @@ match /examAppFloosAccess/{uid} {
     || (examAppSignedIn() && examAppNotBlocked() && request.auth.uid == uid
       && resource != null
       && request.resource.data.uid == uid
-      && request.resource.data.name == examAppFloosStudentName()
       && request.resource.data.universityId == examAppFloosStudentUniversityId()
       && request.resource.data.features is map
       && request.resource.data.features.keys().hasOnly(
@@ -952,7 +948,6 @@ match /examAppFloosAccess/{uid} {
     // بكده التفعيل يفضل شغال لو الـuid اتغير، ومحدش يفعّل نفسه من غير بطاقة.
     || (examAppSignedIn() && examAppNotBlocked() && request.auth.uid == uid
       && request.resource.data.uid == uid
-      && request.resource.data.name == examAppFloosStudentName()
       && request.resource.data.universityId == examAppFloosStudentUniversityId()
       && request.resource.data.features is map
       && request.resource.data.features.keys().hasOnly(

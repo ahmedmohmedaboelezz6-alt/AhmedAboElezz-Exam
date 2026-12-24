@@ -104,7 +104,18 @@ function showInstall(){
 setTimeout(showInstall,4000);
 /* خدمة العمل دون اتصال + كاش المكتبات عشان الرفع يبقى أسرع */
 if("serviceWorker" in navigator){
- window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});
+ /* تحديث فوري: نسخة جديدة من البرنامج توصل من غير ما الطالب يمسح الكاش،
+    وإعادة تحميل مرة واحدة بس لما النسخة الجديدة تستلم التحكم. */
+ var swReloaded=false;
+ navigator.serviceWorker.addEventListener("controllerchange",function(){
+  if(swReloaded||sessionStorage.getItem("examSwReloaded"))return;
+  swReloaded=true;sessionStorage.setItem("examSwReloaded","1");location.reload();
+ });
+ window.addEventListener("load",function(){
+  navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(function(reg){
+   reg.update().catch(function(){});
+  }).catch(function(){});
+ });
 }
 /* تحميل مسبق خفيف لمكتبات القراءة وقت الخمول */
 function preload(){

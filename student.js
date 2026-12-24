@@ -665,10 +665,24 @@
     if (!L.validFloosCode(code)) return say("اكتب الرقم السري صح زي ما وصلك", true);
     if (btn) { btn.disabled = true; btn.textContent = "بنفعّل…"; }
     if (status) status.textContent = "بنفعّل البطاقة على حسابك…";
+    var stage = "profile";
     try {
       /* الـuid المجهول بيتغير لو الطالب خرج ودخل أو الإدارة سجلت بجوجل في
-         نفس المتصفح، فبنزامن ملف الطالب الحالي الأول والربط برقم الجامعة */
-      await ensureStudentProfileForUpload();
+         نفس المتصفح، فبنزامن ملف الطالب الحالي الأول والربط برقم الجامعة.
+         لو إصلاح الملف اترفض (بيانات قديمة تالفة مثلًا) ومستند الطالب موجود
+         أصلًا، نكمّل ببيانات المستند نفسه بدل ما التفعيل كله يقع. */
+      try {
+        await ensureStudentProfileForUpload();
+      } catch (profileErr) {
+        var authUser = auth.currentUser;
+        var studentDoc = authUser
+          ? await db.collection("examAppStudents").doc(authUser.uid).get() : null;
+        if (!studentDoc || !studentDoc.exists || studentDoc.data().blocked === true)
+          throw profileErr;
+        me = profileOf(authUser.uid, studentDoc.data());
+        rememberStudent(me);
+      }
+      stage = "code";
       var hash = await floosCodeHash(code);
       var codeRef = db.collection("examAppFloosCodes").doc(hash);
       /* قراءة الرقم بمفتاحه (الهاش) متاحة للي معاه الرقم نفسه، فبنقدر نفرّق
@@ -691,6 +705,7 @@
         });
       } catch (alreadyErr) { already = false; }
       if (already) throw fail("already");
+      stage = "transaction";
       var result = await db.runTransaction(async function (tx) {
         var codeDoc = await tx.get(codeRef);
         if (!codeDoc.exists) throw fail("wrong");
@@ -700,50 +715,61 @@
         if (!L.floosCodeBoundTo(c, me.uid, me.universityId)) throw fail("bound");
         var entId = me.uid + "_" + c.cardId;
         var entRef = db.collection("examAppFloosEntitlements").doc(entId);
-        var accessRef = db.collection("examAppFloosAccess").doc(me.uid);
-        /* ما نقراش مستند التفعيل هنا: أول مرة بيكون لسه مش موجود، وقراءة
-           مستند مش موجود بتترفض لو قاعدة القراءة لمست resource.data.
-           الكتابة merge بتغطي كل الحقول، وفحص «مفعّلة خلاص» اتعمل فوق. */
-        var accessDoc = await tx.get(accessRef);
-        var oldAccess = accessDoc.exists ? accessDoc.data() : {};
-        var features = Object.assign({}, oldAccess.features || {});
-        L.normalizeFloosFeatures(c.features).forEach(function (f) { features[f] = true; });
-        var cards = Object.assign({}, oldAccess.cards || {});
-        cards[c.cardId] = true;
-        var attempts = L.floosHighestAttempts([oldAccess.attemptsLimit, c.attemptsLimit]);
+        /* المعاملة حرق الرقم + بطاقة التفعيل بس. خلاصة التفعيل بتتكتب بعدها
+           لوحدها (heal)، فأي مشكلة فيها ما توقّعش حرق الرقم، والاسترجاع
+           التلقائي بيصلحها. الكتابة كاملة من غير merge عشان أي حقل قديم
+           زائد في مستند موجود ما يبوّظش فحص الحقول في القواعد، وخواص
+           البطاقة وعدد محاولاتها زي ما هما في مستند الرقم بالحرف. */
         tx.update(codeRef, {
-          status: "used", usedBy: me.uid, usedName: (me.name || "").slice(0, 80),
-          usedUniversityId: String(me.universityId || "").slice(0, 30),
+          status: "used", usedBy: me.uid, usedName: String(me.name || ""),
+          usedUniversityId: String(me.universityId || ""),
           usedAt: firebase.firestore.FieldValue.serverTimestamp()
         });
         tx.set(entRef, {
-          uid: me.uid, name: (me.name || "").slice(0, 80),
-          universityId: String(me.universityId || "").slice(0, 30),
-          cardId: c.cardId, cardName: String(c.cardName || "").slice(0, 80),
-          features: L.normalizeFloosFeatures(c.features),
-          attemptsLimit: Number(c.attemptsLimit) || 0,
+          uid: me.uid, name: String(me.name || ""),
+          universityId: String(me.universityId || ""),
+          cardId: c.cardId, cardName: String(c.cardName || ""),
+          features: Array.isArray(c.features) ? c.features.slice() : [],
+          attemptsLimit: typeof c.attemptsLimit === "number" ? c.attemptsLimit : 0,
           active: true, source: "code", codeHash: hash,
           activatedAt: firebase.firestore.FieldValue.serverTimestamp(),
           activatedBy: "code",
           updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-        }, { merge: true });
-        tx.set(accessRef, {
-          uid: me.uid, name: (me.name || "").slice(0, 80),
-          universityId: String(me.universityId || "").slice(0, 30),
-          features: features, cards: cards,
-          attemptsLimit: attempts == null ? Number(c.attemptsLimit) || 0 : attempts,
-          lastCodeHash: hash, healEntitlementId: entId,
-          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-        }, { merge: true });
+        });
         return c;
       });
+      /* خلاصة التفعيل: كتابة كاملة من غير merge (حقول قديمة زائدة تتمسح)،
+         ولو اترفضت التفعيل نفسه ناجح والاسترجاع التلقائي هيكتبها. */
+      stage = "access";
+      try {
+        var accessRef = db.collection("examAppFloosAccess").doc(me.uid);
+        var accessDoc = await accessRef.get();
+        var oldAccess = accessDoc.exists ? accessDoc.data() : {};
+        var features = {};
+        Object.keys(oldAccess.features || {}).forEach(function (k) {
+          if (L.normalizeFloosFeatures([k]).length) features[k] = oldAccess.features[k] === true;
+        });
+        L.normalizeFloosFeatures(result.features).forEach(function (f) { features[f] = true; });
+        var cards = {};
+        Object.keys(oldAccess.cards || {}).forEach(function (k) { cards[k] = oldAccess.cards[k] === true; });
+        cards[result.cardId] = true;
+        var attempts = L.floosHighestAttempts([oldAccess.attemptsLimit, result.attemptsLimit]);
+        await accessRef.set({
+          uid: me.uid, name: String(me.name || ""),
+          universityId: String(me.universityId || ""),
+          features: features, cards: cards,
+          attemptsLimit: attempts == null ? Number(result.attemptsLimit) || 0 : attempts,
+          lastCodeHash: hash, healEntitlementId: me.uid + "_" + result.cardId,
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+      } catch (accessErr) { /* الاسترجاع التلقائي تحت هيصلح الخلاصة */ }
       if (input) input.value = "";
       say("اتفعّلت بطاقة «" + (result.cardName || "") + "» على حسابك ✅");
       setTimeout(function () { ensureFloosState(true).then(refreshFloosGate); }, 600);
     } catch (e) {
       var codeErr = String(e && e.code || "");
       if (codeErr.indexOf("floos-") === 0) say(L.floosRedeemErrorText(codeErr.slice(6)), true);
-      else if (/permission-denied/i.test(codeErr)) say(L.floosRedeemErrorText("permission"), true);
+      else if (/permission-denied/i.test(codeErr)) say(L.floosRedeemErrorText("permission-" + stage), true);
       else if (!navigator.onLine || /unavailable|network|offline/i.test(codeErr))
         say(L.floosRedeemErrorText("network"), true);
       else say(L.floosRedeemErrorText("unknown"), true);
