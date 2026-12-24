@@ -48,6 +48,7 @@
     return "flos";
   }
   var floosUnsubs = [], floosSubscribedUid = "", floosStateReady = false;
+  var floosDiag = { stage: "", code: "" }; /* آخر مرحلة فشل: تظهر في رسالة الامتحانات */
   /* خلاصة التفعيل مربوطة برقم الجامعة مش الـuid: الـuid بيتغير مع الخروج
      والدخول أو تسجيل الإدارة بجوجل، فخلاصة على الـuid القديم كانت تخلي
      القواعد ترفض تحميل الامتحانات رغم البطاقة مفعّلة. */
@@ -900,10 +901,12 @@
   }
   async function reconcileFloosAccessNow(entList) {
     floosReconciling = true;
+    var stage = "profile";
     try {
       /* ملف الطالب لازم يطابق رقم الجامعة الحالي قبل كتابة الخلاصة، وإلا
          القواعد ترفضها (universityId في الخلاصة لازم يساوي ملف الطالب). */
       await ensureStudentProfileForUpload();
+      stage = "access-read";
       var newestByCard = {};
       (entList || []).forEach(function (e) {
         if (!e || String(e.universityId || "") !== String(me.universityId || "")) return;
@@ -918,6 +921,7 @@
       var expected = L.floosAccessFromEntitlements(active);
       var accessRef = db.collection("examAppFloosAccess").doc(floosAccessDocId());
       var snap = await accessRef.get();
+      stage = "access-write";
       var cur = snap.exists ? snap.data() : { features: {}, cards: {}, attemptsLimit: null };
       var curFeatures = cur.features || {}, curCards = cur.cards || {};
       var extra = Object.keys(curFeatures).filter(function (k) {
@@ -972,6 +976,7 @@
       floosEntKnown = true; floosRecomputeAccess();
       return true;
     } catch (e) {
+      floosDiag = { stage: stage, code: String(e && e.code || "") };
       return false;
     } finally { floosReconciling = false; }
   }
@@ -1017,7 +1022,10 @@
           db.collection("examAppFloosAccess").doc(floosAccessDocId()).get(),
           db.collection("examAppFloosEntitlements")
             .where("universityId", "==", String(me.universityId || "")).limit(100).get()
-            .catch(function () { return null; }),
+            .catch(function (e) {
+              floosDiag = { stage: "entitlements", code: String(e && e.code || "") };
+              return null;
+            }),
           db.collection("examAppFloosRequests")
             .where("universityId", "==", String(me.universityId || "")).limit(100).get()
             .catch(function () { return { docs: [] }; })
@@ -2779,6 +2787,7 @@
          db.collection("examAppExams").where("createdByUniversityId", "==", String(me.universityId || "")).limit(100)]
       : [db.collection("examAppExams").orderBy("createdAt", "desc").limit(100)];
     var examsParts = examsQueries.map(function () { return null; });
+    var examsStages = tier1Only ? ["exams-uid", "exams-university"] : ["exams"];
     examsQueries.forEach(function (examsQuery, partIdx) {
     unsubs.push(examsQuery
       .onSnapshot(function (snap) {
@@ -2800,6 +2809,7 @@
         syncCurrentExamFromLive();
       }, function (err) {
         examsSubscribed = false;
+        var failStage = floosDiag.stage && floosDiag.code ? floosDiag.stage : examsStages[partIdx];
         /* القواعد بتقرأ خلاصة التفعيل: لو لسه ما اتزامنتش (بطاقة مفعّلة
            برقم الجامعة والخلاصة فاضية/قديمة) بنزامنها ونعيد التحميل مرة
            لوحدنا قبل ما نظهر أي خطأ للطالب. */
@@ -2811,7 +2821,7 @@
         }
         if (!exams.length) {
           $("examsList").innerHTML = '<p class="muted">' +
-            esc(L.examsLoadErrorText(err && err.code, err && err.message)) +
+            esc(L.examsLoadErrorText(err && err.code, err && err.message, failStage)) +
             '</p><button type="button" class="btn" id="examsRetryBtn">إعادة المحاولة</button>';
           var rb = $("examsRetryBtn");
           if (rb) rb.onclick = function () {
@@ -3788,6 +3798,13 @@
         await ref.set(profile);
       } catch (e) {
         if (!e || String(e.code || "").indexOf("permission-denied") < 0) throw e;
+        /* ملف موجود برقم الجامعة الصح: مزامنة الخلاصة تكمل بيه حتى لو
+           إصلاح حقول قديمة اترفض، بدل ما التفعيل كله يقف. */
+        if (snap.exists && String(old.universityId || "") === universityId) {
+          me = profileOf(uid, Object.assign({}, old, profile));
+          rememberStudent(me);
+          return;
+        }
         /* آخر محاولة: مستند أساسي بس (البيانات الإضافية محفوظة على الجهاز) */
         var minimal = { uid: uid, name: name, universityId: universityId, level: 1,
           blocked: false, sessionVersion: profile.sessionVersion,

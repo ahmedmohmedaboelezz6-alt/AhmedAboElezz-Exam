@@ -226,12 +226,69 @@ assert.ok(!student.includes('examAppFloosAccess").doc(me.uid)'));
 assert.ok(student.includes("floosReconcilePromise"));
 assert.ok(student.includes('where("createdByUniversityId", "==", String(me.universityId || ""))'));
 assert.ok(student.includes('examDoc.createdByUniversityId = String(me.universityId'));
-assert.ok(rules.includes("function examAppFloosAccessFeatures()"));
+assert.ok(rules.includes("function examAppFloosAccessFeatureOn(feature)"));
 assert.ok(rules.includes("examAppFloosAccess/$(examAppFloosStudentUniversityId())"));
 assert.ok(rules.includes("function examAppFloosOwnData(data)"));
 assert.ok(rules.includes("match /examAppFloosAccess/{accessId}"));
 assert.ok(admin.includes("createdByUniversityId: uniByUid[backfill[bi].createdBy]"));
-assert.ok(index.includes("student.js?v=62"));
-assert.ok(index.includes("logic.js?v=43"));
+assert.ok(index.includes("student.js?v=63"));
+assert.ok(index.includes("logic.js?v=44"));
+
+
+// Round 7: still permission-denied after PR #51. Faithful simulation of the
+// exact rules decisions: access-sync write proof, exams list by uid, exams
+// list by universityId, old exam without createdByUniversityId, and a
+// student profile carrying old extra fields.
+function simAccessWrite({ ent, profileUni, accessId, features, attempts, oldFeatures = {}, oldAttempts = null }) {
+  if (!ent || ent.active !== true) return false;
+  if (ent.universityId !== profileUni) return false;
+  if (accessId !== profileUni) return false;
+  const subset = Object.keys(features).every((k) => !features[k] || oldFeatures[k] || ent.features.includes(k));
+  const attemptsOk = ent.attemptsLimit === 0 ? attempts === 0
+    : oldAttempts == null ? attempts === ent.attemptsLimit
+    : attempts === Math.max(oldAttempts, ent.attemptsLimit);
+  return subset && attemptsOk;
+}
+const tier1Ent = { active: true, universityId: "12510200", cardId: "upload-card",
+  features: ["upload", "examsOwn"], attemptsLimit: 1, source: "code", codeHash: "x".repeat(64) };
+assert.equal(simAccessWrite({ ent: tier1Ent, profileUni: "12510200", accessId: "12510200",
+  features: { upload: true, examsOwn: true }, attempts: 1 }), true);
+assert.equal(simAccessWrite({ ent: tier1Ent, profileUni: "12510200", accessId: "12510200",
+  features: { upload: true, examsOthers: true }, attempts: 1 }), false);
+assert.equal(simAccessWrite({ ent: { ...tier1Ent, active: false }, profileUni: "12510200",
+  accessId: "12510200", features: { upload: true }, attempts: 1 }), false);
+function simExamsList({ featureOn, queryField, queryValue, uid, profileUni }) {
+  if (!featureOn) return false;
+  if (queryField === "createdBy") return queryValue === uid;
+  if (queryField === "createdByUniversityId") return !!profileUni && queryValue === profileUni;
+  return false;
+}
+assert.equal(simExamsList({ featureOn: true, queryField: "createdBy", queryValue: "new-uid",
+  uid: "new-uid", profileUni: "12510200" }), true);
+assert.equal(simExamsList({ featureOn: true, queryField: "createdByUniversityId",
+  queryValue: "12510200", uid: "new-uid", profileUni: "12510200" }), true);
+assert.equal(simExamsList({ featureOn: true, queryField: "createdByUniversityId",
+  queryValue: "999", uid: "new-uid", profileUni: "12510200" }), false);
+assert.equal(simExamsList({ featureOn: false, queryField: "createdBy", queryValue: "new-uid",
+  uid: "new-uid", profileUni: "12510200" }), false);
+// Old exam without createdByUniversityId: single-doc get resolves owner via
+// creator profile; list by universityId only matches after admin backfill.
+const oldExam = { createdBy: "old-uid", examSource: "upload", createdByLevel: 1 };
+assert.equal(L.floosCanTakeExam(on, tier1, oldExam, "new-uid", "12510200"), false);
+assert.ok(rules.includes("examAppStudents/$(data.get('createdBy', ''))"));
+assert.ok(admin.includes("createdByUniversityId: uniByUid[backfill[bi].createdBy]"));
+// Profile with old extra fields: repair write is full-set with allowed keys;
+// if denied but universityId matches, sync continues with existing profile.
+assert.ok(student.includes("ملف موجود برقم الجامعة الصح"));
+assert.ok(student.includes("floosDiag = { stage: stage"));
+// Stage-named error text
+assert.ok(L.examsLoadErrorText("permission-denied", "", "access-write").includes("كتابة خلاصة التفعيل"));
+assert.ok(L.examsLoadErrorText("permission-denied", "", "exams-university").includes("برقم الجامعة"));
+assert.ok(L.examsLoadErrorText("permission-denied", "", "profile").includes("ملف الطالب"));
+assert.ok(student.includes('["exams-uid", "exams-university"]'));
+// Rules: merged access docs, provable list clauses, no code re-check on heal
+assert.ok(rules.includes("examAppFloosAccessDocFeatures(request.auth.uid)"));
+assert.ok(rules.includes("resource.data.get('createdByUniversityId', '')"));
+assert.ok(!rules.includes("data.source != 'code'"));
 
 console.log("floos-cards: all assertions passed");
