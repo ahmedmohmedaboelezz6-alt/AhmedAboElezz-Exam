@@ -1,0 +1,15 @@
+import assert from "node:assert";
+import fs from "node:fs";
+const student = fs.readFileSync(new URL("../student.js", import.meta.url), "utf8");
+const admin = fs.readFileSync(new URL("../admin.js", import.meta.url), "utf8");
+const index = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
+assert.match(student, /data-share-exam/);
+assert.match(student, /navigator\.share/);
+assert.match(student, /wa\.me/);
+assert.match(student, /URLSearchParams\(location\.search\)\.get\("exam"\)/);
+assert.match(student, /examVisibleToMe\(ex\)/);
+assert.match(student, /floosCanTakeExam/);
+assert.match(student, /مش موجود، ممكن يكون اتحذف/);
+assert.match(index, /id="shareExamBtn"[^>]*>🔗 مشاركة/);
+assert.match(admin, /data-share-exam/);
+console.log("exam-share ok");
