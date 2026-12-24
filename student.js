@@ -679,11 +679,17 @@
       if (pre.status === "used") throw fail("used");
       if (pre.status !== "unused" || pre.revealed !== true) throw fail("unavailable");
       if (!L.floosCodeBoundTo(pre, me.uid, me.universityId)) throw fail("bound");
-      var myEnts = await db.collection("examAppFloosEntitlements")
-        .where("universityId", "==", String(me.universityId || "")).limit(100).get();
-      var already = myEnts.docs.some(function (d) {
-        var x = d.data(); return x.cardId === pre.cardId && x.active === true;
-      });
+      /* فحص «البطاقة مفعّلة خلاص» حماية بس عشان الرقم ما يتحرقش على الفاضي:
+         لو قراءة القائمة اترفضت بالصلاحيات نكمّل التفعيل عادي، لأن كتابات
+         المعاملة نفسها محمية بالقواعد (حرق الرقم + بطاقة + خلاصة في عملية واحدة) */
+      var already = false;
+      try {
+        var myEnts = await db.collection("examAppFloosEntitlements")
+          .where("universityId", "==", String(me.universityId || "")).limit(100).get();
+        already = myEnts.docs.some(function (d) {
+          var x = d.data(); return x.cardId === pre.cardId && x.active === true;
+        });
+      } catch (alreadyErr) { already = false; }
       if (already) throw fail("already");
       var result = await db.runTransaction(async function (tx) {
         var codeDoc = await tx.get(codeRef);
@@ -695,8 +701,9 @@
         var entId = me.uid + "_" + c.cardId;
         var entRef = db.collection("examAppFloosEntitlements").doc(entId);
         var accessRef = db.collection("examAppFloosAccess").doc(me.uid);
-        var entDoc = await tx.get(entRef);
-        if (entDoc.exists && entDoc.data().active === true) throw fail("already");
+        /* ما نقراش مستند التفعيل هنا: أول مرة بيكون لسه مش موجود، وقراءة
+           مستند مش موجود بتترفض لو قاعدة القراءة لمست resource.data.
+           الكتابة merge بتغطي كل الحقول، وفحص «مفعّلة خلاص» اتعمل فوق. */
         var accessDoc = await tx.get(accessRef);
         var oldAccess = accessDoc.exists ? accessDoc.data() : {};
         var features = Object.assign({}, oldAccess.features || {});
@@ -904,9 +911,11 @@
         Promise.all([
           db.collection("examAppFloosAccess").doc(me.uid).get(),
           db.collection("examAppFloosEntitlements")
-            .where("universityId", "==", String(me.universityId || "")).limit(100).get(),
+            .where("universityId", "==", String(me.universityId || "")).limit(100).get()
+            .catch(function () { return { docs: [] }; }),
           db.collection("examAppFloosRequests")
             .where("universityId", "==", String(me.universityId || "")).limit(100).get()
+            .catch(function () { return { docs: [] }; })
         ]),
         new Promise(function (_, reject) { setTimeout(function () { reject(new Error("timeout")); }, 4000); })
       ]);
