@@ -128,6 +128,26 @@ function examAppFloosFeature(feature) {
             || (feature == 'examsOwn'
                 && examAppFloosAccessFeatureOn('examsOthers'))));
 }
+// إنشاء امتحان/مفتاح إجابات: لو خلاصة التفعيل بتتكتب في نفس العملية
+// (batch) مع الامتحان، نقرأها بعد الكتابة (getAfter) مش قبلها، فبطاقة
+// مفعّلة وخلاصتها قديمة/فاضية ما ترفضش الرفع. كتابة الخلاصة نفسها
+// محكومة بإثبات البطاقة في قاعدة examAppFloosAccess، فمحدش يفعّل نفسه.
+function examAppFloosAccessAfterFeatureOn(feature) {
+  return (exists(/databases/$(database)/documents/examAppStudents/$(request.auth.uid))
+        && examAppFloosStudentUniversityId() != ''
+        && existsAfter(/databases/$(database)/documents/examAppFloosAccess/$(examAppFloosStudentUniversityId()))
+        && getAfter(/databases/$(database)/documents/examAppFloosAccess/$(examAppFloosStudentUniversityId())).data.get('features', {}).get(feature, false) == true)
+    || (existsAfter(/databases/$(database)/documents/examAppFloosAccess/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/examAppFloosAccess/$(request.auth.uid)).data.get('features', {}).get(feature, false) == true);
+}
+function examAppFloosFeatureForCreate(feature) {
+  return !examAppFloosEnabled() || isAdmin()
+    || (examAppSignedIn()
+        && (examAppFloosAccessFeatureOn('all')
+            || examAppFloosAccessFeatureOn(feature)
+            || examAppFloosAccessAfterFeatureOn('all')
+            || examAppFloosAccessAfterFeatureOn(feature)));
+}
 function examAppFloosOwnData(data) {
   return data.get('createdBy', '') == request.auth.uid
     || (exists(/databases/$(database)/documents/examAppStudents/$(request.auth.uid))
@@ -385,7 +405,7 @@ match /examAppExams/{examId} {
         && examAppFloosStudentUniversityId() != ''
         && resource.data.get('createdByUniversityId', '')
            == examAppFloosStudentUniversityId());
-  allow create: if (examAppNotBlocked() && examAppUploadsEnabled() && examAppFloosFeature('upload')
+  allow create: if (examAppNotBlocked() && examAppUploadsEnabled() && examAppFloosFeatureForCreate('upload')
     && request.resource.data.createdBy == request.auth.uid
     && examAppStr(request.resource.data.title, 1, 160)
     && examAppStr(request.resource.data.createdByName, 1, 80)
@@ -534,7 +554,7 @@ match /examAppExams/{examId} {
 match /examAppAnswerKeys/{examId} {
   allow get: if isAdmin() || examAppFloosCanTakeExamId(examId);
   allow list: if isAdmin();
-  allow create: if ((examAppNotBlocked() && examAppUploadsEnabled() && examAppFloosFeature('upload')) || isAdmin())
+  allow create: if ((examAppNotBlocked() && examAppUploadsEnabled() && examAppFloosFeatureForCreate('upload')) || isAdmin())
     && request.resource.data.createdBy == request.auth.uid
     && request.resource.data.examId == examId
     && request.resource.data.correct is list
