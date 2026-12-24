@@ -131,7 +131,7 @@ assert.equal(new Set(errTexts).size, errKinds.length);
 assert.ok(!errTexts.some((x) => x.includes("ممكن يكون مربوط")));
 assert.ok(student.includes('where("universityId", "==", String(me.universityId'));
 assert.ok(student.includes("reconcileFloosAccess"));
-assert.ok(student.includes("ensureStudentProfileForUpload();\n      var hash = await floosCodeHash(code);"));
+assert.ok(student.includes("await ensureStudentProfileForUpload();"));
 
 // Access summary from active entitlements only (heal after uid change).
 assert.deepEqual(
@@ -160,5 +160,27 @@ assert.ok(student.includes("catch (alreadyErr)"));
 assert.ok(rules.includes("entitlementId.matches('^' + request.auth.uid + '_.*$')"));
 assert.ok(rules.includes("requestId.matches('^' + request.auth.uid + '_.*$')"));
 assert.ok(rules.includes("allow get: if isAdmin() || resource == null || resource.data.visible == true;"));
+
+// Round 3: redeem must survive real-world data variants. Local rules
+// simulation showed clean tier-1 passes, but name mismatch vs the student
+// doc and extra legacy fields on entitlement/access docs (kept by merge
+// sets) fail keysHasOnly/name equality, and a corrupt student profile made
+// ensureStudentProfileForUpload throw permission-denied before redeeming.
+// Fix: tolerant profile sync, 2-write tx (burn + entitlement, full set,
+// exact code features/attempts), access heal as separate full set, rules
+// without name equality or access-in-transaction dependency, stage errors.
+assert.ok(student.includes('var stage = "profile"'));
+assert.ok(student.includes('"permission-" + stage'));
+assert.ok(student.includes("catch (profileErr)"));
+assert.ok(student.includes("catch (accessErr)"));
+assert.ok(!student.includes("tx.set(accessRef"));
+assert.ok(student.includes("features: Array.isArray(c.features) ? c.features.slice() : []"));
+assert.ok(!rules.includes("usedName == examAppFloosStudentName()"));
+assert.ok(!rules.includes("examAppFloosAccess/$(request.auth.uid)).data.lastCodeHash == codeHash"));
+assert.ok(L.floosRedeemErrorText("permission-transaction").includes("حرق الرقم"));
+assert.ok(L.floosRedeemErrorText("permission-profile").includes("ملف الطالب"));
+const appJs = read("app.js");
+assert.ok(appJs.includes("controllerchange"));
+assert.ok(appJs.includes('updateViaCache:"none"'));
 
 console.log("floos-cards: all assertions passed");
