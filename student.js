@@ -10,6 +10,43 @@
   } catch (e) {}
   var floosCards = [], floosRequests = {}, floosEntitlements = {};
   var floosAccessFeatures = {}, floosAccessAttempts = null;
+  /* مصدرين للصلاحية: خلاصة التفعيل وبطاقات التفعيل نفسها. البطاقة المفعّلة
+     هي الإثبات، فلو الخلاصة فاضية/اتأخرت/اترفضت كتابتها الطالب ما يرجعش
+     لشاشة القفل وهو مفعّل. */
+  var floosDocFeatures = {}, floosDocAttempts = null;
+  var floosEntFeatures = {}, floosEntAttempts = null, floosEntKnown = false;
+  function floosRecomputeAccess() {
+    var f = {};
+    [floosDocFeatures, floosEntFeatures].forEach(function (src) {
+      Object.keys(src || {}).forEach(function (k) { if (src[k] === true) f[k] = true; });
+    });
+    floosAccessFeatures = f;
+    floosAccessAttempts = L.floosHighestAttempts([floosDocAttempts, floosEntAttempts]);
+  }
+  function floosApplyEntitlements(entList) {
+    var mine = (entList || []).filter(function (e) {
+      return e && me && String(e.universityId || "") === String(me.universityId || "");
+    });
+    if (!mine.length) return false; /* مفيش دليل: ما نمسحش صلاحية موجودة */
+    var newest = {};
+    mine.forEach(function (e) {
+      var old = newest[e.cardId];
+      if (!old || floosDocTime(e) > floosDocTime(old) ||
+          (floosDocTime(e) === floosDocTime(old) && e.active === true)) newest[e.cardId] = e;
+    });
+    var active = Object.keys(newest).map(function (k) { return newest[k]; })
+      .filter(function (e) { return e.active === true; });
+    var expected = L.floosAccessFromEntitlements(active);
+    floosEntFeatures = expected.features; floosEntAttempts = expected.attemptsLimit;
+    floosEntKnown = true; floosRecomputeAccess();
+    return true;
+  }
+  function floosLandingTab() {
+    if (floosCanUse("upload") && !floosCanUse("examsOthers")) return "upload";
+    if (floosCanUse("examsOwn") || floosCanUse("examsOthers")) return "exams";
+    if (floosCanUse("upload")) return "upload";
+    return "flos";
+  }
   var floosUnsubs = [], floosSubscribedUid = "", floosStateReady = false;
   var floosLastSignature = "", appEntered = false, floosJustFinishedResultId = "";
   var settingsReadyResolve = null;
@@ -489,7 +526,7 @@
   async function forceLogout(message, clearSaved) {
     stopAllAudio();
     stopTimer(); inExam = false; clearSubs(); clearFloosStudentSubs();
-    floosAccessFeatures = {}; floosAccessAttempts = null;
+    floosAccessFeatures = {}; floosAccessAttempts = null; floosDocFeatures = {}; floosDocAttempts = null; floosEntFeatures = {}; floosEntAttempts = null; floosEntKnown = false;
     floosRequests = {}; floosEntitlements = {}; floosStateReady = false;
     hideMessageModal(); me = null;
     /* الخروج الصريح بيوقف الدخول التلقائي، وتبديل الطالب بيمسح الحفظ كمان */
@@ -586,7 +623,13 @@
       }
     }
     var who = $("floosLockWho");
-    if (who && me) who.textContent = "حسابك موجود يا " + me.name + " (ID الجامعة: " + me.universityId + ")، فعّل بطاقة عشان تدخل.";
+    if (who && me) who.textContent = "حسابك موجود يا " + me.name + " (ID الجامعة: " + me.universityId + ")" +
+      (L.floosHasAnyAccess(settings, floosAccessFeatures)
+        ? "، بطاقتك مفعّلة، دوس «ادخل» وكمل. وتقدر تطلب بطاقات تانية من جوه."
+        : "، فعّل بطاقة عشان تدخل.");
+    var enterBtn = $("floosLockEnter");
+    if (enterBtn) enterBtn.classList.toggle("hidden",
+      !(me && settings.floosEnabled && L.floosHasAnyAccess(settings, floosAccessFeatures)));
   }
   function floosLockedPanelHtml(feature, title) {
     var cards = floosCards.filter(function (c) {
@@ -764,7 +807,15 @@
         });
       } catch (accessErr) { /* الاسترجاع التلقائي تحت هيصلح الخلاصة */ }
       if (input) input.value = "";
+      /* الدخول فورًا بصلاحية البطاقة نفسها، من غير انتظار الخلاصة/المستمعات */
+      floosApplyEntitlements([{ cardId: result.cardId, active: true,
+        universityId: String(me.universityId || ""), features: result.features,
+        attemptsLimit: result.attemptsLimit, updatedAt: { seconds: Date.now() / 1000 } }]);
+      floosEntitlements[result.cardId] = { cardId: result.cardId, active: true,
+        features: result.features, attemptsLimit: result.attemptsLimit };
       say("اتفعّلت بطاقة «" + (result.cardName || "") + "» على حسابك ✅");
+      refreshFloosGate();
+      openTab(floosLandingTab());
       setTimeout(function () { ensureFloosState(true).then(refreshFloosGate); }, 600);
     } catch (e) {
       var codeErr = String(e && e.code || "");
@@ -780,6 +831,11 @@
   $("floosCodeBtn").onclick = function () { redeemFloosCode("floosCodeInput", "floosCodeStatus", this); };
   $("floosCodeBtn2").onclick = function () { redeemFloosCode("floosCodeInput2", "floosCodeStatus2", this); };
   $("floosLockLogout").onclick = function () { forceLogout("", true); };
+  var floosEnterBtn = $("floosLockEnter");
+  if (floosEnterBtn) floosEnterBtn.onclick = function () {
+    refreshFloosGate();
+    if (!floosFullLock()) openTab(floosLandingTab());
+  };
 
   function subscribeFloosCards() {
     db.collection("examAppFloosCards").where("visible", "==", true).limit(100)
@@ -826,6 +882,8 @@
      الحالي من بطاقاته المفعّلة، ولو الإدارة لغت بطاقة بنشيل خاصيتها. */
   async function reconcileFloosAccess(entList) {
     if (!me || floosReconciling) return false;
+    floosApplyEntitlements(entList);
+    if (!(entList || []).length) return true; /* استعلام فاضي/فاشل مش دليل إلغاء */
     floosReconciling = true;
     try {
       if (auth.currentUser && auth.currentUser.uid !== me.uid)
@@ -894,8 +952,8 @@
       }
       if (attempts !== expected.attemptsLimit)
         await accessWrite(features, cards, expected.attemptsLimit, null);
-      floosAccessFeatures = expected.features;
-      floosAccessAttempts = expected.attemptsLimit;
+      floosEntFeatures = expected.features; floosEntAttempts = expected.attemptsLimit;
+      floosEntKnown = true; floosRecomputeAccess();
       return true;
     } catch (e) {
       return false;
@@ -907,8 +965,9 @@
     floosSubscribedUid = me.uid;
     floosUnsubs.push(db.collection("examAppFloosAccess").doc(me.uid).onSnapshot(function (doc) {
       var d = doc.exists ? doc.data() : {};
-      floosAccessFeatures = d.features && typeof d.features === "object" ? d.features : {};
-      floosAccessAttempts = d.attemptsLimit == null ? null : Number(d.attemptsLimit);
+      floosDocFeatures = d.features && typeof d.features === "object" ? d.features : {};
+      floosDocAttempts = d.attemptsLimit == null ? null : Number(d.attemptsLimit);
+      floosRecomputeAccess();
       floosStateReady = true;
       refreshFloosGate();
     }, function () { floosStateReady = true; refreshFloosGate(); }));
@@ -916,6 +975,10 @@
       .where("universityId", "==", String(me.universityId || "")).limit(100)
       .onSnapshot(function (snap) {
         floosEntitlements = floosPickEntitlements(snap.docs);
+        floosApplyEntitlements(snap.docs.map(function (d) {
+          return Object.assign({ id: d.id }, d.data());
+        }));
+        refreshFloosGate();
         renderFloosCards();
         reconcileFloosAccess(snap.docs.map(function (d) {
           return Object.assign({ id: d.id }, d.data());
@@ -938,7 +1001,7 @@
           db.collection("examAppFloosAccess").doc(me.uid).get(),
           db.collection("examAppFloosEntitlements")
             .where("universityId", "==", String(me.universityId || "")).limit(100).get()
-            .catch(function () { return { docs: [] }; }),
+            .catch(function () { return null; }),
           db.collection("examAppFloosRequests")
             .where("universityId", "==", String(me.universityId || "")).limit(100).get()
             .catch(function () { return { docs: [] }; })
@@ -946,13 +1009,18 @@
         new Promise(function (_, reject) { setTimeout(function () { reject(new Error("timeout")); }, 4000); })
       ]);
       var d = pair[0].exists ? pair[0].data() : {};
-      floosAccessFeatures = d.features && typeof d.features === "object" ? d.features : {};
-      floosAccessAttempts = d.attemptsLimit == null ? null : Number(d.attemptsLimit);
-      floosEntitlements = floosPickEntitlements(pair[1].docs);
+      floosDocFeatures = d.features && typeof d.features === "object" ? d.features : {};
+      floosDocAttempts = d.attemptsLimit == null ? null : Number(d.attemptsLimit);
+      floosRecomputeAccess();
+      if (pair[1]) {
+        floosEntitlements = floosPickEntitlements(pair[1].docs);
+        var entList = pair[1].docs.map(function (doc) {
+          return Object.assign({ id: doc.id }, doc.data());
+        });
+        floosApplyEntitlements(entList);
+        await reconcileFloosAccess(entList);
+      }
       floosRequests = floosPickRequests(pair[2].docs);
-      await reconcileFloosAccess(pair[1].docs.map(function (doc) {
-        return Object.assign({ id: doc.id }, doc.data());
-      }));
     } catch (e) { /* القواعد لسه ما اتنشرتش أو النت قاطع: فلوس مقفولة افتراضيًا فالموقع يشتغل */ }
     floosStateReady = true;
     renderFloosCards();
@@ -1056,6 +1124,8 @@
     whenIdle(function () { subscribeSuggestions(); });
     applySettings();
     applyFloosLocks();
+    if (settings.floosEnabled && !floosCanUse("examsOthers") && floosCanUse("upload"))
+      openTab("upload");
   }
   function renderWho() {
     $("whoName").textContent = me.name;
