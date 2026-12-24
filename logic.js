@@ -206,6 +206,17 @@
     };
     return texts[kind] || texts.unknown;
   }
+  /* سبب فشل تحميل الامتحانات برسالة لوحده: صلاحيات/فهرس/نت */
+  function examsLoadErrorText(code, message) {
+    var c = String(code || ""), m = String(message || "");
+    if (/failed-precondition/i.test(c) || /requires an index/i.test(m))
+      return "تحميل الامتحانات محتاج فهرس في Firestore، كلّم الإدارة";
+    if (/permission-denied/i.test(c))
+      return "صلاحيات تحميل الامتحانات مش كاملة على حسابك، دوس إعادة المحاولة ولو فضلت كده كلّم الإدارة";
+    if (/unavailable|network|offline|deadline/i.test(c))
+      return "النت مش واصل دلوقتي، دوس إعادة المحاولة لما يرجع";
+    return "معرفناش نحمّل الامتحانات، دوس إعادة المحاولة";
+  }
   function validFloosCode(code) {
     var c = normalizeFloosCode(code);
     return c.length === 16 && c.split("").every(function (ch) {
@@ -1121,6 +1132,7 @@
     floosCodeBoundTo: floosCodeBoundTo,
     floosAccessFromEntitlements: floosAccessFromEntitlements,
     floosRedeemErrorText: floosRedeemErrorText,
+    examsLoadErrorText: examsLoadErrorText,
     floosMessageHtml: floosMessageHtml,
     examMode: examMode,
     canUpload: canUpload,

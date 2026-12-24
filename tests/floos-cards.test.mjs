@@ -194,4 +194,16 @@ assert.ok(student.includes('id="floosLockEnter"') || read("index.html").includes
 assert.equal(L.floosHasAnyAccess({ floosEnabled: true }, { upload: true, examsOwn: true }), true);
 assert.equal(L.floosCanUse({ floosEnabled: true }, { upload: true, examsOwn: true }, "audio"), false);
 
+// Round 5: tier-1 exams load. Rules read access summary, so a permission
+// error first reconciles summary from entitlements and retries once;
+// reconcile access write is a full set (no merge); errors are distinct.
+assert.ok(student.includes("examsLoadRetried"));
+assert.ok(student.includes("ensureFloosState(true).then(function () { loadExams(); })"));
+assert.ok(student.includes('id="examsRetryBtn"') || student.includes("examsRetryBtn"));
+assert.ok(student.includes("كتابة كاملة: حقل قديم زائد"));
+assert.ok(L.examsLoadErrorText("permission-denied", "").includes("صلاحيات"));
+assert.ok(L.examsLoadErrorText("failed-precondition", "requires an index").includes("فهرس"));
+assert.ok(L.examsLoadErrorText("unavailable", "").includes("النت"));
+assert.ok(student.includes('where("createdBy", "==", me.uid)'));
+
 console.log("floos-cards: all assertions passed");
