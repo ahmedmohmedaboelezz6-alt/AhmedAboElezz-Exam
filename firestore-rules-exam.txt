@@ -99,14 +99,40 @@ function examAppFloosEnabled() {
   return exists(/databases/$(database)/documents/examAppSettings/global)
     && get(/databases/$(database)/documents/examAppSettings/global).data.get('floosEnabled', false) == true;
 }
+function examAppFloosStudentName() {
+  return get(/databases/$(database)/documents/examAppStudents/$(request.auth.uid)).data.get('name', '');
+}
+function examAppFloosStudentUniversityId() {
+  return get(/databases/$(database)/documents/examAppStudents/$(request.auth.uid)).data.get('universityId', '');
+}
+// خلاصة التفعيل برقم الجامعة أولًا (الـuid المجهول بيتغير مع الخروج
+// والدخول أو تسجيل الإدارة بجوجل)، وخلاصة الـuid القديمة احتياطي.
+function examAppFloosAccessFeatures() {
+  return exists(/databases/$(database)/documents/examAppStudents/$(request.auth.uid))
+      && examAppFloosStudentUniversityId() != ''
+      && exists(/databases/$(database)/documents/examAppFloosAccess/$(examAppFloosStudentUniversityId()))
+    ? get(/databases/$(database)/documents/examAppFloosAccess/$(examAppFloosStudentUniversityId())).data.get('features', {})
+    : exists(/databases/$(database)/documents/examAppFloosAccess/$(request.auth.uid))
+      ? get(/databases/$(database)/documents/examAppFloosAccess/$(request.auth.uid)).data.get('features', {})
+      : {};
+}
 function examAppFloosFeature(feature) {
   return !examAppFloosEnabled() || isAdmin()
     || (examAppSignedIn()
-        && exists(/databases/$(database)/documents/examAppFloosAccess/$(request.auth.uid))
-        && (get(/databases/$(database)/documents/examAppFloosAccess/$(request.auth.uid)).data.get('features', {}).get('all', false) == true
-            || get(/databases/$(database)/documents/examAppFloosAccess/$(request.auth.uid)).data.get('features', {}).get(feature, false) == true
+        && (examAppFloosAccessFeatures().get('all', false) == true
+            || examAppFloosAccessFeatures().get(feature, false) == true
             || (feature == 'examsOwn'
-                && get(/databases/$(database)/documents/examAppFloosAccess/$(request.auth.uid)).data.get('features', {}).get('examsOthers', false) == true)));
+                && examAppFloosAccessFeatures().get('examsOthers', false) == true)));
+}
+function examAppFloosOwnData(data) {
+  return data.createdBy == request.auth.uid
+    || (exists(/databases/$(database)/documents/examAppStudents/$(request.auth.uid))
+        && examAppFloosStudentUniversityId() != ''
+        && (data.get('createdByUniversityId', '') == examAppFloosStudentUniversityId()
+            // امتحان قديم بلا حقل رقم الجامعة: ملف رافعه القديم بيقول رقمه
+            || (exists(/databases/$(database)/documents/examAppStudents/$(data.createdBy))
+                && get(/databases/$(database)/documents/examAppStudents/$(data.createdBy)).data.get('universityId', '')
+                   == examAppFloosStudentUniversityId())));
 }
 function examAppFloosUploadedData(data) {
   return data.get('examSource', '') == 'upload'
@@ -116,7 +142,7 @@ function examAppFloosUploadedData(data) {
 function examAppFloosCanTakeData(data) {
   return !examAppFloosEnabled() || isAdmin()
     || (examAppSignedIn()
-        && ((data.createdBy == request.auth.uid && examAppFloosUploadedData(data))
+        && ((examAppFloosOwnData(data) && examAppFloosUploadedData(data))
             ? examAppFloosFeature('examsOwn')
             : examAppFloosFeature('examsOthers')));
 }
@@ -125,12 +151,6 @@ function examAppFloosCanTakeExamId(examId) {
     || (examAppSignedIn() && examId is string
         && exists(/databases/$(database)/documents/examAppExams/$(examId))
         && examAppFloosCanTakeData(get(/databases/$(database)/documents/examAppExams/$(examId)).data));
-}
-function examAppFloosStudentName() {
-  return get(/databases/$(database)/documents/examAppStudents/$(request.auth.uid)).data.get('name', '');
-}
-function examAppFloosStudentUniversityId() {
-  return get(/databases/$(database)/documents/examAppStudents/$(request.auth.uid)).data.get('universityId', '');
 }
 function examAppFloosFeaturesValid(features) {
   return features is list && features.size() >= 1 && features.size() <= 8
@@ -347,7 +367,7 @@ match /examAppExams/{examId} {
   // والقراءة المباشرة لمستند واحد محكومة بالظهور هنا.
   allow get: if isAdmin() || (examAppSignedIn() && examAppFloosCanTakeData(resource.data)
     && (resource.data.get('visibility', 'public') == 'public'
-        || resource.data.createdBy == request.auth.uid
+        || examAppFloosOwnData(resource.data)
         || (resource.data.get('visibility', 'public') == 'specific'
             && (request.auth.uid in resource.data.get('visibilityStudentIds', [])
                 || get(/databases/$(database)/documents/examAppStudents/$(request.auth.uid)).data.get('universityId', '')
@@ -355,7 +375,7 @@ match /examAppExams/{examId} {
   allow list: if isAdmin()
     || (examAppSignedIn() && examAppFloosFeature('examsOthers'))
     || (examAppSignedIn() && examAppFloosFeature('examsOwn')
-        && resource.data.createdBy == request.auth.uid);
+        && examAppFloosOwnData(resource.data));
   allow create: if (examAppNotBlocked() && examAppUploadsEnabled() && examAppFloosFeature('upload')
     && request.resource.data.createdBy == request.auth.uid
     && examAppStr(request.resource.data.title, 1, 160)
@@ -374,8 +394,10 @@ match /examAppExams/{examId} {
         || request.resource.data.visibilityStudentIds.size() >= 1)
     && request.resource.data.keys().hasOnly(
       ['title', 'questions', 'questionCount', 'createdBy', 'createdByName', 'createdByLevel',
-       'visibility', 'visibilityStudentIds', 'examSource', 'createdAt']))
+       'createdByUniversityId', 'visibility', 'visibilityStudentIds', 'examSource', 'createdAt']))
     && (!('examSource' in request.resource.data) || request.resource.data.examSource == 'upload')
+    && (!('createdByUniversityId' in request.resource.data)
+        || request.resource.data.createdByUniversityId == examAppFloosStudentUniversityId())
     || (isAdmin()
     && request.resource.data.createdBy == request.auth.uid
     && examAppStr(request.resource.data.title, 1, 160)
@@ -415,13 +437,13 @@ match /examAppExams/{examId} {
         || request.resource.data.closesAtMs > request.resource.data.opensAtMs)
     && request.resource.data.keys().hasOnly(
       ['title', 'questions', 'questionCount', 'createdBy', 'createdByName',
-       'createdByLevel', 'mandatory', 'durationMinutes', 'mandatoryAttempts', 'reviewEnabled', 'showGradeImmediately',
+       'createdByLevel', 'createdByUniversityId', 'mandatory', 'durationMinutes', 'mandatoryAttempts', 'reviewEnabled', 'showGradeImmediately',
        'mandatoryTargetType', 'mandatoryTargetLevel', 'mandatoryTargetStudentIds',
        'startsAtMs', 'opensAtMs', 'closesAtMs', 'visibility', 'visibilityStudentIds', 'examSource', 'createdAt']))
     && (!('examSource' in request.resource.data) || request.resource.data.examSource == 'admin');
   allow update: if isAdmin()
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-      ['title', 'mandatory', 'examSource', 'durationMinutes', 'mandatoryAttempts', 'reviewEnabled', 'showGradeImmediately', 'mandatoryTargetType',
+      ['title', 'mandatory', 'examSource', 'createdByUniversityId', 'durationMinutes', 'mandatoryAttempts', 'reviewEnabled', 'showGradeImmediately', 'mandatoryTargetType',
        'mandatoryTargetLevel', 'mandatoryTargetStudentIds', 'startsAtMs',
        'opensAtMs', 'closesAtMs', 'visibility', 'visibilityStudentIds', 'updatedAt', 'updatedBy'])
     && examAppStr(request.resource.data.title, 1, 160)
@@ -489,7 +511,7 @@ match /examAppExams/{examId} {
         || examAppStr(request.resource.data.updatedBy, 1, 128))
     && request.resource.data.keys().hasOnly(
       ['title', 'questions', 'questionCount', 'createdBy', 'createdByName',
-       'createdByLevel', 'mandatory', 'examSource', 'durationMinutes', 'mandatoryAttempts', 'reviewEnabled', 'showGradeImmediately',
+       'createdByLevel', 'createdByUniversityId', 'mandatory', 'examSource', 'durationMinutes', 'mandatoryAttempts', 'reviewEnabled', 'showGradeImmediately',
        'mandatoryTargetType', 'mandatoryTargetLevel', 'mandatoryTargetStudentIds',
        'startsAtMs', 'opensAtMs', 'closesAtMs', 'visibility', 'visibilityStudentIds',
        'createdAt', 'updatedAt', 'updatedBy']);
@@ -898,11 +920,14 @@ match /examAppFloosEntitlements/{entitlementId} {
 // خلاصة تفعيل الطالب اللي القواعد والواجهة بيقروها: خواصه المفعّلة
 // وأعلى عدد محاولات. الأدمن يكتبها عند التفعيل اليدوي/الإلغاء، والطالب
 // يكتبها بس في عملية حرق رقم سري صحيح ومن غير ما يقفل خاصية مفعّلة.
-match /examAppFloosAccess/{uid} {
-  allow get: if isAdmin() || (examAppSignedIn() && request.auth.uid == uid);
+match /examAppFloosAccess/{accessId} {
+  allow get: if isAdmin() || (examAppSignedIn() && (request.auth.uid == accessId
+      || (exists(/databases/$(database)/documents/examAppStudents/$(request.auth.uid))
+          && examAppFloosStudentUniversityId() == accessId)));
   allow list: if isAdmin();
   allow create, update: if (isAdmin()
-      && request.resource.data.uid == uid
+      && (request.resource.data.uid == accessId
+          || request.resource.data.universityId == accessId)
       && examAppStr(request.resource.data.name, 0, 80)
       && examAppStr(request.resource.data.universityId, 0, 30)
       && request.resource.data.features is map
@@ -919,9 +944,11 @@ match /examAppFloosAccess/{uid} {
         ['uid', 'name', 'universityId', 'features', 'cards', 'attemptsLimit',
          'lastCodeHash', 'healEntitlementId', 'updatedAt']))
     // تقليل بس: الطالب يشيل خاصية اتلغت بطاقتها من خلاصته، من غير ما يزوّد
-    || (examAppSignedIn() && examAppNotBlocked() && request.auth.uid == uid
+    || (examAppSignedIn() && examAppNotBlocked()
+      && (request.auth.uid == accessId
+          || examAppFloosStudentUniversityId() == accessId)
       && resource != null
-      && request.resource.data.uid == uid
+      && examAppStr(request.resource.data.uid, 1, 128)
       && request.resource.data.universityId == examAppFloosStudentUniversityId()
       && request.resource.data.features is map
       && request.resource.data.features.keys().hasOnly(
@@ -946,8 +973,10 @@ match /examAppFloosAccess/{uid} {
     // تفعيل أو استرجاع: الإثبات بطاقة مفعّلة برقم جامعة الطالب نفسه
     // (healEntitlementId)، والخواص ما تزيدش عن القديم + خواص البطاقة دي.
     // بكده التفعيل يفضل شغال لو الـuid اتغير، ومحدش يفعّل نفسه من غير بطاقة.
-    || (examAppSignedIn() && examAppNotBlocked() && request.auth.uid == uid
-      && request.resource.data.uid == uid
+    || (examAppSignedIn() && examAppNotBlocked()
+      && (request.auth.uid == accessId
+          || examAppFloosStudentUniversityId() == accessId)
+      && examAppStr(request.resource.data.uid, 1, 128)
       && request.resource.data.universityId == examAppFloosStudentUniversityId()
       && request.resource.data.features is map
       && request.resource.data.features.keys().hasOnly(

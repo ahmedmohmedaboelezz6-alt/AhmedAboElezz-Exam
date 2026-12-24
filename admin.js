@@ -769,12 +769,17 @@
       }));
       var batch = db.batch();
       batch.set(db.collection("examAppFloosEntitlements").doc(entId), nextEnt, { merge: true });
-      batch.set(db.collection("examAppFloosAccess").doc(student.uid), {
+      var accessDoc = {
         uid: student.uid, name: student.name || "", universityId: student.universityId || "",
         features: access.features, cards: access.cards,
         attemptsLimit: access.attemptsLimit, lastCodeHash: "", healEntitlementId: "",
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-      }, { merge: true });
+      };
+      batch.set(db.collection("examAppFloosAccess").doc(student.uid), accessDoc, { merge: true });
+      /* الخلاصة برقم الجامعة كمان عشان تفضل شغالة لو الـuid اتغير */
+      if (student.universityId && String(student.universityId) !== String(student.uid))
+        batch.set(db.collection("examAppFloosAccess").doc(String(student.universityId)),
+          accessDoc, { merge: true });
       await batch.commit();
       toast(active ? "اتفعّلت بطاقة «" + card.name + "» لـ" + student.name + " ✅"
         : "اتلغى تفعيل بطاقة «" + card.name + "» من " + student.name);
@@ -1787,6 +1792,21 @@
     try {
       var snap = await db.collection("examAppExams").orderBy("createdAt", "desc").limit(100).get();
       examsCache = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+      /* امتحانات قديمة بلا رقم جامعة الرافع: نكمله من ملف الطالب عشان
+         تفضل ظاهرة لصاحبها في بطاقة «رفع الملفات» لو الـuid اتغير. */
+      try {
+        if (!students.length) await loadStudents();
+        var uniByUid = {};
+        students.forEach(function (s) { if (s.universityId) uniByUid[s.uid] = String(s.universityId); });
+        var backfill = examsCache.filter(function (ex) {
+          return !ex.createdByUniversityId && uniByUid[ex.createdBy];
+        });
+        for (var bi = 0; bi < backfill.length; bi++) {
+          await db.collection("examAppExams").doc(backfill[bi].id)
+            .update({ createdByUniversityId: uniByUid[backfill[bi].createdBy] });
+          backfill[bi].createdByUniversityId = uniByUid[backfill[bi].createdBy];
+        }
+      } catch (e) { /* القواعد لسه ما اتنشرتش: التكملة تحصل بعد النشر */ }
       $("adminExamsList").innerHTML = examsCache.length ? examsCache.map(function (ex) {
         return '<div class="exam-item"><div><strong>' + esc(ex.title) + "</strong> " +
           '<span class="badge level">' + (L.isUploadedExam(ex)

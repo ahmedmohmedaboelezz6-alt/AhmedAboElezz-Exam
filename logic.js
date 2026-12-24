@@ -141,9 +141,14 @@
     if (tier === 0 || tier == null) return adminLimit;
     return Math.min(adminLimit, Math.max(1, tier));
   }
-  function floosCanTakeExam(settings, accessFeatures, exam, uid) {
+  function floosCanTakeExam(settings, accessFeatures, exam, uid, universityId) {
     if (!normalizeSettings(settings).floosEnabled) return true;
-    var own = exam && uid && String(exam.createdBy || "") === String(uid) && isUploadedExam(exam);
+    /* الملكية برقم الجامعة كمان: الـuid المجهول بيتغير لو الطالب خرج ودخل
+       أو الإدارة سجلت بجوجل في نفس المتصفح، وامتحاناته اللي رفعها قبل كده
+       لسه بتاعته برقم جامعته. */
+    var own = exam && isUploadedExam(exam) &&
+      ((uid && String(exam.createdBy || "") === String(uid)) ||
+       (universityId && String(exam.createdByUniversityId || "") === String(universityId)));
     return own ? floosCanUse(settings, accessFeatures, "examsOwn")
       : floosCanUse(settings, accessFeatures, "examsOthers");
   }
