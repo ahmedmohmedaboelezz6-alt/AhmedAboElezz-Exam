@@ -212,15 +212,21 @@
     return texts[kind] || texts.unknown;
   }
   /* سبب فشل تحميل الامتحانات برسالة لوحده: صلاحيات/فهرس/نت */
-  function examsLoadErrorText(code, message) {
+  function examsLoadErrorText(code, message, stage) {
     var c = String(code || ""), m = String(message || "");
+    var stages = { profile: "مزامنة ملف الطالب", "access-read": "قراءة خلاصة التفعيل",
+      "access-write": "كتابة خلاصة التفعيل", entitlements: "قراءة بطاقات التفعيل",
+      "exams-uid": "امتحاناتك بحسابك الحالي",
+      "exams-university": "امتحاناتك برقم الجامعة", exams: "قائمة الامتحانات" };
+    var suffix = stage ? " (المرحلة: " + (stages[stage] || stage) +
+      (c ? "، " + c : "") + ")" : "";
     if (/failed-precondition/i.test(c) || /requires an index/i.test(m))
-      return "تحميل الامتحانات محتاج فهرس في Firestore، كلّم الإدارة";
+      return "تحميل الامتحانات محتاج فهرس في Firestore، كلّم الإدارة" + suffix;
     if (/permission-denied/i.test(c))
-      return "صلاحيات تحميل الامتحانات مش كاملة على حسابك، دوس إعادة المحاولة ولو فضلت كده كلّم الإدارة";
+      return "صلاحيات تحميل الامتحانات مش كاملة على حسابك، دوس إعادة المحاولة ولو فضلت كده كلّم الإدارة" + suffix;
     if (/unavailable|network|offline|deadline/i.test(c))
-      return "النت مش واصل دلوقتي، دوس إعادة المحاولة لما يرجع";
-    return "معرفناش نحمّل الامتحانات، دوس إعادة المحاولة";
+      return "النت مش واصل دلوقتي، دوس إعادة المحاولة لما يرجع" + suffix;
+    return "معرفناش نحمّل الامتحانات، دوس إعادة المحاولة" + suffix;
   }
   function validFloosCode(code) {
     var c = normalizeFloosCode(code);

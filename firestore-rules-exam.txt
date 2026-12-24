@@ -107,31 +107,36 @@ function examAppFloosStudentUniversityId() {
 }
 // خلاصة التفعيل برقم الجامعة أولًا (الـuid المجهول بيتغير مع الخروج
 // والدخول أو تسجيل الإدارة بجوجل)، وخلاصة الـuid القديمة احتياطي.
-function examAppFloosAccessFeatures() {
-  return exists(/databases/$(database)/documents/examAppStudents/$(request.auth.uid))
-      && examAppFloosStudentUniversityId() != ''
-      && exists(/databases/$(database)/documents/examAppFloosAccess/$(examAppFloosStudentUniversityId()))
-    ? get(/databases/$(database)/documents/examAppFloosAccess/$(examAppFloosStudentUniversityId())).data.get('features', {})
-    : exists(/databases/$(database)/documents/examAppFloosAccess/$(request.auth.uid))
-      ? get(/databases/$(database)/documents/examAppFloosAccess/$(request.auth.uid)).data.get('features', {})
-      : {};
+function examAppFloosAccessDocFeatures(accessId) {
+  return exists(/databases/$(database)/documents/examAppFloosAccess/$(accessId))
+    ? get(/databases/$(database)/documents/examAppFloosAccess/$(accessId)).data.get('features', {})
+    : {};
+}
+// الخاصية من خلاصة رقم الجامعة أو خلاصة الـuid القديمة: مستند فاضي/قديم
+// في واحدة ما يلغيش تفعيل صحيح في التانية.
+function examAppFloosAccessFeatureOn(feature) {
+  return (exists(/databases/$(database)/documents/examAppStudents/$(request.auth.uid))
+        && examAppFloosStudentUniversityId() != ''
+        && examAppFloosAccessDocFeatures(examAppFloosStudentUniversityId()).get(feature, false) == true)
+    || examAppFloosAccessDocFeatures(request.auth.uid).get(feature, false) == true;
 }
 function examAppFloosFeature(feature) {
   return !examAppFloosEnabled() || isAdmin()
     || (examAppSignedIn()
-        && (examAppFloosAccessFeatures().get('all', false) == true
-            || examAppFloosAccessFeatures().get(feature, false) == true
+        && (examAppFloosAccessFeatureOn('all')
+            || examAppFloosAccessFeatureOn(feature)
             || (feature == 'examsOwn'
-                && examAppFloosAccessFeatures().get('examsOthers', false) == true)));
+                && examAppFloosAccessFeatureOn('examsOthers'))));
 }
 function examAppFloosOwnData(data) {
-  return data.createdBy == request.auth.uid
+  return data.get('createdBy', '') == request.auth.uid
     || (exists(/databases/$(database)/documents/examAppStudents/$(request.auth.uid))
         && examAppFloosStudentUniversityId() != ''
         && (data.get('createdByUniversityId', '') == examAppFloosStudentUniversityId()
             // امتحان قديم بلا حقل رقم الجامعة: ملف رافعه القديم بيقول رقمه
-            || (exists(/databases/$(database)/documents/examAppStudents/$(data.createdBy))
-                && get(/databases/$(database)/documents/examAppStudents/$(data.createdBy)).data.get('universityId', '')
+            || (data.get('createdBy', '') != ''
+                && exists(/databases/$(database)/documents/examAppStudents/$(data.get('createdBy', '')))
+                && get(/databases/$(database)/documents/examAppStudents/$(data.get('createdBy', ''))).data.get('universityId', '')
                    == examAppFloosStudentUniversityId())));
 }
 function examAppFloosUploadedData(data) {
@@ -375,7 +380,11 @@ match /examAppExams/{examId} {
   allow list: if isAdmin()
     || (examAppSignedIn() && examAppFloosFeature('examsOthers'))
     || (examAppSignedIn() && examAppFloosFeature('examsOwn')
-        && examAppFloosOwnData(resource.data));
+        && resource.data.get('createdBy', '') == request.auth.uid)
+    || (examAppSignedIn() && examAppFloosFeature('examsOwn')
+        && examAppFloosStudentUniversityId() != ''
+        && resource.data.get('createdByUniversityId', '')
+           == examAppFloosStudentUniversityId());
   allow create: if (examAppNotBlocked() && examAppUploadsEnabled() && examAppFloosFeature('upload')
     && request.resource.data.createdBy == request.auth.uid
     && examAppStr(request.resource.data.title, 1, 160)
@@ -1001,12 +1010,6 @@ match /examAppFloosAccess/{accessId} {
       && examAppFloosAttemptsOk(request.resource.data.attemptsLimit,
            resource == null ? null : resource.data.get('attemptsLimit', null),
            getAfter(/databases/$(database)/documents/examAppFloosEntitlements/$(request.resource.data.healEntitlementId)).data.attemptsLimit)
-      && (getAfter(/databases/$(database)/documents/examAppFloosEntitlements/$(request.resource.data.healEntitlementId)).data.source != 'code'
-          || (request.resource.data.lastCodeHash
-              == getAfter(/databases/$(database)/documents/examAppFloosEntitlements/$(request.resource.data.healEntitlementId)).data.codeHash
-              && getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.lastCodeHash)).data.status == 'used'
-              && getAfter(/databases/$(database)/documents/examAppFloosCodes/$(request.resource.data.lastCodeHash)).data.usedUniversityId
-                 == examAppFloosStudentUniversityId()))
       && request.resource.data.keys().hasOnly(
         ['uid', 'name', 'universityId', 'features', 'cards', 'attemptsLimit',
          'lastCodeHash', 'healEntitlementId', 'updatedAt']));
