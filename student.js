@@ -924,7 +924,7 @@
           lastCodeHash: ent ? String(ent.codeHash || "") : String(cur.lastCodeHash || ""),
           healEntitlementId: ent ? String(ent.id || "") : "",
           updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-        }, { merge: true });
+        }); /* كتابة كاملة: حقل قديم زائد ما يبوّظش فحص القواعد */
       }
       var features = Object.assign({}, curFeatures), cards = Object.assign({}, curCards);
       var attempts = curAttempts;
@@ -2738,6 +2738,7 @@
     if (currentExam && String(currentExam.id) === String(full.id)) currentExam = full;
     return full;
   }
+  var examsLoadRetried = false;
   function loadExams() {
     if (!me) return;
     if (examsSubscribed) { renderExams(); return; }
@@ -2758,14 +2759,32 @@
       : db.collection("examAppExams").orderBy("createdAt", "desc").limit(100);
     unsubs.push(examsQuery
       .onSnapshot(function (snap) {
+        examsLoadRetried = false;
         exams = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
         dataCache.write("examsMeta:" + me.uid, examsMetaCache(exams));
         renderExams();
         syncCurrentExamFromLive();
-      }, function () {
+      }, function (err) {
         examsSubscribed = false;
+        /* القواعد بتقرأ خلاصة التفعيل: لو لسه ما اتزامنتش (بطاقة مفعّلة
+           برقم الجامعة والخلاصة فاضية/قديمة) بنزامنها ونعيد التحميل مرة
+           لوحدنا قبل ما نظهر أي خطأ للطالب. */
+        if (settings.floosEnabled && !examsLoadRetried &&
+            /permission-denied/i.test(String(err && err.code || ""))) {
+          examsLoadRetried = true;
+          ensureFloosState(true).then(function () { loadExams(); });
+          return;
+        }
         if (!exams.length) {
-          $("examsList").innerHTML = '<p class="muted">معرفناش نحمّل الامتحانات، جرّب تاني.</p>';
+          $("examsList").innerHTML = '<p class="muted">' +
+            esc(L.examsLoadErrorText(err && err.code, err && err.message)) +
+            '</p><button type="button" class="btn" id="examsRetryBtn">إعادة المحاولة</button>';
+          var rb = $("examsRetryBtn");
+          if (rb) rb.onclick = function () {
+            examsLoadRetried = false;
+            $("examsList").innerHTML = '<p class="muted">بنحمّل الامتحانات…</p>';
+            ensureFloosState(true).then(function () { loadExams(); });
+          };
         }
       }));
   }
