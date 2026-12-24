@@ -103,4 +103,10 @@ assert.ok(rules.includes("examAppFloosCanTakeData(resource.data)"));
 assert.ok(rules.includes("getAfter(/databases/$(database)/documents/examAppFloosCodes/"));
 assert.ok(rules.includes("'floosEnabled', 'floosMessage'"));
 
+// Admin tab visibility: «فلوس» second tab, admin tabs wrap instead of hidden scroll.
+const style = read("style.css");
+assert.ok(adminHtml.indexOf('data-tab="flos"') < adminHtml.indexOf('data-tab="students"'));
+assert.ok(adminHtml.includes('class="tabs admin-tabs"'));
+assert.ok(style.includes(".tabs.admin-tabs{flex-wrap:wrap;overflow-x:visible}"));
+
 console.log("floos-cards: all assertions passed");
