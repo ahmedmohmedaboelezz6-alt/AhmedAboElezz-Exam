@@ -152,4 +152,13 @@ assert.ok(rules.includes("examAppFloosFeaturesOnlyOld"));
 assert.ok(rules.includes("examAppFloosAttemptsOk"));
 assert.ok(rules.includes("allow get: if isAdmin() || examAppSignedIn();"));
 
+// Round 2: first redeem must not read the not-yet-existing entitlement doc
+// inside the transaction (get rule touching resource.data denies nonexistent
+// docs), and the already-active list check must never block redemption.
+assert.ok(!student.includes("tx.get(entRef)"));
+assert.ok(student.includes("catch (alreadyErr)"));
+assert.ok(rules.includes("entitlementId.matches('^' + request.auth.uid + '_.*$')"));
+assert.ok(rules.includes("requestId.matches('^' + request.auth.uid + '_.*$')"));
+assert.ok(rules.includes("allow get: if isAdmin() || resource == null || resource.data.visible == true;"));
+
 console.log("floos-cards: all assertions passed");

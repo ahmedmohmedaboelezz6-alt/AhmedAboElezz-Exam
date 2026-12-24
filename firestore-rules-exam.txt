@@ -693,7 +693,8 @@ match /examAppIntroLikes/{uid} {
 // البطاقات ظاهرة بره شاشة القفل بالسعر، والأدمن بس ينشئ ويعدّل ويخفي ويحذف.
 // السعر null يعني أحمد لسه ما حددوش، والبطاقة دي ما تتطلبش.
 match /examAppFloosCards/{cardId} {
-  allow get, list: if isAdmin() || resource.data.visible == true;
+  allow get: if isAdmin() || resource == null || resource.data.visible == true;
+  allow list: if isAdmin() || resource.data.visible == true;
   allow create, update: if isAdmin()
     && examAppStr(request.resource.data.name, 2, 80)
     && (request.resource.data.price == null
@@ -770,9 +771,13 @@ match /examAppFloosRequestSecrets/{requestId} {
 // الطالب يطلب باسمه ورقمه الجامعي وبسعر البطاقة الحالي، والأدمن يوافق
 // فيظهر الرقم للطالب أو يرفض فيتلغي الرقم ويقدر الطالب يطلب تاني.
 match /examAppFloosRequests/{requestId} {
+  // قراءة طلب لسه مش موجود (resource == null) مسموحة لصاحب المعرّف بس،
+  // وإلا لمس resource.data بيرفض القراءة كلها بـpermission-denied
   allow get: if isAdmin() || (examAppSignedIn()
-    && (resource.data.uid == request.auth.uid
-        || resource.data.universityId == examAppFloosStudentUniversityId()));
+    && (resource == null
+        ? requestId.matches('^' + request.auth.uid + '_.*$')
+        : (resource.data.uid == request.auth.uid
+           || resource.data.universityId == examAppFloosStudentUniversityId())));
   allow list: if isAdmin() || (examAppSignedIn()
     && (resource.data.uid == request.auth.uid
         || resource.data.universityId == examAppFloosStudentUniversityId()));
@@ -843,9 +848,13 @@ match /examAppFloosRequests/{requestId} {
 // تفعيل بطاقة لطالب: الأدمن يفعّل ويلغي، والطالب ما يفعّلش نفسه غير
 // برقم سري صحيح في نفس العملية اللي الرقم بيتحرق فيها.
 match /examAppFloosEntitlements/{entitlementId} {
+  // أول تفعيل: مستند البطاقة لسه مش موجود، وقراءته لازم ترجع «مش موجود»
+  // مش permission-denied، وإلا المعاملة كلها بتقع قبل ما تكتب أي حاجة
   allow get: if isAdmin() || (examAppSignedIn()
-    && (resource.data.uid == request.auth.uid
-        || resource.data.universityId == examAppFloosStudentUniversityId()));
+    && (resource == null
+        ? entitlementId.matches('^' + request.auth.uid + '_.*$')
+        : (resource.data.uid == request.auth.uid
+           || resource.data.universityId == examAppFloosStudentUniversityId())));
   allow list: if isAdmin() || (examAppSignedIn()
     && (resource.data.uid == request.auth.uid
         || resource.data.universityId == examAppFloosStudentUniversityId()));
