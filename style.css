@@ -75,6 +75,9 @@ button.ghost{background:transparent;border:1px solid var(--border);color:var(--t
 }
 .tabs::-webkit-scrollbar{display:none}
 .tabs button{flex:1 0 auto;background:rgba(27,42,71,.85);color:var(--muted);box-shadow:none;white-space:nowrap}
+/* تبويبات الإدارة تلف على سطرين عشان كلها تبان على الموبايل من غير تمرير مخفي */
+.tabs.admin-tabs{flex-wrap:wrap;overflow-x:visible}
+.tabs.admin-tabs button{flex:1 1 30%}
 .tabs button.active{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff}
 .hidden{display:none!important}
 .muted{color:var(--muted)}.small{font-size:13px}
