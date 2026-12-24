@@ -48,6 +48,12 @@
     return "flos";
   }
   var floosUnsubs = [], floosSubscribedUid = "", floosStateReady = false;
+  /* خلاصة التفعيل مربوطة برقم الجامعة مش الـuid: الـuid بيتغير مع الخروج
+     والدخول أو تسجيل الإدارة بجوجل، فخلاصة على الـuid القديم كانت تخلي
+     القواعد ترفض تحميل الامتحانات رغم البطاقة مفعّلة. */
+  function floosAccessDocId() {
+    return String((me && me.universityId) || (me && me.uid) || "");
+  }
   var floosLastSignature = "", appEntered = false, floosJustFinishedResultId = "";
   var settingsReadyResolve = null;
   var settingsReady = new Promise(function (resolve) { settingsReadyResolve = resolve; });
@@ -785,7 +791,7 @@
          ولو اترفضت التفعيل نفسه ناجح والاسترجاع التلقائي هيكتبها. */
       stage = "access";
       try {
-        var accessRef = db.collection("examAppFloosAccess").doc(me.uid);
+        var accessRef = db.collection("examAppFloosAccess").doc(floosAccessDocId());
         var accessDoc = await accessRef.get();
         var oldAccess = accessDoc.exists ? accessDoc.data() : {};
         var features = {};
@@ -876,18 +882,28 @@
     });
     return map;
   }
-  var floosReconciling = false;
+  var floosReconciling = false, floosReconcilePromise = null;
   /* التفعيل مربوط برقم الجامعة: لو الـuid اتغير (خروج ودخول، جهاز تاني،
      تسجيل الإدارة بجوجل في نفس المتصفح) بنرجّع خلاصة التفعيل لحساب الـuid
      الحالي من بطاقاته المفعّلة، ولو الإدارة لغت بطاقة بنشيل خاصيتها. */
-  async function reconcileFloosAccess(entList) {
-    if (!me || floosReconciling) return false;
+  function reconcileFloosAccess(entList) {
+    if (!me) return Promise.resolve(false);
     floosApplyEntitlements(entList);
-    if (!(entList || []).length) return true; /* استعلام فاضي/فاشل مش دليل إلغاء */
+    if (!(entList || []).length) return Promise.resolve(true);
+    /* اللي يستنى المزامنة (تحميل الامتحانات) يستنى نفس العملية الجارية
+       بدل ما يرجع فورًا ويعيد التحميل قبل ما الخلاصة تتكتب فيترفض تاني. */
+    if (floosReconcilePromise) return floosReconcilePromise;
+    floosReconcilePromise = reconcileFloosAccessNow(entList).then(function (r) {
+      floosReconcilePromise = null; return r;
+    }, function () { floosReconcilePromise = null; return false; });
+    return floosReconcilePromise;
+  }
+  async function reconcileFloosAccessNow(entList) {
     floosReconciling = true;
     try {
-      if (auth.currentUser && auth.currentUser.uid !== me.uid)
-        await ensureStudentProfileForUpload();
+      /* ملف الطالب لازم يطابق رقم الجامعة الحالي قبل كتابة الخلاصة، وإلا
+         القواعد ترفضها (universityId في الخلاصة لازم يساوي ملف الطالب). */
+      await ensureStudentProfileForUpload();
       var newestByCard = {};
       (entList || []).forEach(function (e) {
         if (!e || String(e.universityId || "") !== String(me.universityId || "")) return;
@@ -900,7 +916,7 @@
         return newestByCard[k];
       }).filter(function (e) { return e.active === true; });
       var expected = L.floosAccessFromEntitlements(active);
-      var accessRef = db.collection("examAppFloosAccess").doc(me.uid);
+      var accessRef = db.collection("examAppFloosAccess").doc(floosAccessDocId());
       var snap = await accessRef.get();
       var cur = snap.exists ? snap.data() : { features: {}, cards: {}, attemptsLimit: null };
       var curFeatures = cur.features || {}, curCards = cur.cards || {};
@@ -963,7 +979,7 @@
     if (!me || floosSubscribedUid === me.uid) return;
     clearFloosStudentSubs();
     floosSubscribedUid = me.uid;
-    floosUnsubs.push(db.collection("examAppFloosAccess").doc(me.uid).onSnapshot(function (doc) {
+    floosUnsubs.push(db.collection("examAppFloosAccess").doc(floosAccessDocId()).onSnapshot(function (doc) {
       var d = doc.exists ? doc.data() : {};
       floosDocFeatures = d.features && typeof d.features === "object" ? d.features : {};
       floosDocAttempts = d.attemptsLimit == null ? null : Number(d.attemptsLimit);
@@ -998,7 +1014,7 @@
     try {
       var pair = await Promise.race([
         Promise.all([
-          db.collection("examAppFloosAccess").doc(me.uid).get(),
+          db.collection("examAppFloosAccess").doc(floosAccessDocId()).get(),
           db.collection("examAppFloosEntitlements")
             .where("universityId", "==", String(me.universityId || "")).limit(100).get()
             .catch(function () { return null; }),
@@ -1079,7 +1095,7 @@
     if (sig !== floosLastSignature) {
       floosLastSignature = sig;
       /* خاصية اتفعّلت أو اتلغت وهو جوه: نعيد الاشتراكات على قد المسموح */
-      if (inExam && !L.floosCanTakeExam(settings, floosAccessFeatures, currentExam, me.uid)) {
+      if (inExam && !L.floosCanTakeExam(settings, floosAccessFeatures, currentExam, me.uid, me.universityId)) {
         stopTimer(); inExam = false;
         document.body.classList.remove("dulms-in-exam");
         $("examCard").classList.add("hidden");
@@ -2254,7 +2270,7 @@
     var box = $("resumeBanner");
     if (!box) return;
     var list = inExam ? [] : savedAttempts().filter(function (item) {
-      return L.floosCanTakeExam(settings, floosAccessFeatures, item.exam, me.uid);
+      return L.floosCanTakeExam(settings, floosAccessFeatures, item.exam, me.uid, me.universityId);
     });
     if (!list.length) { box.classList.add("hidden"); box.innerHTML = ""; return; }
     box.innerHTML = "<h2>⏳ عندك امتحان ما خلّصتوش</h2>" +
@@ -2623,6 +2639,7 @@
     if (v === "public") return true;
     if (!me) return false;
     if (String(ex.createdBy) === String(me.uid)) return true;
+    if (me.universityId && String(ex.createdByUniversityId || "") === String(me.universityId)) return true;
     if (v === "private") return false;
     var ids = (Array.isArray(ex.visibilityStudentIds) ? ex.visibilityStudentIds : []).map(String);
     return ids.indexOf(String(me.uid)) >= 0 ||
@@ -2754,13 +2771,30 @@
     examsSubscribed = true;
     /* بطاقة «رفع الملفات» بس: نطلب امتحاناته هو بس من Firestore،
        فامتحانات غيره ما توصلهوش أصلًا لحد ما يفعّل بطاقة أعلى. */
-    var examsQuery = settings.floosEnabled && !floosCanUse("examsOthers")
-      ? db.collection("examAppExams").where("createdBy", "==", me.uid).limit(100)
-      : db.collection("examAppExams").orderBy("createdAt", "desc").limit(100);
+    /* امتحاناته هو: بالـuid الحالي وبرقم الجامعة (امتحانات رفعها قبل ما
+       الـuid يتغير)، وندمج النتيجتين من غير تكرار. */
+    var tier1Only = settings.floosEnabled && !floosCanUse("examsOthers");
+    var examsQueries = tier1Only
+      ? [db.collection("examAppExams").where("createdBy", "==", me.uid).limit(100),
+         db.collection("examAppExams").where("createdByUniversityId", "==", String(me.universityId || "")).limit(100)]
+      : [db.collection("examAppExams").orderBy("createdAt", "desc").limit(100)];
+    var examsParts = examsQueries.map(function () { return null; });
+    examsQueries.forEach(function (examsQuery, partIdx) {
     unsubs.push(examsQuery
       .onSnapshot(function (snap) {
         examsLoadRetried = false;
-        exams = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+        examsParts[partIdx] = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+        var seenExam = {};
+        exams = [];
+        examsParts.forEach(function (part) {
+          (part || []).forEach(function (ex) {
+            if (!seenExam[ex.id]) { seenExam[ex.id] = true; exams.push(ex); }
+          });
+        });
+        exams.sort(function (a, b) {
+          return ((b.createdAt && b.createdAt.seconds) || 0) -
+                 ((a.createdAt && a.createdAt.seconds) || 0);
+        });
         dataCache.write("examsMeta:" + me.uid, examsMetaCache(exams));
         renderExams();
         syncCurrentExamFromLive();
@@ -2787,6 +2821,7 @@
           };
         }
       }));
+    });
   }
   function examEditSignature(ex) {
     if (!ex) return "";
@@ -2864,10 +2899,10 @@
     var lockedOthersCount = 0;
     if (settings.floosEnabled && !floosCanUse("examsOthers")) {
       lockedOthersCount = visible.filter(function (ex) {
-        return !L.floosCanTakeExam(settings, floosAccessFeatures, ex, me.uid);
+        return !L.floosCanTakeExam(settings, floosAccessFeatures, ex, me.uid, me.universityId);
       }).length;
       visible = visible.filter(function (ex) {
-        return L.floosCanTakeExam(settings, floosAccessFeatures, ex, me.uid);
+        return L.floosCanTakeExam(settings, floosAccessFeatures, ex, me.uid, me.universityId);
       });
     }
     visible = visible.slice().sort(function (a, b) {
@@ -2933,7 +2968,7 @@
     var ex = exams.find(function (e) { return e.id === examId; });
     if (ex && !(ex.questions || []).length) ex = await ensureExamFull(ex);
     if (!ex || !L.canViewQuestions(settings, me, ex) ||
-        !L.floosCanTakeExam(settings, floosAccessFeatures, ex, me.uid)) {
+        !L.floosCanTakeExam(settings, floosAccessFeatures, ex, me.uid, me.universityId)) {
       return toast("عرض الأسئلة مش متاح دلوقتي", true);
     }
     $("viewTitle").textContent = ex.title;
@@ -2966,7 +3001,7 @@
       (r.createdAt && r.createdAt.seconds ? r.createdAt.seconds * 1000 : 0);
     var ex = exams.find(function (e) { return String(e.id) === String(r.examId); });
     var canRetake = ex && !generalAttemptState(ex).exhausted && L.canTakeExam(settings, me, ex) &&
-      L.floosCanTakeExam(settings, floosAccessFeatures, ex, me.uid);
+      L.floosCanTakeExam(settings, floosAccessFeatures, ex, me.uid, me.universityId);
     var reviewAllowed = L.reviewEnabled(ex);
     var gradeShown = published;
     /* Preview والأخطاء على طول، في كل الامتحانات والقديم كمان */
@@ -3030,12 +3065,12 @@
        ولو خلّص محاولاته أو الامتحان قفل يشوف بياناته ومحاولاته السابقة */
     var startAttemptState = generalAttemptState(currentExam);
     var canStart = L.canTakeExam(settings, me, currentExam) && !startAttemptState.exhausted &&
-      L.floosCanTakeExam(settings, floosAccessFeatures, currentExam, me.uid);
+      L.floosCanTakeExam(settings, floosAccessFeatures, currentExam, me.uid, me.universityId);
     var reason = "";
     if (startAttemptState.exhausted) {
       reason = "خلصت محاولاتك (" + startAttemptState.used + " من " + startAttemptState.limit +
         ")، ما ينفعش تعيده تاني إلا لو الإدارة زوّدت عدد المحاولات";
-    } else if (!L.floosCanTakeExam(settings, floosAccessFeatures, currentExam, me.uid)) {
+    } else if (!L.floosCanTakeExam(settings, floosAccessFeatures, currentExam, me.uid, me.universityId)) {
       reason = "الامتحان ده محتاج بطاقة تفعيل أعلى، افتح خانة «فلوس» واطلبها";
     } else if (!L.canTakeExam(settings, me, currentExam)) {
       reason = "الامتحانات مش متاحة دلوقتي من الإدارة";
@@ -3165,7 +3200,7 @@
       clearInProgress(currentExam.id);
       return toast("المحاولة دي اتسلّمت قبل كده وخلصت محاولاتك", true);
     }
-    if (!finishOnly && !L.floosCanTakeExam(settings, floosAccessFeatures, currentExam, me.uid)) {
+    if (!finishOnly && !L.floosCanTakeExam(settings, floosAccessFeatures, currentExam, me.uid, me.universityId)) {
       return toast("الامتحان ده محتاج بطاقة تفعيل أعلى من خانة «فلوس»", true);
     }
     if (!finishOnly && !L.canTakeExam(settings, me, currentExam)) {
@@ -3782,7 +3817,10 @@
         createdByLevel: (Number(me.level) >= 1 && Number(me.level) <= 4) ? Number(me.level) : 1,
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
       };
-      if (!stripSource) examDoc.examSource = "upload";
+      if (!stripSource) {
+        examDoc.examSource = "upload";
+        examDoc.createdByUniversityId = String(me.universityId || "");
+      }
       if (visibility && visibility !== "public") {
         examDoc.visibility = visibility;
         examDoc.visibilityStudentIds = visibilityIds || [];
@@ -3833,7 +3871,7 @@
       id: examRef.id, title: title,
       questions: questions.map(storedQuestion),
       questionCount: questions.length,
-      createdBy: me.uid, createdByName: createdByName, createdByLevel: (Number(me.level) >= 1 && Number(me.level) <= 4) ? Number(me.level) : 1,
+      createdBy: me.uid, createdByName: createdByName, createdByUniversityId: String(me.universityId || ""), createdByLevel: (Number(me.level) >= 1 && Number(me.level) <= 4) ? Number(me.level) : 1,
       visibility: visibility || "public", visibilityStudentIds: visibilityIds || [],
       correct: questions.map(function (q) { return q.type === "essay" ? -2 : q.correctIndex; })
     };

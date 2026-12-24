@@ -206,4 +206,32 @@ assert.ok(L.examsLoadErrorText("failed-precondition", "requires an index").inclu
 assert.ok(L.examsLoadErrorText("unavailable", "").includes("النت"));
 assert.ok(student.includes('where("createdBy", "==", me.uid)'));
 
+// Round 6: retry still permission-denied. Access summary was keyed by the
+// anonymous uid, which changes on logout/admin-Google sign-in, so rules
+// reading examAppFloosAccess/<auth.uid> found no examsOwn feature even with
+// an active entitlement; reconcile also returned early while a sync was
+// already running, so the exams retry raced ahead of the summary write.
+// Fix: summary keyed by university ID (uid doc as legacy fallback in
+// rules), profile synced before summary write, reconcile callers await the
+// in-flight sync, own exams matched by createdByUniversityId across uid
+// change (new uploads stamp it; admin backfills old exams; rules also
+// resolve old exams via the creator's student doc).
+const ownOldUid = { id: "u3", createdBy: "old-uid", createdByUniversityId: "12510200", examSource: "upload", createdByLevel: 1 };
+assert.equal(L.floosCanTakeExam(on, tier1, ownOldUid, "new-uid", "12510200"), true);
+assert.equal(L.floosCanTakeExam(on, tier1, ownOldUid, "new-uid", "999"), false);
+assert.equal(L.floosCanTakeExam(on, tier1, otherUploaded, "new-uid", "12510200"), false);
+assert.ok(student.includes("function floosAccessDocId()"));
+assert.ok(student.includes('doc(floosAccessDocId())'));
+assert.ok(!student.includes('examAppFloosAccess").doc(me.uid)'));
+assert.ok(student.includes("floosReconcilePromise"));
+assert.ok(student.includes('where("createdByUniversityId", "==", String(me.universityId || ""))'));
+assert.ok(student.includes('examDoc.createdByUniversityId = String(me.universityId'));
+assert.ok(rules.includes("function examAppFloosAccessFeatures()"));
+assert.ok(rules.includes("examAppFloosAccess/$(examAppFloosStudentUniversityId())"));
+assert.ok(rules.includes("function examAppFloosOwnData(data)"));
+assert.ok(rules.includes("match /examAppFloosAccess/{accessId}"));
+assert.ok(admin.includes("createdByUniversityId: uniByUid[backfill[bi].createdBy]"));
+assert.ok(index.includes("student.js?v=62"));
+assert.ok(index.includes("logic.js?v=43"));
+
 console.log("floos-cards: all assertions passed");
