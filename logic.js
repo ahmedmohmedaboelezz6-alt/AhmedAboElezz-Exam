@@ -388,6 +388,14 @@
     return text.slice(0, maxLen).trim() || String(fallback || "").slice(0, maxLen);
   }
 
+  /* قواعد Firestore بتقيس طول النص بالبايت: اسم/عنوان عربي طويل ممكن
+     يعدّي الحد رغم إن عدد حروفه أقل. نقصّ بالبايت عشان الحفظ ما يترفضش. */
+  function clampTextBytes(value, maxBytes, fallback) {
+    var text = clampText(value, maxBytes, fallback);
+    while (text && utf8Bytes(text) > maxBytes) text = text.slice(0, -1).trim();
+    return text || clampText(fallback, maxBytes, "");
+  }
+
   /* ينظّف الأسئلة: نصوص فقط، اختيارات كثيفة بلا فراغات/undefined، وإجابة داخل الاختيارات */
   function sanitizeReadyQuestions(questions) {
     var ready = [], missingAnswer = 0;
@@ -651,8 +659,16 @@
       }
       return "معرفناش نقرأ الملف على الجهاز ده، جرّب تاني أو الصق الأسئلة كنص";
     }
+    if (stage === "access-sync") {
+      return "مزامنة بطاقة التفعيل قبل الرفع ما كمّلتش (" + (code || "unknown") +
+        ")، حدّث الصفحة وجرّب تاني";
+    }
     if (code.indexOf("permission-denied") >= 0) {
-      return "قاعدة البيانات رفضت الحفظ: اتأكد إن الرفع مفتوح وحسابك مش محظور وفرقتك متسجلة، وبعدين جرّب تاني";
+      var stageName = stage === "save-key" ? "حفظ مفتاح إجابات الامتحان"
+        : stage === "save-exam" || stage === "save" ? "حفظ الامتحان نفسه"
+        : "حفظ الامتحان";
+      return "قاعدة البيانات رفضت " + stageName + " (permission-denied): " +
+        "اتأكد إن بطاقة «رفع الملفات» مفعّلة على حسابك وإن الرفع مفتوح، وبعدين جرّب تاني";
     }
     if (code.indexOf("unavailable") >= 0 || code.indexOf("deadline-exceeded") >= 0 ||
         code.indexOf("network") >= 0 || message.indexOf("network") >= 0 ||
@@ -1160,7 +1176,7 @@
     validateRegistration: validateRegistration,
     MAX_QUESTIONS_PER_EXAM: MAX_QUESTIONS_PER_EXAM,
     MAX_EXAM_DOC_BYTES: MAX_EXAM_DOC_BYTES,
-    clampText: clampText,
+    clampText: clampText, clampTextBytes: clampTextBytes,
     sanitizeReadyQuestions: sanitizeReadyQuestions,
     selectQuestions: selectQuestions, completenessCheck: completenessCheck,
     estimateExamBytes: estimateExamBytes,

@@ -918,6 +918,9 @@
       var active = Object.keys(newestByCard).map(function (k) {
         return newestByCard[k];
       }).filter(function (e) { return e.active === true; });
+      /* كل البطاقات اللي وصلت برقم جامعة تاني: مفيش دليل على حسابي،
+         فما نمسحش خلاصة تفعيل صحيحة ونقفل الرفع على الطالب. */
+      if ((entList || []).length && !Object.keys(newestByCard).length) return true;
       var expected = L.floosAccessFromEntitlements(active);
       var accessRef = db.collection("examAppFloosAccess").doc(floosAccessDocId());
       var snap = await accessRef.get();
@@ -3819,11 +3822,57 @@
     rememberStudent(me);
   }
 
+  /* خلاصة التفعيل تتكتب مع الامتحان في نفس العملية لو البطاقة المفعّلة
+     تثبتها لوحدها: القواعد بتقرأ الخلاصة بعد الكتابة (getAfter)، فخلاصة
+     قديمة/فاضية ما ترفضش رفع طالب بطاقته مفعّلة فعلًا. لو الإثبات محتاج
+     أكتر من بطاقة، المزامنة قبل الحفظ هي اللي بتجهّزها خطوة خطوة. */
+  function floosAccessHealWrite() {
+    if (!settings.floosEnabled || !me) return null;
+    var active = Object.keys(floosEntitlements || {}).map(function (k) {
+      return floosEntitlements[k];
+    }).filter(function (e) {
+      return e && e.active === true &&
+        String(e.universityId || "") === String(me.universityId || "");
+    });
+    var heal = active.filter(function (e) {
+      var f = L.normalizeFloosFeatures(e.features);
+      return f.indexOf("upload") >= 0 || f.indexOf("all") >= 0;
+    })[0];
+    if (!heal) return null;
+    var expected = L.floosAccessFromEntitlements(active);
+    var healFeatures = L.normalizeFloosFeatures(heal.features);
+    var provable = Object.keys(expected.features).every(function (f) {
+      return floosDocFeatures[f] === true || healFeatures.indexOf(f) >= 0;
+    }) && Object.keys(expected.cards).every(function (c) {
+      return c === heal.cardId;
+    });
+    var curAttempts = floosDocAttempts;
+    var attemptsOk = heal.attemptsLimit === 0
+      ? expected.attemptsLimit === 0
+      : curAttempts == null ? expected.attemptsLimit === heal.attemptsLimit
+      : curAttempts === 0 ? expected.attemptsLimit === 0
+      : expected.attemptsLimit === Math.max(curAttempts, heal.attemptsLimit);
+    if (!provable || !attemptsOk) return null;
+    return {
+      ref: db.collection("examAppFloosAccess").doc(floosAccessDocId()),
+      data: {
+        uid: me.uid, name: (me.name || "").slice(0, 80),
+        universityId: String(me.universityId || "").slice(0, 30),
+        features: expected.features, cards: expected.cards,
+        attemptsLimit: expected.attemptsLimit,
+        lastCodeHash: String(heal.codeHash || ""),
+        healEntitlementId: String(heal.id || ""),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      }
+    };
+  }
+
   async function commitExamChunk(title, questions, visibility, visibilityIds) {
     var examRef = db.collection("examAppExams").doc();
-    var createdByName = L.clampText(me.name, 80, "طالب");
-    var lastError = null, stripSource = false;
-    for (var attempt = 0; attempt < 3; attempt++) {
+    var createdByName = L.clampTextBytes(me.name, 80, "طالب");
+    title = L.clampTextBytes(title, 160, "امتحان جديد");
+    var lastError = null, stripSource = false, healWrite = floosAccessHealWrite();
+    for (var attempt = 0; attempt < 4; attempt++) {
       var batch = db.batch();
       var examDoc = {
         title: title,
@@ -3836,7 +3885,10 @@
       };
       if (!stripSource) {
         examDoc.examSource = "upload";
-        examDoc.createdByUniversityId = String(me.universityId || "");
+        /* رقم جامعة فاضي ما يتبعتش: القواعد بتقارنه برقم ملف الطالب */
+        if (String(me.universityId || "")) {
+          examDoc.createdByUniversityId = String(me.universityId);
+        }
       }
       if (visibility && visibility !== "public") {
         examDoc.visibility = visibility;
@@ -3845,6 +3897,7 @@
         examDoc.visibility = "public";
         examDoc.visibilityStudentIds = [];
       }
+      if (healWrite) batch.set(healWrite.ref, healWrite.data);
       batch.set(examRef, examDoc);
       batch.set(db.collection("examAppAnswerKeys").doc(examRef.id), {
         examId: examRef.id,
@@ -3864,7 +3917,13 @@
           if (existing.exists) { lastError = null; break; }
         } catch (checkError) { /* نكمّل حسب الخطأ الأصلي */ }
         var code = String((e && e.code) || "").toLowerCase();
-        if (code.indexOf("permission-denied") >= 0 && attempt === 0 &&
+        if (code.indexOf("permission-denied") >= 0 && healWrite) {
+          /* كتابة الخلاصة في نفس العملية اترفضت (قواعد قديمة أو خلاصة
+             اتغيرت): نعيد الحفظ من غيرها، والمزامنة قبل الحفظ جهّزتها */
+          healWrite = null;
+          continue;
+        }
+        if (code.indexOf("permission-denied") >= 0 && !stripSource &&
             (visibility === "public" || examDoc.examSource)) {
           /* قواعد قديمة ما تعرفش حقل المصدر/الظهور: يتحفظ من غيرهم،
              والمصدر بيستنتج من createdByLevel فالمحاولات تفضل مفتوحة */
@@ -3879,11 +3938,11 @@
         }
         var retryable = code.indexOf("unavailable") >= 0 || code.indexOf("deadline-exceeded") >= 0 ||
           code.indexOf("aborted") >= 0 || code.indexOf("internal") >= 0;
-        if (!retryable || attempt === 2) break;
+        if (!retryable || attempt === 3) break;
         await new Promise(function (resolve) { setTimeout(resolve, 800 * (attempt + 1)); });
       }
     }
-    if (lastError) throw lastError;
+    if (lastError) { lastError.stage = "save-exam"; throw lastError; }
     return {
       id: examRef.id, title: title,
       questions: questions.map(storedQuestion),
@@ -3952,6 +4011,20 @@
       stage = "profile";
       button.textContent = "بنتأكد من حسابك…";
       await ensureStudentProfileForUpload();
+      if (settings.floosEnabled) {
+        /* خلاصة التفعيل لازم تقول upload قبل ما القواعد تحكم على الحفظ:
+           نزامنها من البطاقات المفعّلة دلوقتي ونستناها تخلص. */
+        stage = "access-sync";
+        button.textContent = "بنجهّز بطاقة الرفع…";
+        try {
+          var entSnap = await db.collection("examAppFloosEntitlements")
+            .where("universityId", "==", String(me.universityId || ""))
+            .limit(100).get();
+          await reconcileFloosAccess(entSnap.docs.map(function (d) {
+            return Object.assign({ id: d.id }, d.data());
+          }));
+        } catch (syncError) { /* الحفظ نفسه هيحاول بخلاصة معاه في نفس العملية */ }
+      }
 
       var visibility = chosenVisibility();
       var visibilityIds = visibility === "specific" ? chosenVisibilityIds() : [];
@@ -4011,7 +4084,7 @@
     } catch (e) {
       var uploadError = e && e.code === "visibility-rules"
         ? "اختيار الظهور (لنفسك/ناس معينين) محتاج نشر قواعد الحفظ الجديدة الأول، فالامتحان ما اتحفظش عشان ما يبقاش عام بالغلط. انشر القواعد وجرّب تاني، أو اختار «عام» دلوقتي."
-        : L.uploadErrorMessage(stage, e);
+        : L.uploadErrorMessage((e && e.stage) || stage, e);
       $("uploadStatus").textContent = uploadError;
       toast(uploadError, true);
     } finally {
