@@ -48,7 +48,7 @@
   var HEADER_PHRASE_RE = /(?:part\s*[\dIVXivx]+\s*[:：\-—]?\s*)?(?:true\s*(?:\/|or|and|&)?\s*false|multiple\s*choice|mcqs?|essay|short\s*answer|fill\s*in(?:\s*the)?\s*blanks?)\s*questions?\b/gi;
   function isSectionHeaderLine(line) {
     var t = stripMarks(line).replace(/^[|\s]+|[|\s:：\-—]+$/g, "");
-    return /^(?:part\s*[\dIVXivx]+\s*[:：\-—]?\s*)?(?:true\s*(?:\/|or|and|&)?\s*false|multiple\s*choice|mcqs?|essay|short\s*answer|fill\s*in(?:\s*the)?\s*blanks?)\s*questions?$/i.test(t) ||
+    return /^[^A-Za-z]*(?:[A-Za-z]\s*[\).]\s*)?(?:part\s*[\dIVXivx]+\s*[:：\-—]?\s*)?(?:true\s*(?:\/|or|and|&)?\s*false|multiple\s*choice|mcqs?|essay|short\s*answer|fill\s*in(?:\s*the)?\s*blanks?)\s*questions?\s*(?:\(\s*t\s*\/\s*f\s*\))?$/i.test(t) ||
       /^(?:true\s*(?:\/|or)\s*false|multiple\s*choice|essay\s*questions?)$/i.test(t) ||
       /* «Essay Writing» / «Essay MCQ» عناوين أقسام: من غيرها مقالات
          القسم بتتلزق في اختيارات آخر سؤال اختياري قبله */
@@ -257,7 +257,27 @@
       current.correctIndex = correctIndex;
       var wasExplicit = current.explicit; delete current.explicit;
       var kind = current.kind; delete current.kind; delete current.qStyle;
-      if (current.text && current.choices.length >= 2) {
+      var markedCount = current.markedIndices ?
+        Object.keys(current.markedIndices).filter(function (k) {
+          return Number(k) < current.choices.length;
+        }).length : 0;
+      delete current.markedIndices;
+      var hasAnswerLine = !!current.hasAnswerLine; delete current.hasAnswerLine;
+      /* قائمة إجابة نموذجية تحت سؤال مقالي («Classification of…?» ثم a/b/c
+         كلها متظللة، أو a–e، أو تحت عنوان Revision) مش اختيارات: السؤال
+         يدخل مقالي والقائمة ما تظهرش. الاختياري الحقيقي (واحد متظلل من
+         أربعة، أو سطر Answer:) يفضل اختياري زي ما هو. */
+      var listPrompt = /^(?:(?:list|mention|enumerate|state|write)\s+(?:the\s+)?)?(?:classifications?|clinical\s+manifestations?|complications?|risk\s+factors?|types?\s+of|causes?\s+of|signs?\s+and\s+symptoms?|diagnostic\s+investigations?|non[-\s]?pharmacologic|nursing\s+interventions?|five\s+components?\s+of\s+management|management\s+of|therapy\s+for)\b/i.test(current.text);
+      var isEssayList = current.choices.length >= 2 && !hasAnswerLine &&
+        (kind === "essayList" ||
+         (markedCount >= 2 && markedCount * 2 > current.choices.length) ||
+         (current.choices.length >= 5 && markedCount !== 1) ||
+         (listPrompt && markedCount !== 1));
+      if (current.text && isEssayList) {
+        current.type = "essay"; current.choices = []; current.correctIndex = -1;
+        delete current.choiceLabels;
+        questions.push(current);
+      } else if (current.text && current.choices.length >= 2) {
         current.type = "objective";
         if (!current.sourceNumber) {
           current.sourceNumber = questions.length + skippedEssay + 1;
@@ -278,7 +298,7 @@
     }
     function newQuestion(qtext, sourceNumber) {
       pushCurrent(); inEssayAnswer = false;
-      current = { text: clean(String(qtext||"").replace(/^\s*(?:q|question|سؤال)\s*[:：\-]\s*/i, "")), choices: [], choiceLabels: [], correctIndex: -1,
+      current = { text: clean(String(qtext||"").replace(/^\s*(?:q|question|سؤال)\s*[:：\-]\s*/i, "")), choices: [], choiceLabels: [], correctIndex: -1, markedIndices: {},
                   explicit: true, sourceNumber: sourceNumber || 0, section: currentSection, kind: sectionKind };
       if (pendingEssayMarks) { current.marks = pendingEssayMarks; pendingEssayMarks = 0; }
       /* سؤال Q: مقالي: (a)/(b) أجزاء سؤال مش اختيارات */
@@ -293,7 +313,7 @@
           inline.forEach(function (c) {
             current.choices[c.index] = c.text;
             current.choiceLabels[c.index] = c.label || "";
-            if (c.marked) current.correctIndex = c.index;
+            if (c.marked) { current.correctIndex = c.index; current.markedIndices[c.index] = true; }
           });
         }
       }
@@ -329,7 +349,7 @@
     function appendToLastChoice(line) {
       var last = current.choices.length - 1;
       /* التظليل/علامة الصح قد تكون على سطر تكملة الاختيار (كسر رياضي مثلًا) */
-      if (isMarked(line)) current.correctIndex = last;
+      if (isMarked(line)) { current.correctIndex = last; if (current.markedIndices) current.markedIndices[last] = true; }
       current.choices[last] = clean((current.choices[last] || "") + " " + line);
     }
 
@@ -404,6 +424,12 @@
         else { keyLines.push(line); continue; }
       }
       if (FOOTER_RE.test(line)) continue;
+      if (/^revision\s*[:：]?$/i.test(stripMarks(line))) {
+        /* قسم Revision: أسئلة مقالية والقوائم اللي تحتها إجابات نموذجية */
+        pushCurrent(); flushTF(); inEssayAnswer = false;
+        currentSection = "Revision"; sectionKind = "essayList"; justSection = false;
+        continue;
+      }
       if (isSectionHeaderLine(line)) {
         /* عنوان متسرب في نص سؤال اختياري (بين اختياراته): يتخطى بس،
            والاختيار الحقيقي اللي بعده يكمل السؤال نفسه */
@@ -431,15 +457,19 @@
         continue;
       }
       if (/^No\.?\s+Statement\s+Answer/i.test(line)) { sectionKind = "tf"; continue; }
-      if (sectionKind === "tf" && QUESTION_RE.test(line)) {
-        var looksMcq = false;
+      if (sectionKind === "tf" && QUESTION_RE.test(line) &&
+          !/\b(?:true|false)\b/i.test(line)) {
+        var looksMcq = false, choiceAhead = 0;
         for (var ahead = li + 1; ahead < lines.length && ahead <= li + 3; ahead++) {
-          if (CHOICE_RE.test(lines[ahead]) || splitInlineChoices(lines[ahead])) looksMcq = true;
+          if (splitInlineChoices(lines[ahead])) looksMcq = true;
+          else if (CHOICE_RE.test(lines[ahead])) choiceAhead++;
         }
+        if (choiceAhead >= 2) looksMcq = true;
         if (looksMcq) { flushTF(); sectionKind = "mcq"; }
       }
       if (sectionKind === "tf") {
-        var tfm = line.match(/^(?:[A-Za-z]?(\d{1,3})|[a-z])\s+(.+)$/);
+        var tfm = line.match(/^(?:[A-Za-z]?(\d{1,3})\s*[\).\-:]\s*|[A-Za-z]?(\d{1,3})\s+|[a-z]\s+)(.+)$/);
+        if (tfm) { if (!tfm[1]) tfm[1] = tfm[2]; tfm[2] = tfm[3]; }
         if (tfm && tfm[2].length > 3 && !CHOICE_RE.test(line)) {
           flushTF();
           pendingTF = { number: tfm[1] ? parseInt(tfm[1], 10) : 0, text: tfm[2] };
@@ -475,7 +505,7 @@
       justSection = false;
 
       var ans = line.match(ANSWER_RE);
-      if (ans && current) { applyAnswerText(current, ans[1]); continue; }
+      if (ans && current) { current.hasAnswerLine = true; applyAnswerText(current, ans[1]); continue; }
 
       if (sectionKind === "essayWriting") {
         var promptM = line.match(CHOICE_RE);
@@ -502,7 +532,7 @@
         inline.forEach(function (c) {
           current.choices[c.index] = c.text;
           current.choiceLabels[c.index] = c.label || "";
-          if (c.marked) current.correctIndex = c.index;
+          if (c.marked) { current.correctIndex = c.index; current.markedIndices[c.index] = true; }
         });
         continue;
       }
@@ -533,7 +563,7 @@
         var idx = LETTER_TO_INDEX[String(choice[1]).toLowerCase()];
         current.choices[idx] = cleanChoiceText(choice[3]);
         current.choiceLabels[idx] = choice[1] + choice[2];
-        if (isMarked(line)) current.correctIndex = idx;
+        if (isMarked(line)) { current.correctIndex = idx; current.markedIndices[idx] = true; }
         continue;
       }
 
@@ -608,7 +638,7 @@
           inl2.forEach(function (c) {
             current.choices[c.index] = c.text;
             current.choiceLabels[c.index] = c.label || "";
-            if (c.marked) current.correctIndex = c.index;
+            if (c.marked) { current.correctIndex = c.index; current.markedIndices[c.index] = true; }
           });
         } else {
           current.text = clean(current.text + " " + line);
