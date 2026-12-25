@@ -30,6 +30,7 @@ body::before{
 
 header{padding:30px 16px 10px;text-align:center;animation:rise .7s ease both}
 header .noor-title{display:block;overflow:visible;padding:2px 0 4px;font-size:clamp(44px,12vw,72px);font-weight:900;line-height:1.25;letter-spacing:.5px;color:var(--gold);background:linear-gradient(90deg,var(--gold),#fff,var(--accent),#fff,var(--gold));background-size:200% auto;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:shine 7s linear infinite;filter:drop-shadow(0 0 18px rgba(232,193,90,.35))}
+header .eng-name{font-size:clamp(20px,5vw,30px);font-weight:800;line-height:1.4;color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.45)}
 header .crown{font-size:38px;display:block;line-height:1.2;animation:floaty 3.6s ease-in-out infinite}
 header h1{
   margin:4px 0 0;font-size:clamp(26px,6.5vw,42px);font-weight:900;letter-spacing:.2px;

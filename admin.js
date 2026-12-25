@@ -1790,9 +1790,9 @@
   }
 
   async function shareExamAdmin(ex) {
-    var url = new URL("./?exam=" + encodeURIComponent(ex.id), location.href).href;
+    var url = "https://noor.ahmedmohmedaboelezz6.workers.dev/?exam=" + encodeURIComponent(ex.id);
     var title = "امتحان: " + (ex.title || "");
-    var text = title + "\nافتح الامتحان من هنا:";
+    var text = "المهندس احمد ابو العز — النور\n" + title + "\nافتح الامتحان من هنا:";
     if (navigator.share) {
       try { await navigator.share({ title: title, text: text, url: url }); return; }
       catch (e) { if (e && e.name === "AbortError") return; }
