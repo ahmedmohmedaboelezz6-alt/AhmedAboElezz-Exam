@@ -1,7 +1,7 @@
 /* كاش البرنامج: هيكل الصفحة والمكتبات عشان الفتح والرفع يبقوا أسرع */
-var CACHE = "exam-app-v46";
+var CACHE = "exam-app-v47";
 var SHELL = ["./", "./index.html", "./style.css?v=53", "./app.js?v=7",
-  "./logic.js?v=45", "./parser.js?v=22", "./common.js?v=22",
+  "./logic.js?v=45", "./parser.js?v=23", "./common.js?v=22",
   "./student.js?v=67", "./firebase-config.js?v=3",
   "./library.js?v=1", "./parser-extra.js?v=6", "./manifest.webmanifest",
   "./icon.svg", "./intro-poster.jpg"];
