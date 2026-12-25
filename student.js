@@ -2904,13 +2904,13 @@
   }
 
   function examShareUrl(examId) {
-    return new URL("./?exam=" + encodeURIComponent(examId), location.href).href;
+    return "https://noor.ahmedmohmedaboelezz6.workers.dev/?exam=" + encodeURIComponent(examId);
   }
   async function shareExam(ex) {
     if (!ex || !ex.id) return;
     var url = examShareUrl(ex.id);
     var title = "امتحان: " + (ex.title || "");
-    var text = title + "\nافتح الامتحان من هنا:";
+    var text = "المهندس احمد ابو العز — النور\n" + title + "\nافتح الامتحان من هنا:";
     if (navigator.share) {
       try { await navigator.share({ title: title, text: text, url: url }); return; }
       catch (e) { if (e && e.name === "AbortError") return; }
