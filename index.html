@@ -3,18 +3,44 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>المهندس احمد ابو العز — الامتحانات</title>
-<link rel="stylesheet" href="style.css?v=25">
+<title>المهندس احمد ابو العز — النور | منصة الامتحانات</title>
+<meta name="description" content="منصة النور للامتحانات — المهندس احمد ابو العز">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="النور — منصة الامتحانات">
+<meta property="og:title" content="المهندس احمد ابو العز — النور">
+<meta property="og:description" content="منصة النور للامتحانات — المهندس احمد ابو العز">
+<meta property="og:url" content="https://noor.ahmedmohmedaboelezz6.workers.dev/">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="المهندس احمد ابو العز — النور">
+<meta name="twitter:description" content="منصة النور للامتحانات — المهندس احمد ابو العز">
+<link rel="stylesheet" href="style.css?v=54">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+<meta name="theme-color" content="#0b1628">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="intro-poster.jpg">
 <link rel="preload" as="image" href="intro-poster.jpg" fetchpriority="high">
 </head>
 <body class="student-page">
+<!-- شريط إشعارات الإدارة فوق خالص: بيبدّل بين الإشعارات كل شوية،
+     وعدّاد أحمر بعدد اللي لسه ما اتقراش -->
+<div id="broadcastBanner" class="top-announce hidden" role="status" aria-live="polite">
+  <span class="top-announce-bell" aria-hidden="true">🔔<span id="announceBadge" class="announce-badge hidden">0</span></span>
+  <span class="top-announce-text" id="announceText"></span>
+  <span class="top-announce-count muted small" id="announceCount"></span>
+  <button type="button" id="announceClose" class="top-announce-close" aria-label="إخفاء الإشعار ده">×</button>
+</div>
 <header>
   <span class="crown" aria-hidden="true">👑</span>
-  <h1>المهندس احمد ابو العز</h1>
+  <div class="eng-name">المهندس احمد ابو العز</div>
+  <div class="noor-title">النور</div>
   <p>منصة الامتحانات</p>
 </header>
 <main>
-  <div id="broadcastBanner" class="banner hidden" role="status"></div>
 
   <!-- مقدمة الصفحة: فيديو ظاهر في أول الصفحة، والأدمن يقدر يخفيه أو يبدّله من لوحة التحكم -->
   <section id="introAudioCard" class="card intro-audio">
@@ -26,7 +52,7 @@
           <span class="intro-spinner" aria-hidden="true"></span>
           <span id="introLoadingText">بنجهّز فيديو المقدمة…</span>
         </div>
-        <video id="introVideo" class="hidden" autoplay playsinline preload="auto"
+        <video id="introVideo" class="hidden" autoplay loop playsinline preload="auto"
           poster="intro-poster.jpg"
           controls aria-label="فيديو قرآن"></video>
       </div>
@@ -42,53 +68,171 @@
     </div>
   </section>
 
+  <!-- اللي سجّل مرة قبل كده على الجهاز ده بيدخل على طول من غير ما يكتب اسمه تاني -->
+  <section id="autoLoginCard" class="card hidden" role="status">
+    <h2>أهلًا بيك تاني 👋</h2>
+    <p class="muted">بياناتك متسجلة على الجهاز ده، بندخّلك على طول…</p>
+  </section>
+  <script>
+    /* قبل ما الصفحة ترسم: لو فيه طالب متسجل ومش عامل تسجيل خروج،
+       نخفي فورم الدخول خالص عشان ما تظهرش ولا لحظة */
+    (function () {
+      try {
+        if (localStorage.getItem("examAutoLoginOff") === "1") return;
+        var saved = null;
+        try { saved = JSON.parse(localStorage.getItem("examSavedStudent") || "null"); } catch (e) {}
+        var name = saved && saved.name || localStorage.getItem("examStudentName");
+        var id = saved && saved.universityId || localStorage.getItem("examUniversityId");
+        var level = saved && saved.level || localStorage.getItem("examStudentLevel");
+        var extra = saved && saved.extra || null;
+        if (!extra && id) {
+          try { extra = JSON.parse(localStorage.getItem("examStudentProfile:" + id) || "null"); } catch (e) {}
+        }
+        var complete = name && id && level && extra && extra.faculty &&
+          extra.profileLevel && extra.cgpa !== undefined && extra.cgpa !== "" &&
+          extra.tph !== undefined && extra.tph !== "";
+        if (complete) {
+          document.getElementById("autoLoginCard").classList.remove("hidden");
+          document.write('<style id="autoLoginHide">#loginCard{display:none!important}</style>');
+        }
+      } catch (e) {}
+    })();
+  </script>
+
   <!-- الدخول -->
   <section id="loginCard" class="card">
     <h2>دخول الطالب</h2>
+    <p id="profileOnceNotice" class="banner hidden">📋 دي صفحة إجبارية مرة واحدة بس: اكتب اسمك واكتب الـGPA وعدد الساعات وكليتك إيه، وبعدها بياناتك هتتسجل ومش هتتطلب منك تاني.</p>
+    <p id="profileDoneNotice" class="muted small hidden">✅ بياناتك متسجلة من قبل، مش لازم تكتبها تاني.</p>
     <label for="studentName">الاسم بالكامل</label>
     <input id="studentName" type="text" placeholder="اكتب اسمك" autocomplete="name">
     <label for="universityId">ID الجامعة</label>
     <input id="universityId" type="text" placeholder="اكتب رقمك الجامعي" inputmode="numeric">
-    <label for="studentLevel">الفرقة</label>
-    <select id="studentLevel">
-      <option value="">اختار الفرقة بتاعتك</option>
-      <option value="1">الفرقة الأولى</option>
-      <option value="2">الفرقة التانية</option>
-      <option value="3">الفرقة التالتة</option>
-      <option value="4">الفرقة الرابعة</option>
-    </select>
+    <div id="profileOnceFields">
+    <label for="profileLevel">LEVEL — المستوى</label>
+    <input id="profileLevel" type="number" min="1" max="10" step="1" placeholder="مثال: 1" inputmode="numeric">
+    <label for="studentCgpa">CGPA — المعدل التراكمي</label>
+    <input id="studentCgpa" type="number" min="0" max="5" step="0.001" placeholder="مثال: 3.024" inputmode="decimal">
+    <label for="studentTph">TPH — عدد الساعات</label>
+    <input id="studentTph" type="number" min="0" max="1000" step="1" placeholder="مثال: 33" inputmode="numeric">
+    <label for="studentFaculty">FACULTY — كلية إيه؟</label>
+    <input id="studentFaculty" type="text" placeholder="مثال: Engineering" maxlength="80">
+    <label for="studentPhoto">صورتك الشخصية (اختياري)</label>
+    <input id="studentPhoto" type="file" accept="image/*">
+    <img id="studentPhotoPreview" class="photo-preview hidden" alt="معاينة صورتك">
+    </div>
+    <div id="floosLoginNotice" class="floos-login-notice hidden"></div>
     <div style="height:14px"></div>
     <button id="loginBtn" style="width:100%">دخول</button>
+    <p class="muted small">تسجّل مرة واحدة بس على الجهاز ده، وبعدها هتدخل على طول من غير ما تكتب اسمك تاني. ملحوظة: البرنامج المثبّت على الشاشة الرئيسية والمتصفح كل واحد له حفظه لوحده، فافتح دايمًا من نفس المكان اللي سجّلت منه.</p>
+  </section>
+
+  <!-- قفل فلوس: يظهر بس لما أحمد يفعّل «فلوس» والطالب لسه ما فعّلش أي بطاقة -->
+  <section id="floosLockCard" class="card floos-lock hidden">
+    <h2>🔐 تسجيل الدخول بالرقم السري</h2>
+    <p class="muted" id="floosLockWho"></p>
+    <button type="button" id="floosLockEnter" class="gold hidden" style="width:100%">ادخل ✅</button>
+    <p class="muted small">كل بطاقة لخاصية بسعرها. اطلب البطاقة اللي عاوزها، وبعد موافقة الإدارة هيوصلك رقم سري هنا تدخّله مرة واحدة فتتفعّل الخاصية على حسابك.</p>
+    <div id="floosLockCards" class="floos-cards"><p class="muted">بنحمّل البطاقات…</p></div>
+    <label for="floosCodeInput">الرقم السري</label>
+    <input id="floosCodeInput" type="text" dir="ltr" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX">
+    <div style="height:10px"></div>
+    <button id="floosCodeBtn" class="gold" style="width:100%">فعّل بالرقم السري</button>
+    <p class="muted small" id="floosCodeStatus" role="status"></p>
+    <div class="floos-admin-message" id="floosLockMessage"></div>
+    <div class="row" style="margin-top:12px">
+      <button type="button" id="floosLockLogout" class="ghost narrow">تسجيل خروج / تبديل طالب</button>
+    </div>
   </section>
 
   <div id="app" class="hidden">
-    <div class="card row">
-      <div class="avatar" id="whoAvatar" aria-hidden="true">ط</div>
-      <div><strong id="whoName"></strong>
-        <div class="muted small" id="whoId"></div>
-        <span class="badge level" id="whoLevel"></span>
+    <!-- هيكل DULMS: شريط علوي + قائمة جنب فيها أقسام الموقع -->
+    <div class="dulms-shell-top" dir="ltr">
+      <div class="dulms-shell-logo">DULMS<small>Delta University Learning Management System</small></div>
+      <div class="dulms-shell-user">
+        <span class="dulms-shell-eng">المهندس احمد ابو العز</span>
+        <span id="shellName"></span>
+        <span class="dulms-shell-id">🪪 <span id="shellId"></span></span>
+        <img id="shellPhoto" class="dulms-shell-photo hidden" alt="">
+        <span id="shellAvatar" class="dulms-shell-photo dulms-shell-fallback">ط</span>
       </div>
-      <button id="logoutBtn" class="ghost narrow">تسجيل خروج</button>
     </div>
+    <aside class="dulms-shell-side" dir="ltr">
+      <div class="dulms-shell-semester">Current Semester<small>الترم الحالي</small></div>
+      <nav>
+        <button type="button" data-shell-tab="exams" class="active">📝 Quiz <small>الامتحانات</small></button>
+        <button type="button" data-shell-tab="upload">📤 رفع الأسئلة <small>Upload Questions</small></button>
+        <button type="button" data-shell-tab="results">🏆 نتايج <small>Exams &amp; Grades</small></button>
+        <button type="button" data-shell-tab="mistakes">📋 قايمة أخطائي <small>My Mistakes</small></button>
+        <button type="button" data-shell-tab="messages">✉️ رسائلي <small>Messages</small></button>
+        <button type="button" data-shell-tab="suggest">💡 اقتراح عمل للمطور <small>اطلب تطوير حاجة</small></button>
+        <button type="button" data-shell-tab="flos" class="hidden">💳 فلوس <small>بطاقات التفعيل</small></button>
+        <button type="button" data-shell-tab="profile">👤 بياناتي <small>Personal Information</small></button>
+      </nav>
+    </aside>
+<!-- صوتيات فوق على طول، مش في قائمة الجنب: صوت بس، من غير أي فيديو ظاهر -->
+    <section id="tab-audio" class="card audio-top">
+      <h2>🎧 صوتيات</h2>
+      <p class="muted small">دوس تشغيل وهيشتغل على طول هنا جوه الصفحة.</p>
+      <div id="audioList"><p class="muted">بنحمّل الصوتيات…</p></div>
+    </section>
+    <section class="card student-profile" id="studentProfileCard" dir="ltr">
+      <div class="profile-head">
+        <img id="whoPhoto" class="profile-photo hidden" alt="">
+        <div class="avatar profile-photo-fallback" id="whoAvatar" aria-hidden="true">ط</div>
+        <div class="profile-id"><strong id="whoName"></strong>
+          <div class="muted small">🪪 <span id="whoId"></span></div>
+          <span class="badge level hidden" id="whoLevel"></span>
+        </div>
+        <button id="logoutBtn" class="ghost narrow">تسجيل خروج / تبديل طالب</button>
+      </div>
+      <div class="profile-stats">
+        <div><b id="whoProfileLevel">—</b><small>LEVEL</small></div>
+        <div><b id="whoCgpa">—</b><small>CGPA</small></div>
+        <div><b id="whoTph">—</b><small>TPH</small></div>
+      </div>
+      <h3 class="profile-about">ABOUT ME</h3>
+      <p>FACULTY: <b id="whoFaculty">—</b></p>
+      <p>STATUS: <span class="status-dot"></span> Regular</p>
+    </section>
 
     <section id="welcomeCard" class="card hidden">
       <h2 id="welcomeTitle"></h2>
       <p id="welcomeMessage" style="white-space:pre-wrap"></p>
     </section>
 
+    <!-- امتحان بدأته وخرجت قبل ما تخلّصه: شريط أصفر للاستكمال أو الانتهاء -->
+    <section id="resumeBanner" class="resume-banner hidden" role="status"></section>
+
     <nav class="tabs">
       <button data-tab="exams" class="active">الامتحانات</button>
       <button data-tab="upload">رفع ملف أسئلة</button>
-      <button data-tab="messages">رسائلي <span class="badge live hidden" id="messagesBadge">جديد</span></button>
-      <button data-tab="audio">صوتيات</button>
+      <button data-tab="messages">رسائلي <span class="badge count hidden" id="messagesBadge">0</span></button>
       <button data-tab="results">نتائجي</button>
+      <button data-tab="mistakes">أخطائي</button>
+      <button data-tab="suggest">اقتراح عمل للمطور</button>
+      <button data-tab="flos" class="hidden">💳 فلوس</button>
     </nav>
+
+
+    <!-- بطاقات فلوس جوه الموقع للطالب اللي مفعّل خاصية وعاوز خاصية تانية -->
+    <section id="tab-flos" class="card hidden">
+      <h2>💳 فلوس — بطاقات التفعيل</h2>
+      <p class="muted small">كل بطاقة لخاصية بسعرها. اطلب البطاقة، وبعد موافقة الإدارة هيظهر لك الرقم السري هنا تدخّله مرة واحدة.</p>
+      <div id="floosCards" class="floos-cards"><p class="muted">بنحمّل البطاقات…</p></div>
+      <label for="floosCodeInput2">الرقم السري</label>
+      <input id="floosCodeInput2" type="text" dir="ltr" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX">
+      <div style="height:10px"></div>
+      <button id="floosCodeBtn2" class="gold" style="width:100%">فعّل بالرقم السري</button>
+      <p class="muted small" id="floosCodeStatus2" role="status"></p>
+      <div class="floos-admin-message" id="floosMessage"></div>
+    </section>
 
     <!-- الامتحانات -->
     <section id="tab-exams" class="card">
       <h2>الامتحانات المحفوظة</h2>
       <div id="examsNotice"></div>
-      <div id="examsList"><p class="muted">بنحمّل الامتحانات…</p></div>
+      <div id="examsList"><div class="skeleton" aria-label="بنحمّل الامتحانات"><i></i><i></i><i></i></div></div>
     </section>
 
     <!-- عرض الأسئلة بس -->
@@ -99,41 +243,104 @@
       <button id="closeViewBtn" class="ghost" style="width:100%">رجوع للامتحانات</button>
     </section>
 
-    <!-- بدء اختبار -->
-    <section id="startCard" class="card hidden">
-      <h2 id="startTitle"></h2>
-      <p class="muted" id="startMeta"></p>
-      <label for="durationMinutes" id="durationLabel">اختار وقت الاختبار بالدقائق</label>
-      <div class="row" id="durationRow">
-        <input id="durationMinutes" type="number" min="1" max="600" value="30">
-        <button class="secondary narrow" data-minutes="10">١٠</button>
-        <button class="secondary narrow" data-minutes="20">٢٠</button>
-        <button class="secondary narrow" data-minutes="30">٣٠</button>
-        <button class="secondary narrow" data-minutes="60">٦٠</button>
+    <!-- صفحة Quiz Info بشكل DULMS: Start Quiz في النص، وبعد ما يخلّص
+         يرجع لنفس الصفحة ويلاقي Previous Attempts تحت -->
+    <section id="startCard" class="card hidden quiz-info" dir="ltr">
+      <div class="quiz-crumb">🏠 Home <span>›</span> Quiz</div>
+      <h2>Quiz Info.</h2>
+      <p class="quiz-sub" id="startTitle"></p>
+      <p class="muted small" id="startMeta"></p>
+      <div class="quiz-info-card">
+        <p>Course Name: <b id="qiCourse"></b></p>
+        <p>Quiz Name: <b id="qiQuiz"></b></p>
+        <h3>GRADING INFORMATION</h3>
+        <p>Grading Method: <b>Highest Grade</b></p>
+        <p>Grade to Pass: <b>—</b></p>
+        <p>Max. Grade: <b id="qiMaxGrade"></b></p>
+        <h3>TIMING INFORMATION</h3>
+        <p>Time Limit: <b id="qiTimeLimit"></b></p>
+        <p>Allowed Attempts: <b id="qiAllowed"></b></p>
+        <p>Student Grade: <b id="qiStudentGrade">—</b></p>
+        <p>Review (Preview): <b id="qiReviewState"></b></p>
       </div>
-      <div style="height:14px"></div>
-      <div class="row">
-        <button id="beginExamBtn">ابدأ الاختبار</button>
-        <button id="cancelStartBtn" class="ghost narrow">إلغاء</button>
+      <div dir="rtl">
+        <label>عدد الأسئلة اللي هتحلها</label>
+        <div class="visibility-options" role="radiogroup" aria-label="عدد الأسئلة">
+          <label><input type="radio" name="startCountMode" value="all" checked> الكل</label>
+          <label><input type="radio" name="startCountMode" value="first"> أول عدد أكتبه بس</label>
+        </div>
+        <div id="startCountRow" class="hidden">
+          <label for="startQuestionCount">أول كام سؤال؟ (مثال: 20 أو 40)</label>
+          <input id="startQuestionCount" type="number" min="1" max="5000" step="1" placeholder="20">
+        </div>
+        <label>ترتيب الأسئلة</label>
+        <div class="visibility-options" role="radiogroup" aria-label="ترتيب الأسئلة">
+          <label><input type="radio" name="startQuestionOrder" value="file" checked> 📄 بالترتيب — زي الملف</label>
+          <label><input type="radio" name="startQuestionOrder" value="shuffle"> 🔀 عشوائي</label>
+        </div>
+        <p class="muted small" id="startSelectionNote"></p>
+        <label for="durationMinutes" id="durationLabel">اختار وقت الاختبار بالدقائق</label>
+        <div class="row" id="durationRow">
+          <input id="durationMinutes" type="number" min="1" max="600" value="30">
+          <button class="secondary narrow" data-minutes="10">١٠</button>
+          <button class="secondary narrow" data-minutes="20">٢٠</button>
+          <button class="secondary narrow" data-minutes="30">٣٠</button>
+          <button class="secondary narrow" data-minutes="60">٦٠</button>
+        </div>
       </div>
+      <div class="start-quiz-wrap">
+        <button id="beginExamBtn" class="start-quiz-btn">Start Quiz</button>
+        <button id="shareExamBtn" class="secondary narrow">🔗 مشاركة</button>
+        <button id="cancelStartBtn" class="ghost narrow">رجوع</button>
+      </div>
+      <h3 class="quiz-prev-title">Previous Attempts</h3>
+      <div id="previousAttempts"><p class="muted small">لسه ما فيش محاولات سابقة في الامتحان ده.</p></div>
+      <div id="quizReview"></div>
     </section>
 
-    <!-- الاختبار -->
-    <section id="examCard" class="card hidden">
-      <div class="exam-timer-bar" id="examTimerBar">
-        <div class="timer" id="timer">00:00</div>
-        <p class="timer-meta" id="timerMeta"></p>
+    <!-- الاختبار: شكل DULMS زي ملف Math3 -->
+    <section id="examCard" class="card hidden dulms-card">
+      <div class="dulms" dir="ltr">
+        <div class="dulms-top"><div>DULMS<small>Delta University Learning Management System</small></div><b id="dulmsTopTitle"></b></div>
+        <div class="dulms-app">
+          <div class="dulms-strip" aria-hidden="true"></div>
+          <aside class="dulms-side">
+            <h6>QUIZ INFO.</h6>
+            <p>Course: <b id="dulmsCourse"></b></p>
+            <p>Quiz: <b id="dulmsQuiz"></b></p>
+            <p>Time Limit: <b id="dulmsLimit"></b></p>
+            <p>Started at: <b id="dulmsStarted"></b></p>
+            <p>Ends at: <b id="dulmsEnds"></b></p>
+            <p>Navigation Method: <b>Free</b></p>
+            <h6 class="dulms-h6-gap">TIMING INFO.</h6>
+            <div class="dulms-rings">
+              <div class="dulms-ring" id="dulmsTimerRing"><div><span id="timer">00:00</span><small>Quiz Timer</small></div></div>
+              <div class="dulms-ring" id="dulmsAnsweredRing"><div><span><span id="dulmsAnswered">0</span> <small>of</small> <span id="dulmsTotal">0</span></span><small>Answered Ques.</small></div></div>
+            </div>
+            <p class="dulms-timer-meta" id="timerMeta"></p>
+            <h6>NAVIGATION INFO.</h6>
+            <div class="dulms-nav" id="dulmsNav"></div>
+          </aside>
+          <div class="dulms-main">
+            <div class="dulms-hd"><div class="dulms-av" id="dulmsAvatar"></div><div><span id="dulmsStudent">المهندس احمد ابو العز</span><small id="questionCounter"></small></div></div>
+            <div class="dulms-mobile-bar"><span>⏱ <b id="dulmsMobileTimer">00:00</b></span><span><b id="dulmsMobileAnswered">0</b> answered</span></div>
+            <div class="dulms-qs" id="dulmsQuestions"></div>
+            <div id="essayGate" class="essay-gate hidden" dir="rtl">
+              <p>خلّصت الاختياري. فيه جزء مقالي بعد كده، ودرجته لوحدها مش محسوبة في درجة الاختياري.</p>
+              <div class="row">
+                <button id="goEssayBtn" type="button">انتقل إلى المقالي</button>
+                <button id="submitAsIsBtn" type="button" class="gold">تسليم على كده</button>
+              </div>
+            </div>
+            <div class="dulms-fin">
+              <button id="prevBtn" type="button">‹ Prev</button>
+              <button id="nextBtn" type="button">Next ›</button>
+              <button id="submitBtn" type="button">Finish ✔</button>
+            </div>
+          </div>
+        </div>
       </div>
-      <div class="progress"><div id="examProgress" style="width:0%"></div></div>
-      <p class="muted small" id="questionCounter"></p>
-      <div id="questionSection"></div>
-      <h2 id="questionText"></h2>
-      <div id="choicesBox"></div>
-      <div class="row" style="margin-top:14px">
-        <button id="prevBtn" class="secondary">السابق</button>
-        <button id="nextBtn">التالي</button>
-      </div>
-      <button id="submitBtn" style="width:100%;margin-top:12px">تسليم الإجابات</button>
+      <div class="hidden"><div id="examProgress"></div><div id="questionSection"></div><h2 id="questionText"></h2><div id="choicesBox"></div></div>
     </section>
 
     <!-- رفع ملف -->
@@ -143,17 +350,48 @@
       <div id="uploadBody">
         <label for="examTitle">عنوان الامتحان</label>
         <input id="examTitle" type="text" placeholder="مثال: امتحان مادة …">
-        <label>ملف الأسئلة (PDF أو Word أو Excel أو نص)</label>
+        <label>الامتحان ده يظهر لمين؟</label>
+        <div class="visibility-options" role="radiogroup" aria-label="ظهور الامتحان">
+          <label><input type="radio" name="examVisibility" value="public" checked> 🌍 عام — لكل الطلبة</label>
+          <label><input type="radio" name="examVisibility" value="private"> 🔒 لنفسي بس — أنا والإدارة بس</label>
+          <label><input type="radio" name="examVisibility" value="specific"> 👥 ناس معينين — أختارهم بنفسي</label>
+        </div>
+        <div id="visibilityPeople" class="hidden">
+          <label for="visibilitySearch">ابحث عن الطلبة بالاسم أو ID الجامعة وعلّم عليهم</label>
+          <input id="visibilitySearch" type="search" placeholder="ابحث هنا…">
+          <div id="visibilityStudents" class="visibility-students"><p class="muted small">بنحمّل الطلبة…</p></div>
+          <label for="visibilityManualIds">أو اكتب ID الجامعة بتاعهم (كل واحد في سطر أو بينهم فاصلة)</label>
+          <textarea id="visibilityManualIds" placeholder="مثال: 2024001, 2024002"></textarea>
+        </div>
+        <label>ترتيب الأسئلة</label>
+        <div class="visibility-options" role="radiogroup" aria-label="ترتيب الأسئلة">
+          <label><input type="radio" name="questionOrder" value="file" checked> 📄 بالترتيب — زي الملف بالظبط</label>
+          <label><input type="radio" name="questionOrder" value="shuffle"> 🔀 عشوائي — الأسئلة تتلخبط</label>
+        </div>
+        <label>عدد الأسئلة</label>
+        <div class="visibility-options" role="radiogroup" aria-label="عدد الأسئلة">
+          <label><input type="radio" name="questionCountMode" value="all" checked> الكل — كل أسئلة الملف</label>
+          <label><input type="radio" name="questionCountMode" value="first"> أول عدد أكتبه بس</label>
+        </div>
+        <div id="questionCountRow" class="hidden">
+          <label for="questionCountLimit">أول كام سؤال؟ (مثال: 20 أو 40)</label>
+          <input id="questionCountLimit" type="number" min="1" max="5000" step="1" placeholder="20">
+        </div>
+        <label for="ocrLangSelect">🌐 لغة قراية الملف (OCR والصور)</label>
+        <select id="ocrLangSelect"><option value="auto">🌐 كشف تلقائي</option></select>
+        <p class="muted small">مكتبة لغات كبيرة لقراية الملفات الصعبة، وبيانات اللغة بتتحمل عند الحاجة بس عشان الرفع يفضل سريع.</p>
+        <label>ملف الأسئلة (PDF أو Word أو Excel أو PowerPoint أو HTML أو صورة أو نص)</label>
         <div class="drop" id="dropZone">
           اسحب الملف هنا أو
           <button type="button" id="pickFileBtn" class="secondary">اختار ملف</button>
-          <input id="fileInput" type="file" accept=".pdf,.docx,.xlsx,.txt,.csv,.tsv,.json" class="hidden">
+          <input id="fileInput" type="file" accept=".pdf,.docx,.xlsx,.txt,.text,.csv,.tsv,.json,.html,.htm,.xhtml,.mhtml,.md,.markdown,.org,.wiki,.tex,.latex,.log,.ini,.yaml,.yml,.srt,.vtt,.rtf,.xml,.epub,.pptx,.odt,.ods,.odp,.doc,.png,.jpg,.jpeg,.webp,.bmp,.gif,.tif,.tiff" class="hidden">
           <div class="small" id="fileName"></div>
         </div>
         <label for="pasteText">أو الصق الأسئلة كنص</label>
         <textarea id="pasteText" placeholder="الصق الأسئلة والاختيارات هنا"></textarea>
         <div style="height:12px"></div>
         <button id="extractBtn" style="width:100%">ارفع وابدأ الاختبار</button>
+        <p class="muted small" id="uploadStatus" role="status"></p>
         <p class="muted small">أول ما ترفع، الامتحان يتحفظ ويتعملك اختبار على طول من غير ما تظهر أي إجابات صح.</p>
       </div>
     </section>
@@ -164,21 +402,59 @@
       <div id="messagesList"><p class="muted">بنحمّل رسائلك…</p></div>
     </section>
 
-    <!-- صوتيات: صوت بس، من غير أي فيديو ظاهر -->
-    <section id="tab-audio" class="card hidden">
-      <h2>صوتيات</h2>
-      <p class="muted small">دوس تشغيل واسمع الصوت بس، من غير فيديو.</p>
-      <div id="audioList"><p class="muted">بنحمّل الصوتيات…</p></div>
+
+    <!-- اقتراح عمل للمطور: أي حد عاوز المهندس احمد ابو العز يطوّر أو
+         يبني له حاجة يبعت طلبه هنا، ويوصل للإدارة ويقدر يرد عليه -->
+    <section id="tab-suggest" class="card hidden">
+      <h2>💡 اقتراح عمل للمطور</h2>
+      <p class="muted small">عاوز المهندس احمد ابو العز يطوّر أو يبني لك حاجة؟ أو عندك اقتراح لشغل أو تطوير الموقع؟ اكتب طلبك هنا وابعت، وهيوصل للإدارة باسمك ورقمك، وردّه هيظهر لك هنا في نفس الشات.</p>
+      <div id="suggestionChat" class="suggestion-chat">
+        <p class="muted small">بنحمّل رسائلك…</p>
+      </div>
+      <label for="suggestionText">اكتب اقتراحك أو طلب التطوير</label>
+      <textarea id="suggestionText" maxlength="1000" placeholder="مثال: عاوزك تطوّر لي موقع / برنامج يعمل كذا…"></textarea>
+      <div style="height:10px"></div>
+      <button id="sendSuggestionBtn" style="width:100%">ابعت للمطور 📩</button>
+      <p class="muted small" id="suggestionStatus" role="status"></p>
     </section>
 
-    <!-- النتائج -->
+    <!-- قايمة أخطائي: كل اللي غلط فيه متجمع، والدوس على أي خطأ يوديه لسؤاله -->
+    <section id="tab-mistakes" class="card hidden">
+      <h2>📋 قايمة أخطائي</h2>
+      <p class="muted small">أي سؤال تغلط فيه هييجي هنا. دوس على أي خطأ وهيوديك لسؤاله في المراجعة على طول.</p>
+      <div id="mistakesPageList"><p class="muted">بنحمّل أخطاءك…</p></div>
+      <div id="mistakeDetail"></div>
+    </section>
+
+    <!-- نتايجي: كروت المحاولات بالدرجة وPreview بس، من غير أسئلة غلط.
+         الأسئلة الغلط مكانها «قايمة أخطائي» لوحدها -->
     <section id="tab-results" class="card hidden">
-      <h2>صفحة النتائج</h2>
-      <div id="resultsList"><p class="muted">بنحمّل نتائجك…</p></div>
+      <h2>🏆 نتايجي</h2>
+      <p class="muted small">كل امتحان امتحنته في كارت لوحده بالدرجة، ودوس Preview عشان تشوف مراجعة إجاباتك. الأسئلة اللي غلطت فيها في «قايمة أخطائي».</p>
+      <div id="resultsList"><div class="skeleton" aria-label="بنحمّل نتائجك"><i></i><i></i></div></div>
       <div id="resultDetail"></div>
     </section>
   </div>
 </main>
+
+<!-- تأكيد قبل التسليم النهائي: جدول بكل الأسئلة والإجابات المختارة -->
+<div id="submitConfirmModal" class="submit-confirm-modal hidden" role="dialog" aria-modal="true" aria-labelledby="submitConfirmTitle">
+  <div class="submit-confirm-card">
+    <h2 id="submitConfirmTitle">تأكيد التسليم</h2>
+    <p id="submitConfirmSummary" class="muted small"></p>
+    <div class="submit-confirm-scroll">
+      <table class="submit-confirm-table">
+        <thead><tr><th>Question</th><th>Answer</th></tr></thead>
+        <tbody id="submitConfirmBody"></tbody>
+      </table>
+    </div>
+    <p class="muted small">دوس على أي سؤال عشان ترجع له، أو أكّد التسليم لو كله تمام.</p>
+    <div class="row submit-confirm-actions">
+      <button type="button" id="confirmSubmitBtn" class="gold">تأكيد التسليم ✔</button>
+      <button type="button" id="backToExamBtn" class="ghost">رجوع للامتحان</button>
+    </div>
+  </div>
+</div>
 
 <!-- رسالة جديدة من الإدارة: تحجب الصفحة لحد ما الطالب يقفلها بـ X -->
 <div id="messageModal" class="message-modal hidden" role="dialog" aria-modal="true" aria-labelledby="messageModalTitle">
@@ -187,7 +463,6 @@
     <span class="badge live" id="messageModalBadge">رسالة جديدة</span>
     <h2 id="messageModalTitle">رسالة من الإدارة</h2>
     <p id="messageModalText"></p>
-    <div id="messageModalAttachment"></div>
     <div class="muted small" id="messageModalDate"></div>
     <div class="muted small" id="messageModalCount"></div>
   </div>
@@ -197,9 +472,11 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
-<script src="logic.js?v=25"></script>
-<script src="parser.js?v=10"></script>
-<script src="common.js?v=9"></script>
-<script src="student.js?v=26"></script>
+<script src="logic.js?v=45"></script>
+<script src="parser.js?v=23"></script>
+<script src="common.js?v=22"></script>
+<script src="parser-extra.js?v=6"></script>
+<script src="student.js?v=69"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
