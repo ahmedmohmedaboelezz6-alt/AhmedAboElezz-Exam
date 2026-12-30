@@ -24,12 +24,13 @@
   function stripMarks(s) {
     return clean(String(s || "").replace(/\*\*/g, "")
       .replace(/[\uE001✓✔☑✅★☆●◉◎◍⬤🟢🟡🔴🔵🟠🟣]/g, "")
-      .replace(/__([^_]+)__/g, "$1")
+      .replace(/__([^_]+)__/g, "$1").replace(/~~([^~]+)~~/g,"$1")
       .replace(/\[\s*[xX✓✔]\s*\]|\(\s*[xX✓✔]\s*\)|\{\s*[xX✓✔]\s*\}/g, " ")
       .replace(/【\s*([^】]+?)\s*】/g, "$1")
       .replace(/(?<!\d\s*)\s+(?:Vv|VV|v\/|√|v|V)\s*$/, "")
       .replace(/^\*\s*/, ""));
   }
+  function isCrossed(s){return /[✗✘❌]/.test(String(s||""))||/~~[^~]+~~/.test(String(s||""))||/<(?:s|del|strike)\b/i.test(String(s||""));}
   function isMarked(s) {
     return /\*\*[^*]+\*\*/.test(s) || /__[^_]+__/.test(s) ||
       /[\uE001✓✔☑✅★●◉◎◍⬤🟢🟡🔴🔵🟠🟣]/.test(s) ||
@@ -37,7 +38,7 @@
       /【[^】]+】/.test(s) || /^\s*(?:>>|»|➤|➜|→|←)\s*/.test(s) ||
       /\(\s*(?:correct|right|الإجابة|الصحيحة|صحيحة)\s*\)/i.test(s) ||
       /(?<!\d\s*)\s(?:Vv|VV|v\/|√|v|V)\s*$/.test(String(s || "")) ||
-      /^\s*\*/.test(s) || /\(\s*صح\s*\)/.test(s);
+      /^\s*\*/.test(s) || /\(\s*صح\s*\)/.test(s) || /<mark\b|<u\b|<ins\b/i.test(s);
   }
 
   /* تنظيف نص اختيار جاي من OCR: شيل حروف الاختيارات المتسربة جواه
@@ -116,9 +117,10 @@
   }
 
   /* علامة صح أو تظليل قبل حرف الاختيار: «✓ ب) القاهرة» */
-  var CHOICE_RE = /^\s*(?:[\uE001✓✔☑✅★●◉◎⬤]|\*\*|__)?\s*[\(\[【]?\s*([أإابجدهوزحa-hA-Hαβγδεζηθабвгдежзאבגדה])\s*([\)\]\.\-:：】])\s*(.+)$/;
-  var QUESTION_RE = /^\s*(?:سؤال|question|q)?\s*[\(\[]?\s*[A-Za-z]?(\d{1,4})\s*[\)\]\.\-:：]\s*(.+)$/i;
-  var ANSWER_RE = /^\s*(?:الإجابة\s*الصحيحة|الاجابة\s*الصحيحة|الإجابة\s*النهائية|الإجابة|الاجابة|الجواب|الحل|correct\s*answer|final\s*answer|answer|ans|réponse|reponse|antwort|lösung|respuesta|solución|risposta|soluzione|cevap|yanıt|ответ|решение|відповідь|odpowiedź|resposta|antwoord|svaret|svar|vastaus|απάντηση|תשובה|उत्तर|คำตอบ|答え|答案|정답)\s*[:：\-»]?\s*(.+)$/i;
+  var CHOICE_RE = /^\s*(?:[\uE001✓✔☑✅★●◉◎⬤➤➜→←]|\*\*|__|\*|>>|»)?\s*\s*[\(\[【]?\s*([أإابجدهوزحa-hA-Hαβγδεζηθабвгдежзאבגדה])\s*([\)\]\.\-:：】>])\s*(.+)$/;
+  var QUESTION_RE = /^\s*(?:(?:سؤال|question|q)\s*(?:no\.?|number|#)?\s*|#\s*|no\.?\s*)?[\(\[]?\s*[A-Za-z]?(\d{1,4})\s*[\)\]\.\-:：]\s*(.+)$/i;
+  var QUESTION_NOSIGN_RE = /^\s*(?:q|question|سؤال)\s*(\d{1,4})\b\s*[:：\-\)\.]?\s+(.+)$/i;
+  var ANSWER_RE = /^\s*(?:الإجابة\s*الصحيحة|الاجابة\s*الصحيحة|الإجابة\s*النهائية|الإجابة|الاجابة|الجواب|الحل|correct\s*answer|correct\s*choice|final\s*answer|answer\s*is|answer|ans|key|solution\s*is|the\s*answer\s*is|الإجابة\s*هي|الاجابة\s*هي|الصح|réponse|reponse|antwort|lösung|respuesta|solución|risposta|soluzione|cevap|yanıt|ответ|решение|відповідь|odpowiedź|resposta|antwoord|svaret|svar|vastaus|απάντηση|תשובה|उत्तर|คำตอบ|答え|答案|정답)\s*[:：\-»]?\s*(.+)$/i;
   var KEY_HEADER_RE = /(مفتاح\s*الإجابات|مفتاح\s*الاجابات|نموذج\s*الإجابة|(?:final\s+)?answer\s*key|solutions?\s*key|الإجابات\s*الصحيحة\s*[:：]?$|corrigé|lösungen|respuestas\s*correctas|ключ\s*ответов|답안지|答案表|^Q#\s+Choice\b.*Final\s+Answer)/i;
   var FOOTER_RE = /(?:\bPage\s+\d+\s+of\s+\d+\s*$|صفحة\s+\d+\s+(?:من|\/)\s+\d+\s*$)/i;
   var SECTION_RE = /^\|?\s*(?:Part|Section|Chapter|الجزء|القسم|الباب)\s+[\dIVXivxأ-ي]+\s*[:：\-—]/i;
@@ -174,11 +176,15 @@
       q.correctIndex = ordinals[ord[1].toLowerCase()];
       return true;
     }
-    var letterMatch = t.match(/^[\(\[]?\s*([أإابجدهوزحa-hA-H])\s*[\)\]\.\-:：]?\s*(.*)$/);
+    var romanMap={i:0,ii:1,iii:2,iv:3,v:4,vi:5,vii:6,viii:7};
+    if(romanMap[t.toLowerCase()]!=null && romanMap[t.toLowerCase()]<q.choices.length){q.correctIndex=romanMap[t.toLowerCase()];return true;}
+    var numAns=t.match(/^\(?([1-8])\)?$/);
+    if(numAns && +numAns[1]-1<q.choices.length){q.correctIndex=+numAns[1]-1;return true;}
+    var letterMatch = t.match(/^[\(\[]?\s*([أإابجدهوزحa-hA-Hαβγδεζηθ])\s*[\)\]\.\-:：]?\s*(.*)$/);
     if (letterMatch) {
       var idx = LETTER_TO_INDEX[String(letterMatch[1]).toLowerCase()];
       var rest = stripMarks(letterMatch[2] || "");
-      var hasSeparator = /^[\(\[]?\s*[أإابجدهوزحa-hA-H]\s*[\)\]\.\-:：]/.test(t);
+      var hasSeparator = /^[\(\[]?\s*[أإابجدهوزحa-hA-Hαβγδεζηθ]\s*[\)\]\.\-:：]/.test(t);
       if (idx != null && idx < q.choices.length &&
           (rest === "" || hasSeparator ||
            stripMarks(q.choices[idx]).toLowerCase() === rest.toLowerCase())) {
@@ -229,9 +235,81 @@
     return found;
   }
 
+
+  function normalizeQuestionText(text){
+    var t=String(text||"");
+    /* HTML marks */
+    t=t.replace(/<(?:mark|u|ins)\b[^>]*>([\s\S]*?)<\/(?:mark|u|ins)>/gi,"\uE001$1")
+       .replace(/<(?:b|strong)\b[^>]*>([\s\S]*?)<\/(?:b|strong)>/gi,"**$1**")
+       .replace(/<(?:s|del|strike)\b[^>]*>([\s\S]*?)<\/(?:s|del|strike)>/gi,"~~$1~~")
+       .replace(/<br\s*\/?>/gi,"\n").replace(/<\/(?:p|div|li|tr)>/gi,"\n")
+       .replace(/<[^>]+>/g," ");
+    t=t.split("\n").map(function(line){
+      if(/^\s*\|.*\|\s*$/.test(line)){
+        if(/^[\s|:\-]+$/.test(line))return "";
+        return line.trim().replace(/^\||\|$/g,"").split("|").map(function(c){return c.trim();}).join("\t");
+      } return line;
+    }).join("\n");
+    var circled={"Ⓐ":"a","Ⓑ":"b","Ⓒ":"c","Ⓓ":"d","Ⓔ":"e","Ⓕ":"f","ⓐ":"a","ⓑ":"b","ⓒ":"c","ⓓ":"d","ⓔ":"e","ⓕ":"f","①":"a","②":"b","③":"c","④":"d","⑤":"e","⑥":"f","⑦":"g","⑧":"h","⒈":"1","⒉":"2","⒊":"3","⒋":"4"};
+    t=t.replace(/[Ⓐ-Ⓕⓐ-ⓕ①-⑧⒈-⒋]/g,function(c){var v=circled[c];return v&&/[a-f]/.test(v)?v+") ":v+". "});
+    t=t.replace(/[Ａ-Ｈａ-ｈ０-９]/g,function(c){var n=c.charCodeAt(0);return String.fromCharCode(n-(n>0xFF60?0xFEE0:0xFEE0));});
+    t=t.split("\n").map(function(line){var n=0;return line.replace(/☑|☒|☐/g,function(c){var lab="abcdefgh"[n++]||"a";return lab+") "+(c==="☑"?"✓ ":c==="☒"?"✗ ":"");});}).join("\n");
+    /* Answer inline variants -> own line */
+    t=t.replace(/\s+(?=(?:correct\s+answer|final\s+answer|answer|ans|key|الإجابة|الاجابة|الحل)\s*[:：\-]\s*(?:[\(\[]?[أإابجدهوزحa-hA-H][\)\]\.]?|true|false|صح|خطأ)\b)/gi,function(m,off,str){return /correct\s*$|final\s*$/i.test(str.slice(Math.max(0,off-10),off))?m:"\n";});
+    return t;
+  }
+  function splitMergedLine(line){
+    var out=[line], guard=0;
+    function splitOnce(str){
+      /* numbered next question embedded after choices/answer/?/TF */
+      var re=/(?:^|\s)(\d{1,4})\s*[\).]\s+(?=(?:what|which|when|where|why|how|who|find|solve|calculate|determine|explain|discuss|define|list|state|compare|choose|select|the|a|an|in|on|if|for|using|given|ما|ماذا|كم|اشرح|ناقش|احسب|أوجد|اختر|عرف|عرّف|اذكر|قارن|[A-Z\u0600-\u06FF]))/g, m;
+      while((m=re.exec(str))!==null){
+        var at=m.index+(str[m.index]===" "?1:0);
+        if(at<8) continue;
+        var before=str.slice(0,at), after=str.slice(at);
+        if(!/(?:[؟?]|\b[a-hA-Hأبجدهو]\s*[\)\]\.:]|\b(?:answer|ans|true|false)\b|الإجابة)/i.test(before)) continue;
+        /* avoid decimals / list inside question with no choices yet and short before */
+        if(before.length<15 && !/^\s*(?:answer|ans|key|correct answer|الإجابة|الحل)\b/i.test(before)) continue;
+        return [before.trim(),after.trim()];
+      }
+      /* repeated choice set: ... a) x b) y What is next? a) p b) q */
+      var cre=/(?:^|\s)([a-hA-Hأبجدهو])\s*[\)\]\.:]\s*/g, hits=[], cm;
+      while((cm=cre.exec(str))!==null)hits.push({idx:LETTER_TO_INDEX[cm[1].toLowerCase()],at:cm.index});
+      for(var i=1;i<hits.length;i++){
+        if(hits[i].idx===0 && hits[i-1].idx>=1){
+          var segStart=hits[i].at;
+          var before2=str.slice(0,segStart);
+          /* question text is after last ?/. boundary that follows first choices, or last sentence */
+          var qAt=-1, mm, qre=/\s(?=(?:what|which|when|where|why|how|who|find|solve|calculate|determine|explain|discuss|define|list|state|compare|choose|select|ما|ماذا|كم|اشرح|ناقش|احسب|أوجد|اختر|اذكر|قارن)\b)/gi;
+          while((mm=qre.exec(before2))!==null){ if(mm.index>hits[0].at) qAt=mm.index+1; }
+          if(qAt<0){
+            var dre=/[؟?.]\s+(?=[A-Z\u0600-\u06FF])/g;
+            while((mm=dre.exec(before2))!==null){ if(mm.index>hits[0].at) qAt=mm.index+2; }
+          }
+          if(qAt>5 && before2.slice(qAt).trim().length>5)
+            return [before2.slice(0,qAt).trim(), (before2.slice(qAt).trim()+" "+str.slice(segStart).trim()).trim()];
+          /* no question text: split choices so they don't overwrite */
+          return [before2.trim(), str.slice(segStart).trim()];
+        }
+      }
+      /* two unnumbered questions: Explain X? Explain Y? (only question-word starts) */
+      var ure=/([؟?])\s+(?=(?:what|which|when|where|why|how|explain|discuss|define|list|compare|find|calculate|ما|ماذا|اشرح|ناقش|عرّف|اذكر|قارن|احسب)\b)/gi, um, last=-1;
+      while((um=ure.exec(str))!==null){ if(um.index>12 && !/(?:\b[a-h]\s*[\)\]])/i.test(str.slice(0,um.index))) last=um.index+2; }
+      if(last>0) return [str.slice(0,last).trim(),str.slice(last).trim()];
+      return null;
+    }
+    while(guard++<12){
+      var changed=false, next=[];
+      out.forEach(function(str){var sp=splitOnce(str); if(sp&&sp[0]&&sp[1]){next.push(sp[0],sp[1]);changed=true;}else next.push(str);});
+      out=next; if(!changed)break;
+    }
+    return out;
+  }
   function parseTextToQuestions(rawText) {
-    var text = normalizeDigits(String(rawText || "")).replace(/\r\n?/g, "\n");
-    var lines = text.split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
+    var text = normalizeDigits(normalizeQuestionText(rawText)).replace(/\r\n?/g, "\n");
+    var lines = [];
+    text.split("\n").forEach(function(l){ l=l.trim(); if(l) splitMergedLine(l).forEach(function(x){if(x)lines.push(x);}); });
+    var mergedSplitCount = Math.max(0, lines.length - text.split("\n").filter(function(l){return l.trim();}).length);
     var questions = [], current = null, keyLines = [], inKey = false, skippedEssay = 0, currentSection = "", justSection = false;
     var sectionKind = "", inEssayAnswer = false, pendingTF = null, pendingEssayMarks = 0;
 
@@ -240,6 +318,7 @@
       current.text = stripTrailingTopicHeading(stripMarks(current.text));
       var choices = [], choiceLabels = [], correctIndex = -1;
       for (var index = 0; index < current.choices.length; index++) {
+        if (isCrossed(current.choices[index])) { current.crossedIndices = current.crossedIndices || {}; current.crossedIndices[index]=true; }
         /* حافظ على موضع الحرف: لو ضاع اختيار b وبقي c/d، لا نزيح c إلى موضع b
            وإلا ربط مفتاح الإجابات الحرف باختيار غلط. */
         var cleanChoice = cleanChoiceText(current.choices[index]) || "—";
@@ -263,11 +342,22 @@
         }).length : 0;
       delete current.markedIndices;
       var hasAnswerLine = !!current.hasAnswerLine; delete current.hasAnswerLine;
+      /* كل الاختيارات مشطوبة ما عدا واحد = الواحد هو الصح */
+      if(current.correctIndex<0 && current.crossedIndices && current.choices.length>=2){
+        var notCrossed=[]; for(var ci2=0;ci2<current.choices.length;ci2++) if(!current.crossedIndices[ci2]) notCrossed.push(ci2);
+        if(notCrossed.length===1 && Object.keys(current.crossedIndices).length===current.choices.length-1) current.correctIndex=notCrossed[0];
+      }
+      delete current.crossedIndices;
       if (current.modelAnswer) current.modelAnswer = clean(current.modelAnswer).slice(0,4000); else delete current.modelAnswer;
       /* قائمة إجابة نموذجية تحت سؤال مقالي («Classification of…?» ثم a/b/c
          كلها متظللة، أو a–e، أو تحت عنوان Revision) مش اختيارات: السؤال
          يدخل مقالي والقائمة ما تظهرش. الاختياري الحقيقي (واحد متظلل من
          أربعة، أو سطر Answer:) يفضل اختياري زي ما هو. */
+      var tfEnd = current.text.match(/^(.*?)\s*[\(\[]\s*(true|false|صح|خطأ|خطا)\s*[\)\]]\s*$/i) ||
+        current.text.match(/^(.*\S)\s+(True|False|صح|خطأ|خطا)\s*$/);
+      if (tfEnd && current.choices.length===0 && tfEnd[1].length>3) {
+        current.text=tfEnd[1].trim(); current.choices=["True","False"]; current.correctIndex=/^(true|صح)$/i.test(tfEnd[2])?0:1;
+      }
       var listPrompt = /^(?:(?:list|mention|enumerate|state|write)\s+(?:the\s+)?)?(?:classifications?|clinical\s+manifestations?|complications?|risk\s+factors?|types?\s+of|causes?\s+of|signs?\s+and\s+symptoms?|diagnostic\s+investigations?|non[-\s]?pharmacologic|nursing\s+interventions?|five\s+components?\s+of\s+management|management\s+of|therapy\s+for)\b/i.test(current.text);
       var isEssayList = current.choices.length >= 2 && !hasAnswerLine &&
         (kind === "essayList" ||
@@ -288,7 +378,8 @@
       } else if (current.text && wasExplicit &&
           (kind === "essay" || /^(?:define|discuss|describe|explain|list|mention|compare|contrast|differentiate|enumerate|find|solve|calculate|determine|compute|derive|prove|draw|sketch|design|analy[sz]e|evaluate|obtain|show|verify|state|classify|what|why|how|when|where|which|briefly|illustrate|distinguish|give|name|outline|summari[sz]e|using|use|apply|for|given|refer|with|اشرح|ناقش|عرّف|عرف|اذكر|قارن|احسب|أوجد|اوجد|حل|ارسم|صمم|برهن|استنتج|بين|أثبت|اثبت)(?:\b|\s)/i.test(current.text) ||
            /\b(?:find|calculate|determine|obtain|compute|solve|derive|evaluate)\b/i.test(current.text.slice(0, 120)) ||
-           /[؟?]\s*$/.test(current.text))) {
+           /[؟?]\s*$/.test(current.text) || /_{3,}|\.{4,}/.test(current.text) ||
+           /^(?:match|matching|وصّل|وصل|طابق)\b/i.test(current.text))) {
         /* المقالي يدخل بمجال إجابة بس، من غير إجابة جاهزة ولا درجة اختياري */
         current.type = "essay"; current.choices = []; current.correctIndex = -1;
         delete current.choiceLabels;
@@ -301,7 +392,7 @@
     function newQuestion(qtext, sourceNumber) {
       pushCurrent(); inEssayAnswer = false;
       current = { text: clean(String(qtext||"").replace(/^\s*(?:q|question|سؤال)\s*[:：\-]\s*/i, "")), choices: [], choiceLabels: [], correctIndex: -1, markedIndices: {},
-                  explicit: true, sourceNumber: sourceNumber || 0, section: currentSection, kind: sectionKind, modelAnswer: "" };
+                  explicit: true, sourceNumber: sourceNumber || 0, section: currentSection, kind: sectionKind, modelAnswer: "", crossedIndices: {} };
       if (pendingEssayMarks) { current.marks = pendingEssayMarks; pendingEssayMarks = 0; }
       /* سؤال Q: مقالي: (a)/(b) أجزاء سؤال مش اختيارات */
       var inline = /^\s*(?:q|question|سؤال)\s*[:：]/i.test(qtext) ||
@@ -531,8 +622,46 @@
         }
         if (!current) continue; /* فقرة مقال نموذجي من غير موضوع */
       }
+
+      /* جدول أعمدة: NO QUESTION A B C D أو رقم \t سؤال \t اختيار... */
+      if(/^(?:no\.?|#|رقم)?\s*\t?\s*(?:pt\s*)?(?:question|السؤال)\b.*\bA\b.*\bB\b/i.test(line) || /^(?:question|السؤال)\s*\t/i.test(line)){ sectionKind="table"; continue; }
+      if(line.indexOf("\t")>=0){
+        var cells=line.split(/\t+/).map(function(c){return c.trim();}).filter(Boolean);
+        var tnum=cells.length&&cells[0].match(/^(\d{1,4})[\).]?$/);
+        if(cells.length>=4 && (tnum || sectionKind==="table")){
+          var start=tnum?1:0;
+          if(cells.length-start>=3){
+            newQuestion(cells[start], tnum?parseInt(tnum[1],10):0);
+            var tableCells=cells.slice(start+1,start+9);
+            var tableAnswer=null;
+            if(tableCells.length>=3 && /^[أإابجدهوزحa-hA-H1-8]$/.test(tableCells[tableCells.length-1])) tableAnswer=tableCells.pop();
+            tableCells.forEach(function(c,ci){
+              current.choices[ci]=cleanChoiceText(c); current.choiceLabels[ci]="abcdefgh"[ci]+")";
+              if(isMarked(c)){current.correctIndex=ci;current.markedIndices[ci]=true;}
+              if(isCrossed(c))current.crossedIndices[ci]=true;
+            });
+            if(tableAnswer) applyAnswerText(current, tableAnswer);
+            continue;
+          }
+        }
+        if(sectionKind==="table" && current && cells.length>=2){
+          /* تكملة خلايا ملفوفة: كل خلية تكمل عمودها */
+          cells.forEach(function(c,ci){
+            if(ci===0) current.text=clean(current.text+" "+stripMarks(c));
+            else if(current.choices[ci-1]!=null) current.choices[ci-1]=clean(current.choices[ci-1]+" "+cleanChoiceText(c));
+          });
+          continue;
+        }
+      }
       var choice = line.match(CHOICE_RE);
       var inline = splitInlineChoices(line);
+      if (inline && inline.length >= 2 && current && current.choices.length >= 2 &&
+          !QUESTION_RE.test(line)) {
+        var beforeInline = line.slice(0, line.search(/(?:^|\s)[\uE001✓✔☑✅]?\s*[\(\[]?\s*[أاaA]\s*[\)\]\.\-:：]\s*/)).trim();
+        if (beforeInline.length > 10 && /[؟?]$|^(?:what|which|when|where|why|how|find|explain|define|list|ما|اشرح|احسب)/i.test(beforeInline)) {
+          newQuestion(line, 0); continue;
+        }
+      }
       if (inline && inline.length >= 2 && current &&
           !QUESTION_RE.test(line)) {
         inline.forEach(function (c) {
@@ -554,13 +683,32 @@
       if (choice && current && LETTER_TO_INDEX[String(choice[1]).toLowerCase()] != null &&
           LETTER_TO_INDEX[String(choice[1]).toLowerCase()] < current.choices.length &&
           current.choices[LETTER_TO_INDEX[String(choice[1]).toLowerCase()]] &&
-          cleanChoiceText(choice[3]).length > 40 &&
           cleanChoiceText(choice[3]) !== cleanChoiceText(current.choices[LETTER_TO_INDEX[String(choice[1]).toLowerCase()]])) {
-        /* حرف اختيار بيتكرر من الأول (A بعد A-D) = قسم/موضوع جديد،
-           مش تعديل لاختيار السؤال الحالي: ما نكتبش فوق الاختيار */
-        pushCurrent(); inEssayAnswer = false;
-        newQuestion(choice[3], 0);
-        current.kind = "essay"; current.qStyle = true;
+        /* حرف اختيار بيتكرر = اختيارات سؤال جديد ملزوق في اللي قبله.
+           نص السؤال الجديد غالبًا اتلزق في آخر اختيار؛ نطلّعه منه. */
+        var repeatIdx = LETTER_TO_INDEX[String(choice[1]).toLowerCase()];
+        if (repeatIdx === 0 && current.choices.length >= 2) {
+          var lastIdx = current.choices.length - 1;
+          var lastText = current.choices[lastIdx] || "";
+          var tailAt = -1, tm, tre = /[؟?]\s+(?=[A-Z\u0600-\u06FF])/g;
+          while ((tm = tre.exec(lastText)) !== null) tailAt = tm.index + 2;
+          var newText = "";
+          if (tailAt > 3) { newText = lastText.slice(tailAt).trim(); current.choices[lastIdx] = lastText.slice(0, tailAt).trim(); }
+          pushCurrent(); inEssayAnswer = false;
+          newQuestion(newText || "سؤال", 0);
+          current.choices[0] = cleanChoiceText(choice[3]);
+          current.choiceLabels[0] = choice[1] + choice[2];
+          if (isMarked(line)) { current.correctIndex = 0; current.markedIndices[0] = true; }
+          if (isCrossed(line)) current.crossedIndices[0] = true;
+          continue;
+        }
+        if (cleanChoiceText(choice[3]).length > 40) {
+          pushCurrent(); inEssayAnswer = false;
+          newQuestion(choice[3], 0);
+          current.kind = "essay"; current.qStyle = true;
+          continue;
+        }
+        /* تكرار قصير غير a: ما نكتبش فوق اختيار موجود */
         continue;
       }
       if (choice && current && LETTER_TO_INDEX[String(choice[1]).toLowerCase()] != null &&
@@ -570,9 +718,21 @@
         current.choices[idx] = cleanChoiceText(choice[3]);
         current.choiceLabels[idx] = choice[1] + choice[2];
         if (isMarked(line)) { current.correctIndex = idx; current.markedIndices[idx] = true; }
+        if (isCrossed(line)) current.crossedIndices[idx] = true;
         continue;
       }
 
+      var numChoice = line.match(/^\(?([1-8])\s*[\)\]]\s+(.+)$/);
+      var romanChoice = line.match(/^(i{1,3}|iv|v|vi{1,3})\s*[\)\.]\s+(.+)$/i);
+      var altIdx = numChoice ? +numChoice[1]-1 : romanChoice ? {i:0,ii:1,iii:2,iv:3,v:4,vi:5,vii:6,viii:7}[romanChoice[1].toLowerCase()] : -1;
+      if (current && altIdx >= 0 && altIdx === current.choices.length && altIdx < 8 &&
+          (current.choices.length > 0 || /^(?:\(?2\s*[\)\]]|ii\s*[\)\.])\s+/i.test(lines[li+1]||""))) {
+        current.choices[altIdx] = cleanChoiceText(numChoice ? numChoice[2] : romanChoice[2]);
+        current.choiceLabels[altIdx] = "abcdefgh"[altIdx] + ")";
+        if (isMarked(line)) { current.correctIndex = altIdx; current.markedIndices[altIdx] = true; }
+        if (isCrossed(line)) current.crossedIndices[altIdx] = true;
+        continue;
+      }
       var qHead = line.match(/^\uE001?\s*Question\s*\((\d{1,3})\)\s*:\s*(.*)$/i);
       if (qHead) {
         var headRest = stripMarks(qHead[2] || "");
@@ -630,6 +790,10 @@
         if (/^\s*(?:q|question|سؤال)\s*[:：]/i.test(qm[2])) current.qStyle = true;
         continue;
       }
+      var qns = line.match(QUESTION_NOSIGN_RE);
+      if (qns && qns[2].length > 2) { newQuestion(qns[2], parseInt(qns[1],10)); continue; }
+      var ordQ = line.match(/^السؤال\s+(الأول|الاول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر)\s*[:：\-]?\s*(.+)$/);
+      if (ordQ) { var ordMap={"الأول":1,"الاول":1,"الثاني":2,"الثالث":3,"الرابع":4,"الخامس":5,"السادس":6,"السابع":7,"الثامن":8,"التاسع":9,"العاشر":10}; newQuestion(ordQ[2], ordMap[ordQ[1]]||0); continue; }
       var sm = line.match(QUESTION_WORD_RE);
       if (sm) {
         newQuestion(line.replace(/^(?:سؤال|question)\s*\d*\s*[:：\-]?\s*/i, ""),
@@ -676,6 +840,15 @@
       return q.text && (q.type === "essay" || q.choices.length >= 2);
     });
     out.skippedEssay = skippedEssay;
+    var nums=out.map(function(q){return q.sourceNumber||q.number||0;}).filter(Boolean);
+    var seenN={}, dupN=[], missN=[];
+    nums.forEach(function(n){ if(seenN[n]&&dupN.indexOf(n)<0)dupN.push(n); seenN[n]=1; });
+    if(nums.length>=2 && nums.filter(function(n){return n===1;}).length<=1){ var mx=Math.max.apply(null,nums); if(mx<=1000) for(var nn=1;nn<=mx;nn++) if(!seenN[nn])missN.push(nn); }
+    out.report={total:out.length,objective:out.filter(function(q){return q.type!=="essay";}).length,
+      essay:out.filter(function(q){return q.type==="essay";}).length,
+      withAnswer:out.filter(function(q){return q.type!=="essay"&&q.correctIndex>=0;}).length,
+      missingAnswer:out.map(function(q,i){return q.type!=="essay"&&q.correctIndex<0?(q.sourceNumber||q.number||i+1):0;}).filter(Boolean),
+      missingNumbers:missN,duplicateNumbers:dupN,mergedSplits:mergedSplitCount,skippedEssay:skippedEssay};
     out.essayCount = out.filter(function (q) { return q.type === "essay"; }).length;
     return out;
   }
@@ -775,7 +948,9 @@
     if (r > 180 && g > 150 && b < 140 && r - b > 80 && g - b > 50) return true; // أصفر
     /* ألوان تظليل تانية (أخضر/سماوي/وردي) بشرط الشفافية عشان ما نلخبطش
        خلفيات وبانرات ملوّنة معتمة مع التظليل */
-    return alpha != null && alpha < 0.95 && mx > 170 && mx - mn > 70;
+    if (alpha != null && alpha < 0.95 && mx > 170 && mx - mn > 70) return true;
+    /* خلية إجابة ملوّنة معتمة (أخضر/أصفر/سماوي) في جدول بنك أسئلة */
+    return mx > 120 && mx - mn > 55 && mn > 40;
   }
   function isMarkRgb(rgb) { // لون خط/دائرة: مشبع ومش رمادي/أسود
     if (!rgb) return false;
@@ -883,7 +1058,7 @@
           path.forEach(function (r) {
             var w = r.x2 - r.x1, h = r.y2 - r.y1;
             if (FILL_OPS.indexOf(f) >= 0 && isHighlightRgb(fill, alpha) &&
-                w >= 8 && h >= 4 && h <= 70) {
+                w >= 8 && w <= 540 && h >= 4 && h <= 95) {
               out.push({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, kind: "highlight" });
             } else if (FILL_OPS.indexOf(f) >= 0 && w >= 7 && h > 0 && h <= 2.2 &&
                        !isHighlightRgb(fill, alpha) && !isMarkRgb(fill)) {

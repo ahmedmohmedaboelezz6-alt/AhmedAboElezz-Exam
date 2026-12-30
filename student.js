@@ -4140,6 +4140,7 @@
         extracted = ExamParser.parseTextToQuestions($("pasteText").value);
       }
       var extractedSkippedEssay = (extracted && extracted.skippedEssay) || 0;
+      var extractedReport = (extracted && extracted.report) || null;
       extracted = Array.from(extracted || []);
       extracted.skippedEssay = extractedSkippedEssay;
       if (!extracted.length && !pickedFile && window.ExamParserExtra &&
@@ -4221,7 +4222,13 @@
         return !savedExams.some(function (saved) { return saved.id === e.id; });
       }));
       var notes = [];
-      if (missing) notes.push(missing + " سؤال من غير إجابة مكتشفة ما دخلش الاختبار");
+      if (missing) notes.push(missing + " سؤال من غير إجابة مكتشفة ما دخلش الاختبار" +
+        (extractedReport && extractedReport.missingAnswer && extractedReport.missingAnswer.length
+          ? " (أرقامها: " + extractedReport.missingAnswer.slice(0,20).join("، ") + ")" : ""));
+      if (extractedReport && extractedReport.mergedSplits)
+        notes.push("فصلنا " + extractedReport.mergedSplits + " سؤال كان ملزوق في اللي قبله");
+      if (extractedReport && extractedReport.duplicateNumbers && extractedReport.duplicateNumbers.length)
+        notes.push("⚠️ أرقام مكررة في الملف: " + extractedReport.duplicateNumbers.slice(0,20).join("، "));
       notes.push("تقرير القراءة: " + (readyCount - essaySaved) + " اختياري + " +
         essaySaved + " مقالي" + (figureCount ? " + " + figureCount + " بصورة" : ""));
       if (completeness.missing.length) {

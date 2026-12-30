@@ -1,9 +1,9 @@
 /* كاش البرنامج: هيكل الصفحة والمكتبات عشان الفتح والرفع يبقوا أسرع */
-var CACHE = "exam-app-v50";
+var CACHE = "exam-app-v51";
 var SHELL = ["./", "./index.html", "./style.css?v=54", "./app.js?v=7",
-  "./logic.js?v=46", "./parser.js?v=25", "./common.js?v=23",
-  "./student.js?v=71", "./firebase-config.js?v=3",
-  "./library.js?v=1", "./parser-extra.js?v=7", "./manifest.webmanifest",
+  "./logic.js?v=46", "./parser.js?v=26", "./common.js?v=23",
+  "./student.js?v=72", "./firebase-config.js?v=3",
+  "./library.js?v=1", "./parser-extra.js?v=8", "./manifest.webmanifest",
   "./icon.svg", "./intro-poster.jpg"];
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) {

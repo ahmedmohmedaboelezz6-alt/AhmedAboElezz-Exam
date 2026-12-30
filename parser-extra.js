@@ -442,7 +442,7 @@ async function aiStructureText(text,onProgress){
     var res=await fetch("https://text.pollinations.ai/openai",{method:"POST",signal:ctrl.signal,
      headers:{"Content-Type":"application/json"},
      body:JSON.stringify({model:"openai-fast",messages:[{role:"user",content:
-      "Extract EVERY exam question from this text, in file order. Reply ONLY a JSON array: "+
+      "Extract EVERY exam question from this text, in file order. Split merged questions: if two questions are in one line/paragraph or choice letters restart (a after b/c/d), they are separate questions. Table rows (NO QUESTION A B C D) are one question per row with column choices. Reply ONLY a JSON array: "+
       "[{\"n\":1,\"text\":\"question\",\"choices\":[\"a\",\"b\"],\"correctIndex\":0,\"type\":\"objective\"}] "+
       "For essay questions also return modelAnswer with the model answer/solution from the text if present (empty string if none). "+
       "Rules: (1) Model Answer Key / sheet style: each numbered problem (e.g. '1. Q: ...') followed by 'Answer:'/'Solution:' and possibly an Arabic translation (الترجمة) is ONE essay question: text = the question only, type essay, choices [], correctIndex -1; NEVER include the model answer or its translation in the question. "+
@@ -525,7 +525,10 @@ window.extractQuestionsFromFile=async function(file,onProgress){
  qs=postProcess(qs||[]);
  /* صفر أو قليل جدًا = الذكاء الاصطناعي يطلّع الأسئلة من النص الخام
     (طبقة نص PDF أو OCR أو أي صيغة)، مش طريق مسدود */
- var tooFew=qs.length<2||((qs.skippedEssay||0)>=4&&(qs.skippedEssay||0)>qs.length/2);
+ var rep=qs.report||{}, objCount=rep.objective||0;
+ var tooFew=qs.length<2||((qs.skippedEssay||0)>=4&&(qs.skippedEssay||0)>qs.length/2)||
+  (objCount>=4&&(rep.missingAnswer||[]).length>objCount/2)||
+  ((rep.duplicateNumbers||[]).length>=3);
  if(tooFew){
   var rawText=window.__lastExtractedText||"";
   if(rawText.replace(/\s/g,"").length<40&&
@@ -535,7 +538,9 @@ window.extractQuestionsFromFile=async function(file,onProgress){
   if(rawText.replace(/\s/g,"").length>=40){
    try{
     var aiQs=await aiStructureText(rawText,onProgress);
-    if(aiQs.length>qs.length)qs=aiQs;
+    var aiAnswered=aiQs.filter(function(q){return q.type!=="essay"&&q.correctIndex>=0}).length;
+    var curAnswered=qs.filter(function(q){return q.type!=="essay"&&q.correctIndex>=0}).length;
+    if(aiQs.length>qs.length||(aiQs.length===qs.length&&aiAnswered>curAnswered))qs=aiQs;
    }catch(e){
     window.__lastAiExtractError=e&&e.code?e.code:"ai-failed";
     if(onProgress)onProgress(0,0,e&&e.code==="ai-quota"
