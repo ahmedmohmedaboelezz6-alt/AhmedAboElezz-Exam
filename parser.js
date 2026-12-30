@@ -341,7 +341,9 @@
     return out;
   }
   function parseTextToQuestions(rawText) {
-    var text = normalizeDigits(normalizeQuestionText(rawText)).replace(/\r\n?/g, "\n");
+    var text = normalizeDigits(normalizeQuestionText(rawText)).replace(/\r\n?/g, "\n")
+      .replace(/(\S)[ \t]{5,}([,.;:!?])/g, "$1 ______$2")
+      .replace(/(_)\s+([,.;:!?])/g, "$1$2");
     var lines = [];
     text.split("\n").forEach(function(l){ var t=l.trim(); if(t) splitMergedLine(t).forEach(function(x){if(x)lines.push(x);}); else lines.push(""); });
     var mergedSplitCount = Math.max(0, lines.length - text.split("\n").filter(function(l){return l.trim();}).length);
@@ -1545,6 +1547,24 @@
       };
     });
     if (!raw.length) return [];
+    /* فراغ أكمل: خط تسطير مرسوم ومفيش نص فوقه («are ______, without»).
+       النص المستخرج بيبقى مسافة فاضية فالفراغ بيضيع؛ نزرع ______ مكانه
+       بالظبط على نفس سطر النص اللي حواليه. */
+    (markRects || []).forEach(function (r) {
+      if (!r || (r.kind !== "underline" && r.kind !== "fraction")) return;
+      var w = r.x2 - r.x1;
+      if (w < 18 || w > 300 || r.y2 - r.y1 > 4) return;
+      var textAbove = raw.some(function (i) {
+        var overlap = Math.min(i.x + Math.max(i.w, 1), r.x2) - Math.max(i.x, r.x1);
+        return overlap > 4 && i.y >= r.y2 - 2 && i.y <= r.y2 + 10;
+      });
+      if (textAbove) return;
+      var sameLine = raw.filter(function (i) { return i.y >= r.y2 - 4 && i.y <= r.y2 + 14; })
+        .sort(function (a, b) { return Math.abs(a.y - (r.y2 + 2)) - Math.abs(b.y - (r.y2 + 2)); })[0];
+      if (!sameLine) return;
+      raw.push({ text: "_".repeat(Math.max(4, Math.min(24, Math.round(w / 6)))),
+        x: r.x1, y: sameLine.y, w: w, h: sameLine.h, bold: false, marked: false });
+    });
 
     function segmentText(seg) {
       var arabic = /[\u0600-\u06FF]/.test(seg.items.map(function (i) { return i.text; }).join(""));
