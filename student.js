@@ -94,6 +94,7 @@
     if (q.number) out.number = q.number;
     if (q.choiceLabels) out.choiceLabels = q.choiceLabels;
     if (q.section) out.section = q.section;
+    if (q.modelAnswer) out.modelAnswer = String(q.modelAnswer).slice(0, 4000);
     if (typeof q.image === "string" && /^data:image\//.test(q.image)) out.image = q.image;
     return out;
   }
@@ -157,6 +158,49 @@
       'placeholder="اكتب إجابتك هنا…" dir="auto"' + (disabled ? " disabled" : "") + ">" +
       esc(value || "") + "</textarea>";
   }
+  /* ملخص/ترجمة/شرح إجابة المقالي: في المراجعة والأخطاء بس بعد التسليم،
+     مش أثناء الامتحان. الإجابة النموذجية من الملف لو موجودة، ولو الامتحان
+     قديم وما فيهاش، الذكاء الاصطناعي يجهز إجابة نموذجية من السؤال. */
+  var essaySummaryRegistry = {}, essaySummarySeq = 0;
+  function essayReviewHtml(q, i, value) {
+    var id = "es" + (++essaySummarySeq);
+    essaySummaryRegistry[id] = { text: q.text || "", model: q.modelAnswer || "" };
+    return essayAnswerHtml(q, i, value, true) +
+      '<div class="essay-model-box" dir="rtl" style="margin-top:10px;padding:12px;border:1px solid #b7d7ea;border-radius:12px;background:#f2f9fd;color:#123">' +
+      '<b>📝 ملخص إجابة المقالي وترجمتها وشرحها</b>' +
+      (q.modelAnswer ? '<p style="white-space:pre-wrap"><b>الإجابة النموذجية من الملف:</b> ' + esc(q.modelAnswer) + '</p>' : '') +
+      '<button type="button" class="btn" data-essay-summary="' + id + '">اعمل الملخص والترجمة والشرح المبسط</button>' +
+      '<div data-essay-summary-out="' + id + '" style="white-space:pre-wrap;margin-top:8px"></div></div>';
+  }
+  document.addEventListener("click", async function (e) {
+    var btn = e.target && e.target.closest && e.target.closest("[data-essay-summary]");
+    if (!btn) return;
+    var id = btn.getAttribute("data-essay-summary"), item = essaySummaryRegistry[id];
+    var out = document.querySelector('[data-essay-summary-out="' + id + '"]');
+    if (!item || !out) return;
+    var cacheKey = "essaySummary:" + btoa(unescape(encodeURIComponent(item.text + "|" + item.model))).slice(0, 180);
+    try { var cached = localStorage.getItem(cacheKey); if (cached) { out.textContent = cached; return; } } catch (err) {}
+    btn.disabled = true; out.textContent = "بنجهز الملخص والترجمة والشرح…";
+    try {
+      var prompt = "انت مدرس بيشرح لطالب مصري ببساطة. السؤال المقالي:\n" + item.text +
+        (item.model ? "\n\nالإجابة النموذجية من الملف:\n" + item.model : "\n\nمفيش إجابة نموذجية محفوظة، جهز إجابة نموذجية صحيحة من السؤال نفسه.") +
+        "\n\nاكتب بالعربي المصري البسيط وبنفس الترتيب ده بالظبط:\nملخص الإجابة:\n- النقط الأساسية بس في سطور قصيرة.\nالترجمة:\n- ترجم السؤال والإجابة النموذجية للعربي لو بالإنجليزي، ولو بالعربي اكتب معناها ببساطة.\nشرح مبسط:\n- اشرح الفكرة خطوة خطوة كأن الطالب بيسمعها أول مرة، وحافظ على الأرقام والرموز والوحدات زي ما هي. ما تزودش معلومة مش متأكد منها.";
+      var ctrl = new AbortController(), timer = setTimeout(function () { ctrl.abort(); }, 45000);
+      var res = await fetch("https://text.pollinations.ai/openai", { method: "POST", signal: ctrl.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: "openai-fast", messages: [{ role: "user", content: prompt }] }) });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error("ai-" + res.status);
+      var data = await res.json();
+      var text = String((((data.choices || [])[0] || {}).message || {}).content || "").trim();
+      if (!text || /quota|rate.?limit|api.?key/i.test(text)) throw new Error("ai-quota");
+      out.textContent = text;
+      try { localStorage.setItem(cacheKey, text); } catch (err) {}
+    } catch (err) {
+      out.textContent = "معرفناش نجهز الملخص دلوقتي (ممكن حد الذكاء الاصطناعي اليومي خلص). دوس تاني بعد شوية." +
+        (item.model ? "\nالإجابة النموذجية من الملف ظاهرة فوق لحد ما الملخص يجهز." : "");
+    } finally { btn.disabled = false; }
+  });
   function phaseIndices() {
     if (!currentExam) return [];
     return currentExam.questions.map(function (q, i) { return i; })
@@ -2484,6 +2528,7 @@
         window.ExamParser.formatMathHtml(q.text) + "</div>" +
         (mine ? '<p>إجابتك: ' + esc(mine) + "</p>"
           : '<p><span class="badge blocked">من غير إجابة</span></p>') +
+        essayReviewHtml(q, i, mine).replace(/<textarea[\s\S]*?<\/textarea>/, "") +
         (resultId ? '<button type="button" class="mistake-delete" data-delete-mistake="' +
           esc(resultId) + '" data-delete-q="' + i +
           '" title="احذف ده من قايمة أخطائي">🗑 احذف</button>' : "") + "</div>";
@@ -4398,7 +4443,7 @@
         orderedIndices(qs).map(function (i) { var q = qs[i];
           if (q.type === "essay") {
             return reviewQuestionHtml(q, i, qs[i - 1],
-              essayAnswerHtml(q, i, subAnswers[i], true), qs);
+              essayReviewHtml(q, i, subAnswers[i]), qs);
           }
           return reviewQuestionHtml(q, i, qs[i - 1], q.choices.map(function (c, ci) {
             var chosen = subAnswers[i] === ci;
@@ -4463,7 +4508,7 @@
           var d = sub.details[i] || {};
           if (q.type === "essay") {
             return reviewQuestionHtml(q, i, examQuestions[i - 1],
-              essayAnswerHtml(q, i, sub.answers[i], true), examQuestions);
+              essayReviewHtml(q, i, sub.answers[i]), examQuestions);
           }
           return reviewQuestionHtml(q, i, examQuestions[i - 1],
             q.choices.map(function (c, ci) {
