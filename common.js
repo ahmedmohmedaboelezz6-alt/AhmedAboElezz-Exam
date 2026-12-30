@@ -767,6 +767,26 @@
     });
   }
 
+  /* رفع من رابط GitHub: blob يتحول raw، وraw/gist زي ما هو */
+  window.githubRawUrl = function (url) {
+    var u = String(url || "").trim();
+    var m = u.match(/^https:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/([^/]+)\/(.+)$/);
+    if (m) return "https://raw.githubusercontent.com/" + m[1] + "/" + m[2] + "/" + m[3] + "/" + m[4];
+    if (/^https:\/\/(raw\.githubusercontent\.com|gist\.githubusercontent\.com)\//.test(u)) return u;
+    return null;
+  };
+  window.extractQuestionsFromGitHubUrl = async function (url, onProgress) {
+    var raw = window.githubRawUrl(url);
+    if (!raw) throw new Error("github-url-invalid");
+    var res = await fetch(raw);
+    if (!res.ok) throw new Error("github-fetch-failed");
+    var blob = await res.blob();
+    var name = decodeURIComponent(raw.split("/").pop() || "questions.txt").split("?")[0];
+    if (!/\.[a-z0-9]+$/i.test(name)) name += ".txt";
+    var file = new File([blob], name, { type: blob.type });
+    return window.extractQuestionsFromFile(file, onProgress);
+  };
+
   window.extractQuestionsFromFile = async function (file, onProgress) {
     var ext = (file.name.split(".").pop() || "").toLowerCase();
     if (ext === "txt") return window.ExamParser.parseTextToQuestions(await file.text());

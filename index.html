@@ -384,9 +384,11 @@
         <div class="drop" id="dropZone">
           اسحب الملف هنا أو
           <button type="button" id="pickFileBtn" class="secondary">اختار ملف</button>
-          <input id="fileInput" type="file" accept=".pdf,.docx,.xlsx,.txt,.text,.csv,.tsv,.json,.html,.htm,.xhtml,.mhtml,.md,.markdown,.org,.wiki,.tex,.latex,.log,.ini,.yaml,.yml,.srt,.vtt,.rtf,.xml,.epub,.pptx,.odt,.ods,.odp,.doc,.png,.jpg,.jpeg,.webp,.bmp,.gif,.tif,.tiff" class="hidden">
+          <input id="fileInput" type="file" multiple accept=".pdf,.docx,.xlsx,.txt,.text,.csv,.tsv,.json,.html,.htm,.xhtml,.mhtml,.md,.markdown,.org,.wiki,.tex,.latex,.log,.ini,.yaml,.yml,.srt,.vtt,.rtf,.xml,.epub,.pptx,.odt,.ods,.odp,.doc,.png,.jpg,.jpeg,.webp,.bmp,.gif,.tif,.tiff" class="hidden">
           <div class="small" id="fileName"></div>
         </div>
+        <label for="githubUrl">أو رابط ملف أسئلة على GitHub</label>
+        <input id="githubUrl" type="url" dir="ltr" placeholder="https://github.com/user/repo/blob/main/questions.pdf">
         <label for="pasteText">أو الصق الأسئلة كنص</label>
         <textarea id="pasteText" placeholder="الصق الأسئلة والاختيارات هنا"></textarea>
         <div style="height:12px"></div>
@@ -473,10 +475,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
 <script src="logic.js?v=45"></script>
-<script src="parser.js?v=23"></script>
-<script src="common.js?v=22"></script>
+<script src="parser.js?v=24"></script>
+<script src="common.js?v=23"></script>
 <script src="parser-extra.js?v=6"></script>
-<script src="student.js?v=69"></script>
+<script src="student.js?v=70"></script>
 <script src="app.js?v=7"></script>
 </body>
 </html>

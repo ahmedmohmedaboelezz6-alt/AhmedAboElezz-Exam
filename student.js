@@ -3828,17 +3828,20 @@
 
   /* ---------- رفع ملف الأسئلة ---------- */
   $("pickFileBtn").onclick = function () { $("fileInput").click(); };
+  var pickedFiles = [];
   $("fileInput").onchange = function () {
-    pickedFile = this.files[0] || null;
-    $("fileName").textContent = pickedFile ? pickedFile.name : "";
+    pickedFiles = Array.from(this.files || []);
+    pickedFile = pickedFiles[0] || null;
+    $("fileName").textContent = pickedFiles.map(function (f) { return f.name; }).join("، ");
   };
   ["dragover", "dragleave", "drop"].forEach(function (ev) {
     $("dropZone").addEventListener(ev, function (e) {
       e.preventDefault();
       $("dropZone").classList.toggle("drag", ev === "dragover");
       if (ev === "drop" && e.dataTransfer.files.length) {
-        pickedFile = e.dataTransfer.files[0];
-        $("fileName").textContent = pickedFile.name;
+        pickedFiles = Array.from(e.dataTransfer.files);
+        pickedFile = pickedFiles[0];
+        $("fileName").textContent = pickedFiles.map(function (f) { return f.name; }).join("، ");
       }
     });
   });
@@ -4053,8 +4056,9 @@
   $("extractBtn").onclick = async function () {
     if (!floosCanUse("upload")) return toast("رفع الملفات محتاج بطاقة «رفع الملفات» من خانة «فلوس»", true);
     if (!L.canUpload(settings, me)) return toast("رفع الملفات مقفول دلوقتي من الإدارة", true);
-    if (!pickedFile && !$("pasteText").value.trim()) {
-      return toast("اختار ملف أو الصق الأسئلة الأول", true);
+    var githubUrl = ($("githubUrl") && $("githubUrl").value || "").trim();
+    if (!pickedFile && !githubUrl && !$("pasteText").value.trim()) {
+      return toast("اختار ملف أو حط رابط GitHub أو الصق الأسئلة الأول", true);
     }
     var uploadSelection = chosenUploadSelection();
     if (uploadSelection.mode === "first" && !(uploadSelection.count >= 1)) {
@@ -4066,13 +4070,30 @@
     button.textContent = "بنجهّز اختبارك…";
     $("uploadStatus").textContent = "بنجهّز اختبارك…";
     try {
-      var extracted = pickedFile
-        ? await extractQuestionsFromFile(pickedFile, function (page, total, message) {
-            var progress = message || ("بنقرأ الملف… صفحة " + page + " من " + total);
-            button.textContent = progress;
-            $("uploadStatus").textContent = progress;
-          })
-        : ExamParser.parseTextToQuestions($("pasteText").value);
+      var onExtractProgress = function (page, total, message) {
+        var progress = message || ("بنقرأ الملف… صفحة " + page + " من " + total);
+        button.textContent = progress;
+        $("uploadStatus").textContent = progress;
+      };
+      var extracted;
+      if (pickedFiles.length > 1) {
+        extracted = [];
+        var seenQ = {};
+        for (var fi = 0; fi < pickedFiles.length; fi++) {
+          $("uploadStatus").textContent = "بنقرأ " + pickedFiles[fi].name + " (" + (fi + 1) + " من " + pickedFiles.length + ")…";
+          var part = await extractQuestionsFromFile(pickedFiles[fi], onExtractProgress);
+          Array.from(part || []).forEach(function (q) {
+            var k = String(q.text || "").trim().toLowerCase();
+            if (k && !seenQ[k]) { seenQ[k] = 1; extracted.push(q); }
+          });
+        }
+      } else if (pickedFile) {
+        extracted = await extractQuestionsFromFile(pickedFile, onExtractProgress);
+      } else if (githubUrl) {
+        extracted = await extractQuestionsFromGitHubUrl(githubUrl, onExtractProgress);
+      } else {
+        extracted = ExamParser.parseTextToQuestions($("pasteText").value);
+      }
       var extractedSkippedEssay = (extracted && extracted.skippedEssay) || 0;
       extracted = Array.from(extracted || []);
       extracted.skippedEssay = extractedSkippedEssay;
@@ -4149,7 +4170,7 @@
       var readyCount = ready.length;
       var completeness = L.completenessCheck(extracted);
       var figureCount = ready.filter(function (q) { return q.image; }).length;
-      extracted = []; ready = []; pickedFile = null;
+      extracted = []; ready = []; pickedFile = null; pickedFiles = [];
       $("fileName").textContent = ""; $("pasteText").value = ""; $("examTitle").value = "";
       exams = savedExams.concat(exams.filter(function (e) {
         return !savedExams.some(function (saved) { return saved.id === e.id; });

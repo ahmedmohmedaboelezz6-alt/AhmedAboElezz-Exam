@@ -885,6 +885,11 @@
             } else if (FILL_OPS.indexOf(f) >= 0 && isMarkRgb(fill) &&
                        w >= 15 && h > 0 && h <= 3.5) {
               out.push({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, kind: "underline" });
+            } else if (STROKE_OPS.indexOf(f) >= 0 && w >= 7 && h <= 2.2) {
+              /* تسطير مرسوم بخط (Word) بأي لون حتى الأسود: مرشح
+                 تسطير/كسر، والتمييز بموضعه في pdfItemsToLines */
+              out.push({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2,
+                         kind: isMarkRgb(stroke) ? "underline" : "fraction" });
             } else if (STROKE_OPS.indexOf(f) >= 0 && isMarkRgb(stroke) &&
                        w >= 25 && h >= 8 && h <= 50) {
               out.push({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, kind: "circle" });
@@ -1030,15 +1035,26 @@
     var rects = (markRects || []).map(function (r) {
       if (!r || r.kind !== "fraction") return r;
       var w = r.x2 - r.x1;
-      if (w < 12 || w > 240) return r;
-      var above = false, below = false;
+      if (w < 7 || w > 240) return r;
+      var above = false, below = false, aboveH = 0;
       (items || []).forEach(function (item) {
         if (!item || !String(item.str || "").trim()) return;
         var x = item.transform[4], y = item.transform[5];
+        var h = item.height || Math.abs(item.transform[3]) || 10;
         var overlap = Math.min(x + Math.max(item.width || 0, 1), r.x2) - Math.max(x, r.x1);
         if (overlap < 4) return;
-        if (y >= r.y2 - 1 && y <= r.y2 + 10) above = true;
-        if (y >= r.y1 - 17 && y < r.y1 - 2) below = true;
+        if (y >= r.y2 - 1 && y <= r.y2 + 10) { above = true; aboveH = Math.max(aboveH, h); }
+      });
+      (items || []).forEach(function (item) {
+        if (!item || !String(item.str || "").trim()) return;
+        var x = item.transform[4], y = item.transform[5];
+        var h = item.height || Math.abs(item.transform[3]) || 10;
+        var overlap = Math.min(x + Math.max(item.width || 0, 1), r.x2) - Math.max(x, r.x1);
+        if (overlap < 4) return;
+        /* المقام نص صغير تحت خط الكسر مباشرة؛ الاختيار اللي تحت
+           التسطير نص بحجم عادي وسطر كامل، فمش مقام */
+        if (y >= r.y1 - 17 && y < r.y1 - 2 &&
+            (h <= 10.5 || (aboveH && h < aboveH * 0.85))) below = true;
       });
       return above && !below
         ? { x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, kind: "underline" } : r;
