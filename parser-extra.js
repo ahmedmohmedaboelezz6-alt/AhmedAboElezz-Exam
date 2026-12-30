@@ -28,7 +28,6 @@ function normalizePatterns(text){
   line=line.replace(/\(\s*([أبجدهو])\s*\)/g,function(_,c){return "("+arMap[c]+")"});
   line=line.replace(/\b(الإجابة|الاجابة|إجابة|Answer|Correct answer)\s*[:：]\s*([أبجدهو])\b/gi,function(_,k,c){return k+": "+arMap[c]});
   line=line.replace(/\b(الإجابة|الاجابة|إجابة|Answer|Correct answer)\s*[:：]\s*([1-6])\b/gi,function(_,k,c){return k+": "+"abcdef"[+c-1]});
-  if(/_{3,}|\.{4,}/.test(line)&&!/essay|مقالي/i.test(line))line+=" (Essay)";
   return line;
  }).join("\n");
  return t;
@@ -50,22 +49,14 @@ function postProcess(questions){
 }
 if(origParse){
  window.ExamParser.parseTextToQuestions=function(text){
-  var fillBlanks=[];
-  var cleaned=String(text||"").split("\n").filter(function(line){
-   if(/_{3,}|\.{4,}/.test(line)&&line.trim().length>5){
-    fillBlanks.push({text:line.trim().replace(/^\d+[\).]\s*/,""),choices:[],correctIndex:-2,type:"essay"});
-    return false;
-   }
-   return true;
-  }).join("\n");
-  var qs=origParse(normalizePatterns(cleaned));
+  /* سطر النقط/الفراغ ما يتنزعش من سؤاله: لو تحته اختيارات يفضل اختياري
+     بنقطه في مكانها، ولو لوحده المحلّل الأساسي بيخليه مقالي بترتيبه. */
+  var qs=origParse(normalizePatterns(String(text||"")));
   if(!qs||qs.length<2){
    var alt=origParse(String(text||""));
    if(alt&&(!qs||alt.length>qs.length))qs=alt;
   }
-  var skippedBefore=(qs&&qs.skippedEssay)||0;
-  qs=(qs||[]).concat(fillBlanks);
-  qs.skippedEssay=skippedBefore;
+  qs=qs||[];
   return postProcess(qs);
  };
 }

@@ -16,19 +16,19 @@
       .replace(/[۰-۹]/g, function (d) { return "۰۱۲۳۴۵۶۷۸۹".indexOf(d); });
   }
   function clean(s) {
-    return normalizeDigits(s).replace(/\u00a0/g, " ").replace(/[ \t]+/g, " ").trim();
+    return normalizeDigits(s).replace(/\u00a0/g, " ").trim(); /* الشكل بالظبط: نقط/مسافات/تابات/سطور جوه النص ما تتلمسش */
   }
   /* علامة داخلية يحطها قارئ PDF/Word على النص المتظلل بالأصفر (أو المعلّم
      بأي تظليل) عشان المحلّل يعرف إن الاختيار ده هو الصح، وتتشال من النص. */
   var HIGHLIGHT_MARK = "\uE001";
   function stripMarks(s) {
-    return clean(String(s || "").replace(/\*\*/g, "")
+    return clean(String(s || "").replace(/\*\*([^*]+)\*\*/g, "$1")
       .replace(/[\uE001✓✔☑✅★☆●◉◎◍⬤🟢🟡🔴🔵🟠🟣]/g, "")
       .replace(/__([^_]+)__/g, "$1").replace(/~~([^~]+)~~/g,"$1")
       .replace(/\[\s*[xX✓✔]\s*\]|\(\s*[xX✓✔]\s*\)|\{\s*[xX✓✔]\s*\}/g, " ")
       .replace(/【\s*([^】]+?)\s*】/g, "$1")
       .replace(/(?<!\d\s*)\s+(?:Vv|VV|v\/|√|v|V)\s*$/, "")
-      .replace(/^\*\s*/, ""));
+      .replace(/^\*\s+/, ""));
   }
   function isCrossed(s){return /[✗✘❌]/.test(String(s||""))||/~~[^~]+~~/.test(String(s||""))||/<(?:s|del|strike)\b/i.test(String(s||""));}
   function isMarked(s) {
@@ -76,6 +76,8 @@
     return t.replace(/\s+(?:Electrical Circuits Analysis\s+Sheet|Sheet)\s*$/i, "").trim();
   }
   function cleanChoiceText(value) {
+    var rawChoice = clean(String(value || "").replace(/[\uE001✓✔☑✅]/g, ""));
+    if (/^[._\-—–=*~·•…\s]{2,}$/.test(rawChoice)) return rawChoice; /* اختيار نقط/شرطات بس يفضل زي ما هو */
     var t = stripTrailingTopicHeading(stripMarks(value).replace(/\u2212/g, "-"));
     t = clean(t.replace(HEADER_PHRASE_RE, " "));
     t = t.replace(/\s+(?:QUIZ|MIDTERM|FINAL)(?:\s+\d+)?\s*$/i, "").trim();
@@ -104,7 +106,7 @@
          .replace(/\bIlness\b/g, "Illness")
          .replace(/Health\s*[—–-]\s*Illness/g, "Health–Illness")
          .replace(/Agent\s*-\s*Host\s*[—–-]\s*Environment/g, "Agent–Host–Environment")
-         .replace(/[ \t]+/g, " ").trim();
+         .trim();
     t = t.replace(/\b([A-Z][a-z]+)\s+\1(?=[,\s])/g, "$1");
     var dupTail = t.match(/^(.+?)\s+((?:\S+\s+){1,3}\S+)\s+\2$/i);
     if (dupTail) t = dupTail[1] + " " + dupTail[2];
@@ -335,7 +337,7 @@
   function parseTextToQuestions(rawText) {
     var text = normalizeDigits(normalizeQuestionText(rawText)).replace(/\r\n?/g, "\n");
     var lines = [];
-    text.split("\n").forEach(function(l){ l=l.trim(); if(l) splitMergedLine(l).forEach(function(x){if(x)lines.push(x);}); });
+    text.split("\n").forEach(function(l){ var t=l.trim(); if(t) splitMergedLine(t).forEach(function(x){if(x)lines.push(x);}); else lines.push(""); });
     var mergedSplitCount = Math.max(0, lines.length - text.split("\n").filter(function(l){return l.trim();}).length);
     var questions = [], current = null, keyLines = [], inKey = false, skippedEssay = 0, currentSection = "", justSection = false;
     var sectionKind = "", inEssayAnswer = false, pendingTF = null, pendingEssayMarks = 0, tfCandidates = [];
@@ -449,9 +451,16 @@
     /* أول اختيار قادم خلال أسطر قليلة: لو حرفُه تالٍ لاختيارات السؤال الحالي
        (c بعد b مثلًا) فالسطر الحالي تكملة اختيار، لا سؤال جديد. هذا مهم في
        PDF الرياضيات حيث تتخلل الاختيارات أسطر كسور مثل dx أو أرقام علوية. */
+    function nextNonBlank(from, count) {
+      var out = [];
+      for (var j = from + 1; j < lines.length && out.length < count; j++)
+        if (lines[j]) out.push(lines[j]);
+      return out;
+    }
     function nextChoiceIndex(from) {
-      for (var j = from + 1; j < lines.length && j <= from + 4; j++) {
-        var ahead = lines[j];
+      var aheadLines = nextNonBlank(from, 4);
+      for (var j = 0; j < aheadLines.length; j++) {
+        var ahead = aheadLines[j];
         if (FOOTER_RE.test(ahead) || SECTION_RE.test(ahead)) continue;
         if (KEY_HEADER_RE.test(ahead) || ANSWER_RE.test(ahead) ||
             QUESTION_RE.test(ahead) || QUESTION_WORD_RE.test(ahead)) return -1;
@@ -463,17 +472,18 @@
       return -1;
     }
     function nextIsNumberedQuestion(from) {
-      for (var j = from + 1; j < lines.length && j <= from + 3; j++) {
-        if (FOOTER_RE.test(lines[j]) || SECTION_RE.test(lines[j])) continue;
-        return QUESTION_RE.test(lines[j]) || QUESTION_WORD_RE.test(lines[j]);
+      var aheadLines = nextNonBlank(from, 3);
+      for (var j = 0; j < aheadLines.length; j++) {
+        if (FOOTER_RE.test(aheadLines[j]) || SECTION_RE.test(aheadLines[j])) continue;
+        return QUESTION_RE.test(aheadLines[j]) || QUESTION_WORD_RE.test(aheadLines[j]);
       }
       return false;
     }
-    function appendToLastChoice(line) {
+    function appendToLastChoice(line, sep) {
       var last = current.choices.length - 1;
       /* التظليل/علامة الصح قد تكون على سطر تكملة الاختيار (كسر رياضي مثلًا) */
       if (isMarked(line)) { current.correctIndex = last; if (current.markedIndices) current.markedIndices[last] = true; }
-      current.choices[last] = clean((current.choices[last] || "") + " " + line);
+      current.choices[last] = clean((current.choices[last] || "") + (sep || "\n") + line);
     }
 
     /* تكملة اختيار ملفوف في عمودين: شمالها تكملة a/c ويمينها تكملة b/d،
@@ -518,7 +528,10 @@
       }
       pendingTF = null;
     }
+    var pendingBlank = 0, lineSep = "\n";
     for (var li = 0; li < lines.length; li++) {
+      if (!lines[li]) { pendingBlank = Math.min(pendingBlank + 1, 2); continue; }
+      lineSep = "\n".repeat(1 + pendingBlank); pendingBlank = 0;
       var line = lines[li].replace(/^\|\s*/, "").replace(/([a-hA-H])¢\)/g, "$1)").replace(/(^|\s)[©¢]\)/g, "$1c)").replace(/^Al\./, "A1.");
       if (/^(?:JN\s+)?DELTA\s*UNIVERSITY/i.test(line) || /^VOR SCIENCE/i.test(line)) continue;
       if (/^Fundamentals of Nursing.*Page \d+ of \d+/i.test(line)) continue;
@@ -526,7 +539,11 @@
           line.length < 120 && !QUESTION_RE.test(line)) continue;
       line = line.replace(/\s*\|?\s*\S{0,4}DELTA\s+UNIVERSITY[\s\S]*$/i, "").trim();
       if (!line) continue;
-      if (/^[-_—–=·.\s]{8,}$/.test(line)) continue; /* سطور إجابة منقطة في الشيت */
+      if (/^[-_—–=·.\s]{8,}$/.test(line)) { /* سطر نقط/شرطات بين الحاجات: يفضل في مكانه بالظبط */
+        if (current && current.choices.length) appendToLastChoice(line, lineSep);
+        else if (current) current.text = clean(current.text + lineSep + line);
+        continue;
+      }
       if (/^(?:Electrical Circuits Analysis\s+Sheet|Sheet)$/i.test(line)) continue;
       if (/^\d{1,4}$/.test(line)) continue; /* رقم صفحة لوحده */
       if (/^\d+\s*\|\s*P\s*a\s*g\s*e$/i.test(line)) continue; /* تذييل صفحة */
@@ -558,7 +575,7 @@
            والاختيار الحقيقي اللي بعده يكمل السؤال نفسه */
         if (current && current.choices.length &&
             !/essay\s+writing|composition/i.test(line) &&
-            [lines[li + 1], lines[li + 2]].some(function (n) {
+            nextNonBlank(li, 2).some(function (n) {
               return n && (CHOICE_RE.test(n) || splitInlineChoices(n));
             })) continue;
         pushCurrent(); flushTF(); inEssayAnswer = false;
@@ -583,10 +600,10 @@
       if (sectionKind === "tf" && QUESTION_RE.test(line) &&
           !/\b(?:true|false)\b/i.test(line)) {
         var looksMcq = false, choiceAhead = 0;
-        for (var ahead = li + 1; ahead < lines.length && ahead <= li + 3; ahead++) {
-          if (splitInlineChoices(lines[ahead])) looksMcq = true;
-          else if (CHOICE_RE.test(lines[ahead])) choiceAhead++;
-        }
+        nextNonBlank(li, 3).forEach(function (aheadLine) {
+          if (splitInlineChoices(aheadLine)) looksMcq = true;
+          else if (CHOICE_RE.test(aheadLine)) choiceAhead++;
+        });
         if (choiceAhead >= 2) looksMcq = true;
         if (looksMcq) { flushTF(); sectionKind = "mcq"; }
       }
@@ -597,7 +614,7 @@
           flushTF();
           pendingTF = { number: tfm[1] ? parseInt(tfm[1], 10) : 0, text: tfm[2] };
         } else if (pendingTF) {
-          pendingTF.text = clean(pendingTF.text + " " + line);
+          pendingTF.text = clean(pendingTF.text + lineSep + line);
         }
         continue;
       }
@@ -618,7 +635,7 @@
           (sectionKind === "essayWriting" && CHOICE_RE.test(line) &&
            LETTER_TO_INDEX[String(line.match(CHOICE_RE)[1]).toLowerCase()] <= 3);
         if (!isNextQ) {
-          if (current) current.modelAnswer = clean((current.modelAnswer||"") + " " + stripMarks(line)).slice(0,4000);
+          if (current) current.modelAnswer = clean((current.modelAnswer||"") + lineSep + stripMarks(line)).slice(0,4000);
           continue;
         }
         inEssayAnswer = false;
@@ -646,7 +663,7 @@
           continue;
         }
         if (current && current.kind === "essay" && !inEssayAnswer) {
-          current.text = clean(current.text + " " + line);
+          current.text = clean(current.text + lineSep + line);
           if (/[؟?.]\s*$/.test(line)) inEssayAnswer = true;
           continue;
         }
@@ -797,7 +814,7 @@
       if (qHead) {
         var headRest = stripMarks(qHead[2] || "");
         var headMarks = headRest.match(/\((\d+)\s*marks?\)/i);
-        var nextLine = lines[li + 1] || "";
+        var nextLine = nextNonBlank(li, 1)[0] || "";
         pushCurrent(); flushTF(); inEssayAnswer = false;
         currentSection = "Question (" + qHead[1] + ")";
         if (/choose|اختر/i.test(headRest) || QUESTION_RE.test(nextLine)) {
@@ -823,7 +840,7 @@
       if (qm && qm[2].length > 2) {
         /* عنوان قسم مرقّم والسؤال اللي بعده مرقّم من جديد (1.):
            «8. Norton's theorem» ثم «1. Find Norton…» — العنوان قسم */
-        var afterHeading = (lines[li + 1] || "").match(QUESTION_RE);
+        var afterHeading = (nextNonBlank(li, 1)[0] || "").match(QUESTION_RE);
         if (isTopicHeadingText(qm[2]) && afterHeading) {
           pushCurrent(); flushTF(); inEssayAnswer = false;
           currentSection = stripMarks(qm[2]); sectionKind = "";
@@ -840,7 +857,7 @@
         }
         /* عنوان قسم مرقّم («1. KVL & KCL») والسؤال اللي بعده بنفس الرقم:
            العنوان قسم مش سؤال، والسؤال الحقيقي هو اللي بعده */
-        var nextQ = (lines[li + 1] || "").match(QUESTION_RE);
+        var nextQ = (nextNonBlank(li, 1)[0] || "").match(QUESTION_RE);
         if (nextQ && parseInt(nextQ[1], 10) === parseInt(qm[1], 10) &&
             isTopicHeadingText(qm[2])) {
           pushCurrent(); flushTF(); currentSection = stripMarks(qm[2]).replace(/^[:：\-\s]+/, "");
@@ -871,7 +888,7 @@
             if (c.marked) { current.correctIndex = c.index; current.markedIndices[c.index] = true; }
           });
         } else {
-          current.text = clean(current.text + " " + line);
+          current.text = clean(current.text + lineSep + line);
         }
         continue;
       }
@@ -883,14 +900,14 @@
       if (current && current.choices.length >= 1 && line.length > 0) {
         if (appendColumnWrap(line)) continue;
         var nxt = nextChoiceIndex(li);
-        if (nxt > 0) { appendToLastChoice(line); continue; }
+        if (nxt > 0) { appendToLastChoice(line, lineSep); continue; }
         if (nxt === 0 && current.choices.length >= 2 &&
             (isQuestionLike(line) || line.length > 15)) { newQuestion(line); continue; }
-        if (nextIsNumberedQuestion(li)) { appendToLastChoice(line); continue; }
+        if (nextIsNumberedQuestion(li)) { appendToLastChoice(line, lineSep); continue; }
         if (current.choices.length >= 2 && isQuestionLike(line) && line.length > 20) {
           newQuestion(line); continue;
         }
-        appendToLastChoice(line);
+        appendToLastChoice(line, lineSep);
       }
     }
     pushCurrent(); flushTF();
