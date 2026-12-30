@@ -16,3 +16,19 @@ t(5,'mixed','1. A is a vowel (T) 2. B is a vowel (F)\n3\tPick?\tx\ty\tz\tw\n4. F
 // L6 similar-but-new: different institution, subject, section names
 t(6,'new similar','QRS Institute of Technology\nDepartment of Physics\n1. Speed unit?\na) m/s\nb) kg\nAnswer: a\nQRS Institute of Technology\nDepartment of Physics\n2. Mass unit?\na) m/s\nb) kg\nAnswer: b',2,[0,1]);
 console.log('parser-graded ok');
+// L7 blank underscores mid-sentence, exact place
+const blank=t(7,'blank underscores','77- These potatoes are ______, without using chemicals.\nA. recycled\nB. refreshed\nC. biodegradable\nD. organic\nAnswer: D',1,[3]);
+assert.ok(blank[0].text.includes('are ______, without'),'underscores exact '+blank[0].text);
+const blank2=t(7,'blank wide gap','77- These potatoes are                     , without using chemicals.\nA. recycled\nB. refreshed\nC. biodegradable\nD. organic\nAnswer: D',1,[3]);
+assert.ok(blank2[0].text.includes('are ______, without'),'wide gap becomes blank '+blank2[0].text);
+// pdf blank underline rect, no text above it
+const bItem=(str,x,y,w=60)=>({str,width:w,height:11,fontName:'f1',transform:[11,0,0,11,x,y]});
+const bLines=P.pdfItemsToLines([
+  bItem('77- These potatoes are',40,500,150), bItem(', without using chemicals.',300,500,160),
+  bItem('A. recycled',60,480,80), bItem('B. refreshed',60,465,80),
+  bItem('C. biodegradable',60,450,100), bItem('D. organic',60,435,80)
+],[{x1:200,y1:497,x2:290,y2:498.5,kind:'underline'}]);
+const bQs=P.parseTextToQuestions(bLines.join('\n'));
+assert.equal(bQs.length,1,'pdf blank count '+JSON.stringify(bLines));
+assert.ok(/are _{4,}, without/.test(bQs[0].text),'pdf blank underscores in place '+bQs[0].text);
+console.log('parser-blank ok');
