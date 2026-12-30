@@ -444,6 +444,7 @@ async function aiStructureText(text,onProgress){
      body:JSON.stringify({model:"openai-fast",messages:[{role:"user",content:
       "Extract EVERY exam question from this text, in file order. Reply ONLY a JSON array: "+
       "[{\"n\":1,\"text\":\"question\",\"choices\":[\"a\",\"b\"],\"correctIndex\":0,\"type\":\"objective\"}] "+
+      "For essay questions also return modelAnswer with the model answer/solution from the text if present (empty string if none). "+
       "Rules: (1) Model Answer Key / sheet style: each numbered problem (e.g. '1. Q: ...') followed by 'Answer:'/'Solution:' and possibly an Arabic translation (الترجمة) is ONE essay question: text = the question only, type essay, choices [], correctIndex -1; NEVER include the model answer or its translation in the question. "+
       "(2) MCQ with an answer key table or marked answer: type objective, choices in order, correctIndex = the keyed/marked choice. "+
       "(3) correctIndex -1 if the correct answer is not marked in the text; never guess or invent questions/answers beyond the text. "+
@@ -477,7 +478,7 @@ async function aiStructureText(text,onProgress){
    var choices=Array.isArray(q.choices)?q.choices.map(String).filter(Boolean):[];
    var item;
    if(q.type==="essay"||choices.length<2)
-    item={text:qtext,choices:[],correctIndex:-1,type:"essay"};
+    item={text:qtext,choices:[],correctIndex:-1,type:"essay",modelAnswer:String(q.modelAnswer||"").slice(0,4000)};
    else item={text:qtext,choices:choices,
      correctIndex:(typeof q.correctIndex==="number"&&q.correctIndex>=0&&q.correctIndex<choices.length)?q.correctIndex:-1,
      type:"objective"};

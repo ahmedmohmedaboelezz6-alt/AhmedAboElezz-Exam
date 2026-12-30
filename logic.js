@@ -408,6 +408,7 @@
         if (Number(q.number) > 0) essayQ.number = Number(q.number);
         if (Number(q.marks) > 0) essayQ.marks = Number(q.marks);
         if (q.section) essayQ.section = String(q.section).slice(0, 220);
+        if (q.modelAnswer) essayQ.modelAnswer = String(q.modelAnswer).slice(0, 4000);
         if (typeof q.image === "string" && /^data:image\//.test(q.image)) essayQ.image = q.image;
         ready.push(essayQ);
         return;

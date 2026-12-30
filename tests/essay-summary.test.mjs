@@ -1,0 +1,12 @@
+import fs from 'node:fs'; import assert from 'node:assert';
+globalThis.window=globalThis;
+await import('../parser.js');
+const P=globalThis.ExamParser;
+let q=P.parseTextToQuestions('1. Q: Find Req.\nAnswer: Req = 10 ohm.\n2. Q: Explain KCL.\nSolution: Currents in equal currents out.');
+assert.equal(q.length,2); assert.match(q[0].modelAnswer,/10 ohm/); assert.match(q[1].modelAnswer,/Currents/);
+q=P.parseTextToQuestions('Revision\n1. Classification of ulcer?\na. Gastric\nb. Duodenal\nc. Esophageal');
+assert.equal(q[0].type,'essay'); assert.match(q[0].modelAnswer,/Gastric/);
+const student=fs.readFileSync(new URL('../student.js',import.meta.url),'utf8');
+assert.match(student,/essayReviewHtml/); assert.match(student,/ملخص الإجابة/);
+assert.doesNotMatch(student,/examPhase[^\n]*essayReviewHtml/);
+console.log('essay-summary ok');

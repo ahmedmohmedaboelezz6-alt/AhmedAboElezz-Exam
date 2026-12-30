@@ -263,6 +263,7 @@
         }).length : 0;
       delete current.markedIndices;
       var hasAnswerLine = !!current.hasAnswerLine; delete current.hasAnswerLine;
+      if (current.modelAnswer) current.modelAnswer = clean(current.modelAnswer).slice(0,4000); else delete current.modelAnswer;
       /* قائمة إجابة نموذجية تحت سؤال مقالي («Classification of…?» ثم a/b/c
          كلها متظللة، أو a–e، أو تحت عنوان Revision) مش اختيارات: السؤال
          يدخل مقالي والقائمة ما تظهرش. الاختياري الحقيقي (واحد متظلل من
@@ -274,6 +275,7 @@
          (current.choices.length >= 5 && markedCount !== 1) ||
          (listPrompt && markedCount !== 1));
       if (current.text && isEssayList) {
+        if (!current.modelAnswer) current.modelAnswer = current.choices.filter(Boolean).join("؛ ");
         current.type = "essay"; current.choices = []; current.correctIndex = -1;
         delete current.choiceLabels;
         questions.push(current);
@@ -299,7 +301,7 @@
     function newQuestion(qtext, sourceNumber) {
       pushCurrent(); inEssayAnswer = false;
       current = { text: clean(String(qtext||"").replace(/^\s*(?:q|question|سؤال)\s*[:：\-]\s*/i, "")), choices: [], choiceLabels: [], correctIndex: -1, markedIndices: {},
-                  explicit: true, sourceNumber: sourceNumber || 0, section: currentSection, kind: sectionKind };
+                  explicit: true, sourceNumber: sourceNumber || 0, section: currentSection, kind: sectionKind, modelAnswer: "" };
       if (pendingEssayMarks) { current.marks = pendingEssayMarks; pendingEssayMarks = 0; }
       /* سؤال Q: مقالي: (a)/(b) أجزاء سؤال مش اختيارات */
       var inline = /^\s*(?:q|question|سؤال)\s*[:：]/i.test(qtext) ||
@@ -484,6 +486,7 @@
         /* سؤال Q: مقالي وإجابته النموذجية بعده: أجزاء (a)/(b) في نص السؤال
            مش اختيارات، والإجابة والترجمة ما يدخلوش الامتحان */
         if (current.qStyle) { current.kind = "essay"; current.choices = []; current.choiceLabels = []; }
+        if (ansHead[1]) current.modelAnswer = clean((current.modelAnswer||"") + " " + stripMarks(ansHead[1]));
         inEssayAnswer = true; continue;
       }
       if (inEssayAnswer) {
@@ -493,7 +496,10 @@
           SECTION_RE.test(line) || isSectionHeaderLine(line) ||
           (sectionKind === "essayWriting" && CHOICE_RE.test(line) &&
            LETTER_TO_INDEX[String(line.match(CHOICE_RE)[1]).toLowerCase()] <= 3);
-        if (!isNextQ) continue;
+        if (!isNextQ) {
+          if (current) current.modelAnswer = clean((current.modelAnswer||"") + " " + stripMarks(line)).slice(0,4000);
+          continue;
+        }
         inEssayAnswer = false;
       }
       if (justSection && sectionKind !== "essayWriting" && line.length < 60 &&
@@ -505,7 +511,7 @@
       justSection = false;
 
       var ans = line.match(ANSWER_RE);
-      if (ans && current) { current.hasAnswerLine = true; applyAnswerText(current, ans[1]); continue; }
+      if (ans && current) { current.hasAnswerLine = true; if (!current.choices.length) current.modelAnswer = clean((current.modelAnswer||"") + " " + stripMarks(ans[1])); applyAnswerText(current, ans[1]); continue; }
 
       if (sectionKind === "essayWriting") {
         var promptM = line.match(CHOICE_RE);
@@ -738,6 +744,7 @@
       if (Number(item.number || item.sourceNumber) > 0) q.number = Number(item.number || item.sourceNumber);
       if (Array.isArray(item.choiceLabels)) q.choiceLabels = item.choiceLabels.map(String);
       if (item.section) q.section = stripMarks(item.section);
+      if (item.modelAnswer || item.model_answer) q.modelAnswer = stripMarks(item.modelAnswer || item.model_answer).slice(0,4000);
       if (typeof item.correctIndex === "number") q.correctIndex = item.correctIndex;
       else if (typeof item.correct === "number") q.correctIndex = item.correct;
       else if (item.correctAnswer != null) applyAnswerText(q, String(item.correctAnswer));
