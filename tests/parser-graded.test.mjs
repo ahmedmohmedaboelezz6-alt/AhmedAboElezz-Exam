@@ -32,3 +32,16 @@ const bQs=P.parseTextToQuestions(bLines.join('\n'));
 assert.equal(bQs.length,1,'pdf blank count '+JSON.stringify(bLines));
 assert.ok(/are _{4,}, without/.test(bQs[0].text),'pdf blank underscores in place '+bQs[0].text);
 console.log('parser-blank ok');
+// L8 blank before word: drivers stays whole, a/an stays inline (not fraction/subscript)
+const drv=P.formatMathHtml('Strict laws ought to be imposed on irresponsible; ______ drivers who are on drugs');
+assert.ok(drv.includes('______ drivers'),'blank+drivers whole '+drv);
+assert.ok(!/<sub>|<sup>/.test(drv),'no subscript d '+drv);
+const drv2=P.formatMathHtml('______drivers who are on drugs');
+assert.ok(drv2.includes('______ drivers'),'glued blank spaced '+drv2);
+const aan=P.formatMathHtml('made him a/an ______ in cardiovascular surgeries');
+assert.ok(aan.includes('a/an'),'a/an inline '+aan);
+assert.ok(!aan.includes('math-frac'),'a/an not fraction '+aan);
+assert.ok(P.formatMathHtml('and/or he/she true/false').includes('and/or'),'alternatives inline');
+assert.ok(P.formatMathHtml('dy/dx = 2x').includes('math-frac'),'dy/dx still fraction');
+assert.ok(P.formatMathHtml('x_1 + y_{p}').includes('<sub>'),'real subscript kept');
+console.log('parser-blank-display ok');
