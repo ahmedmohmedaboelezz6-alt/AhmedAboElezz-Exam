@@ -1579,7 +1579,9 @@
       tokens.forEach(function (tok) {
         if (prev && !tok.script) {
           var gap = arabic ? prev.x - tok.x2 : tok.x - prev.x2;
-          if ((gap > 1.4 || (prev.script && /^[+\-−=]/.test(tok.text))) &&
+          if ((gap > 1.4 || (prev.script && /^[+\-−=]/.test(tok.text)) ||
+               /_{2,}$/.test(out) && /^[A-Za-z\u0600-\u06FF]/.test(tok.text) ||
+               /\S$/.test(out) && /^_{2,}/.test(tok.text)) &&
               !/\s$/.test(out) && !/^\s/.test(tok.text)) out += " ";
         }
         out += tok.text;
@@ -1764,7 +1766,9 @@
         if (prev) {
           var gap = arabic ? prev.x1 - seg.x2 : seg.x1 - prev.x2;
           if (gap > 28 && !/\s$/.test(out)) out += "\t";
-          else if ((gap > 1.4 || /^[+\-−=]/.test(seg.rendered)) && !/\s$/.test(out)) out += " ";
+          else if ((gap > 1.4 || /^[+\-−=]/.test(seg.rendered) ||
+            /_{2,}$/.test(out) && /^[A-Za-z\u0600-\u06FF]/.test(seg.rendered) ||
+            /\S$/.test(out) && /^_{2,}/.test(seg.rendered)) && !/\s$/.test(out)) out += " ";
         }
         /* العلامة مكانها عند المقطع المعلّم نفسه، مش أول السطر:
            سطر اختيارات واحد فيه (a)..(d) والمسطّر واحد منهم بس */
@@ -1818,6 +1822,13 @@
         function (whole, num, den, offset, full) {
           if (/^\d+$/.test(num) && /^\d+$/.test(den) &&
               (full[offset + whole.length] === "/" || full[offset - 1] === "/")) return whole;
+          /* بدائل لغوية في نفس السطر (a/an, and/or, he/she, true/false)
+             مش كسر رياضي: كلمتين حقيقيتين يفضلوا a/an زي الملف.
+             متغيرات الرياضة القصيرة (dy/dx, dt/ds) تفضل كسر. */
+          var mathVars = /^(?:d[xyztuv]|sin|cos|tan|log|ln|exp)$/i;
+          if (/^[A-Za-z]{2,}$/.test(num) && /^[A-Za-z]{2,}$/.test(den) &&
+              !mathVars.test(num) && !mathVars.test(den)) return whole;
+          if (/^(?:a|an|the)$/i.test(num) || /^(?:a|an|the)$/i.test(den)) return whole;
           var d = den.replace(/^([A-Za-z])(\d+)$/, "$1^{$2}");
           return "\\frac{" + num + "}{" + d + "}";
         });
@@ -1869,7 +1880,14 @@
       while (i < s.length) {
         var ch = s[i];
         if (inGroup && ch === "}") break;
-        if (ch === "^" || ch === "_") {
+        if (ch === "_" && s[i + 1] === "_") {
+          var blank = s.slice(i).match(/^_+/)[0];
+          i += blank.length;
+          out += escapeHtml(blank);
+          if (/[A-Za-z\u0600-\u06FF]/.test(s[i] || "")) out += " ";
+        } else if (ch === "_" && !/[A-Za-z0-9{]/.test(s[i + 1] || "")) {
+          i++; out += "_";
+        } else if (ch === "^" || ch === "_") {
           i++;
           out += ch === "^" ? "<sup>" + atom() + "</sup>" : "<sub>" + atom() + "</sub>";
         } else if (ch === "\\") {
