@@ -57,7 +57,8 @@
       /^(?:unit|chapter|lesson)\s+\d+\s*[:：\-—].{0,60}$/i.test(t) ||
       /^(?:reading\s+comprehension|reading|writing|listening|speaking|grammar|vocabulary|translation|composition)$/i.test(t) ||
       /* «QUIZ 1» / «MIDTERM» عنوان قسم لوحده: ما يتلزقش في آخر اختيار قبله */
-      /^(?:quiz|midterm|final(?:\s+exam)?|exam|test|اختبار|امتحان|الكويز)(?:\s+\d+)?$/i.test(t);
+      /^(?:quiz|midterm|final(?:\s+exam)?|exam|test|اختبار|امتحان|الكويز)(?:\s+\d+)?$/i.test(t) ||
+      /^(?:mcqs?|true\s*(?:&|and|\/)\s*false|definitions?|list\s+questions?|correct\s+the\s+false\s+statements?|short\s+notes?|تعريفات|أسئلة\s+القوائم|صحح\s+العبارة)$/i.test(t);
   }
   /* عنوان قسم مرقّم («8. Norton's theorem» / «3. Nodal Analysis») ممكن
      يتسرب في آخر نص السؤال اللي قبله من ترتيب نص PDF، أو ييجي سطر لوحده
@@ -116,6 +117,7 @@
     t = t.replace(/\b([A-Z][a-z]+)\s+\1(?=[,\s])/g, "$1");
     var dupTail = t.match(/^(.+?)\s+((?:\S+\s+){1,3}\S+)\s+\2$/i);
     if (dupTail) t = dupTail[1] + " " + dupTail[2];
+    t = t.replace(/^\(\s*(True|False|صح|خطأ|غلط)\s*\)$/i, "$1");
     if (/^[a-hA-H©¢]?\s*[\)\]\.\-:：]?$/.test(t)) return "";
     if (/^[=\-–—_+|/\\\s]+$/.test(t)) return "";
     return t;
@@ -157,7 +159,9 @@
     var firstIdx = indices[0];
     var sequential = indices.every(function (idx, i) { return idx === firstIdx + i; });
     if (!sequential) {
-      if (hits.length === 2 && firstIdx != null && firstIdx <= 2) {
+      if (indices.every(function (idx, i) { return i === 0 || idx > indices[i - 1]; })) {
+        /* عمودان: A/C في سطر وB/D في اللي بعده — الحروف الصريحة هي المكان */
+      } else if (hits.length === 2 && firstIdx != null && firstIdx <= 2) {
         indices = [firstIdx, firstIdx + 1];
       } else if (hits.length >= 3 && firstIdx != null) {
         indices = hits.map(function (_, i) { return firstIdx + i; });
@@ -277,7 +281,7 @@
                .replace(/\bFalse\s*\/\s*True\s*[✓✔☑✅]\s*$/i,"(True)")
                .replace(/(?<!\/\s*)(^|\s)[\uE001✓✔☑✅]\s*(True|صح)\s*$/i,"$1(True)")
                .replace(/(?<!\/\s*)(^|\s)[\uE001✗✘❌×]\s*(False|خطأ|غلط)\s*$/i,"$1(False)")
-               .replace(/\b(True|False)\s*[✓✔☑✅]\s*$/i,"✓($1)")
+               .replace(/\b(True|False)\s*[✓✔☑✅]\s*$/i,function(m,w,off,str){return str.replace(/[★☆●◉◎⬤•·▪▸►\s]/g,"").length<=w.length+2?m:"✓("+w+")";})
                .replace(/(\?)\s*(Yes|نعم)\s*$/i,"$1 (True)")
                .replace(/(\?)\s*(No|لا)\s*$/i,"$1 (False)");
       line=line.replace(/(?:\*\*|__|\uE001)\s*(True|صح)\s*(?:\*\*|__)?\s*\/\s*(?:False|خطأ|غلط)\s*$/i,"(True)")
@@ -341,9 +345,28 @@
     return out;
   }
   function parseTextToQuestions(rawText) {
-    var text = normalizeDigits(normalizeQuestionText(rawText)).replace(/\r\n?/g, "\n")
+    var text = normalizeDigits(normalizeQuestionText(rawText)).replace(/[\u200b\u200c\u200d\ufeff]/g, "").replace(/\r\n?/g, "\n")
       .replace(/(\S)[ \t]{5,}([,.;:!?])/g, "$1 ______$2")
       .replace(/(_)\s+([,.;:!?])/g, "$1$2");
+    /* رمز زخرفي (★/●) قبل كل الاختيارات = نقطة قائمة مش علامة إجابة:
+       لو نفس الرمز قبل أغلب اختيارات سؤال واحد نشيله من قبل الحروف،
+       والعلامة المميزة (✔/تظليل) هي الصح. رمز واحد قبل اختيار واحد يفضل. */
+    text = (function (t) {
+      var blocks = t.split(/(?=^\s*[★☆●◉◎⬤•·▪▸►]?\s*\d{1,4}\s*[\)\.]\s+\S)/m);
+      return blocks.map(function (b) {
+        var labels = b.match(/(?:^|\s)[\(\[]?\s*[a-hA-Hأبجدهوزح]\s*[\)\]\.\-:：]/g) || [];
+        ["★","☆","●","◉","◎","⬤","•","·","▪","▸","►"].forEach(function (sym) {
+          var re = new RegExp(sym.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*(?=[\\(\\[]?\\s*[a-hA-Hأبجدهوزح]\\s*[\)\\]\\.\\-:：])", "g");
+          var n = (b.match(re) || []).length;
+          if (n >= 2 && labels.length && n >= labels.length * 0.6) b = b.replace(re, "");
+        });
+        if (/[★☆●◉◎⬤•·▪▸►]\s*(?:True|صح)\b/i.test(b) && /[★☆●◉◎⬤•·▪▸►]\s*(?:False|خطأ|غلط)\b/i.test(b))
+          b = b.replace(/([★☆●◉◎⬤•·▪▸►])\s*(?=(?:True|False|صح|خطأ|غلط)\b)/gi, "");
+        return b;
+      }).join("");
+    })(text);
+    /* نقطة قائمة قبل رقم سؤال «● 8) List…» مش جزء من السؤال */
+    text = text.replace(/^\s*[★☆●◉◎⬤•·▪▸►]\s*(?=\d{1,4}\s*\)\s+\S)/gm, "");
     var lines = [];
     text.split("\n").forEach(function(l){ var t=l.trim(); if(t) splitMergedLine(t).forEach(function(x){if(x)lines.push(x);}); else lines.push(""); });
     var mergedSplitCount = Math.max(0, lines.length - text.split("\n").filter(function(l){return l.trim();}).length);
@@ -392,11 +415,19 @@
          أربعة، أو سطر Answer:) يفضل اختياري زي ما هو. */
       var tfEnd = current.text.match(/^(.*?)\s*[\(\[]\s*(true|false|t|f|yes|no|صح|صواب|نعم|خطأ|خطا|غلط|لا)\s*[\)\]]\s*$/i) ||
         current.text.match(/^(.*\S)\s+(True|False|صح|صواب|خطأ|خطا|غلط)\s*$/);
-      if (tfEnd && current.choices.length===0 && tfEnd[1].length>3) {
+      if (tfEnd && kind !== "essay" && current.choices.length===0 && tfEnd[1].length>3) {
         current.text=tfEnd[1].trim(); current.choices=["True","False"]; current.correctIndex=/^(true|t|yes|صح|صواب|نعم)$/i.test(tfEnd[2])?0:1;
       }
       if (current.choices.length===0 && current.modelAnswer && /^(t|f|true|false|yes|no|صح|صواب|نعم|خطأ|خطا|غلط|لا)$/i.test(clean(current.modelAnswer))) {
         current.choices=["True","False"]; current.correctIndex=/^(t|true|yes|صح|صواب|نعم)$/i.test(clean(current.modelAnswer))?0:1; delete current.modelAnswer;
+      }
+      if (kind === "essay" && !current.modelAnswer && current.text.indexOf("\n") > 0) {
+        var firstLine = current.text.split("\n")[0].trim();
+        if (firstLine.length >= 3 && firstLine.length <= 90 && !/[,\-]$/.test(firstLine) &&
+            !/\b(?:and|or|the|of|to|with)$/i.test(firstLine)) {
+          current.modelAnswer = clean(current.text.slice(current.text.indexOf("\n") + 1)).slice(0, 4000);
+          current.text = firstLine;
+        }
       }
       var listPrompt = /^(?:(?:list|mention|enumerate|state|write)\s+(?:the\s+)?)?(?:classifications?|clinical\s+manifestations?|complications?|risk\s+factors?|types?\s+of|causes?\s+of|signs?\s+and\s+symptoms?|diagnostic\s+investigations?|non[-\s]?pharmacologic|interventions?|components?\s+of\s+management|advantages?\s+of|disadvantages?\s+of|steps?\s+of|functions?\s+of|features?\s+of|properties\s+of|uses?\s+of|examples?\s+of|management\s+of|therapy\s+for)\b/i.test(current.text);
       var isEssayList = current.choices.length >= 2 && !hasAnswerLine &&
@@ -536,7 +567,7 @@
       }
       pendingTF = null;
     }
-    var pendingBlank = 0, lineSep = "\n";
+    var pendingBlank = 0, lineSep = "\n", pendingMarkIdx = -1;
     for (var li = 0; li < lines.length; li++) {
       if (!lines[li]) { pendingBlank = Math.min(pendingBlank + 1, 2); continue; }
       lineSep = "\n".repeat(1 + pendingBlank); pendingBlank = 0;
@@ -586,7 +617,9 @@
         pushCurrent(); flushTF(); inEssayAnswer = false;
         currentSection = stripMarks(line); justSection = true;
         sectionKind = /essay\s+writing|composition|^writing$/i.test(line) ? "essayWriting"
-          : /mcqs?|multiple\s*choice/i.test(line) ? "mcq"
+          : /definitions?|list\s+questions?|correct\s+the\s+false|short\s+notes?|تعريفات/i.test(line) ? "essay"
+          : /true.*false.*questions?|\(\s*t\s*\/\s*f\s*\)/i.test(line) ? "tf"
+          : /mcqs?|multiple\s*choice|true\s*(?:&|and|\/)\s*false/i.test(line) ? "mcq"
           : /essay|short answer/i.test(line) ? "essay"
           : /true/i.test(line) ? "tf" : "mcq";
         continue;
@@ -645,6 +678,18 @@
         }
         inEssayAnswer = false;
       }
+      if (sectionKind === "essay" && current && !current.choices.length &&
+          !QUESTION_RE.test(line) && !CHOICE_RE.test(line) &&
+          (/^correction\s*[:：]/i.test(line) || /^[●•·▪▸►★]\s+\S/.test(line) ||
+           /^\d{1,2}\s*[\).]\s+\S/.test(line) && current.modelAnswer ||
+           (/[.:؟?]$/.test(current.text.trim()) && !/^[a-z]/.test(line) &&
+            /^(?:define|list|state|mention|correct|explain|discuss|describe|what|why|how)/i.test(current.text)))) {
+        /* قسم تعريفات/قوائم/تصحيح: اللي بعد السؤال إجابة نموذجية،
+           تتحفظ للملخص والشرح وما تظهرش في نص السؤال */
+        current.modelAnswer = clean((current.modelAnswer || "") + lineSep +
+          stripMarks(line.replace(/^[●•·▪▸►★]\s+/, "").replace(/^correction\s*[:：]\s*/i, ""))).slice(0, 4000);
+        inEssayAnswer = true; continue;
+      }
       if (justSection && sectionKind !== "essayWriting" && line.length < 60 && line.indexOf("\t") < 0 &&
           !QUESTION_RE.test(line) && !QUESTION_WORD_RE.test(line) &&
           !CHOICE_RE.test(line)) {
@@ -653,6 +698,14 @@
       }
       justSection = false;
 
+      if (/^[✓✔☑✅\s]+$/.test(line) && current) {
+        /* علامة صح لوحدها في سطر: بتاعة الاختيار اللي جاي لو اللي بعده
+           اختيار، وبتاعة آخر اختيار لو اللي بعده تكملة ملفوفة */
+        var afterMark = nextNonBlank(li, 1)[0] || "";
+        if (CHOICE_RE.test(afterMark) || splitInlineChoices(afterMark)) pendingMarkIdx = current.choices.length;
+        else if (current.choices.length) { current.correctIndex = current.choices.length - 1; current.markedIndices[current.choices.length - 1] = true; }
+        continue;
+      }
       var ans = line.match(ANSWER_RE);
       if (ans && current) { current.hasAnswerLine = true; if (!current.choices.length) current.modelAnswer = clean((current.modelAnswer||"") + " " + stripMarks(ans[1])); applyAnswerText(current, ans[1]); continue; }
 
@@ -735,6 +788,17 @@
         if(isMarked(line)||/[✓✔☑✅★]/.test(line)){current.correctIndex=tfIdx;current.markedIndices[tfIdx]=true;}
         continue;
       }
+      var bulletChoice = line.match(/^[★☆●◉◎⬤•·▪▸►]\s+(.+)$/);
+      if (bulletChoice && current && sectionKind !== "essay" &&
+          current.choices.length >= 2 && current.choices.length < 8 &&
+          !/^(?:true|false|صح|خطأ|غلط)\b/i.test(bulletChoice[1])) {
+        /* اختيار بلا حرف بعد اختيارات مرقّمة («★ Unsalted nuts» بعد c) */
+        var bIdx = current.choices.length;
+        current.choices[bIdx] = cleanChoiceText(bulletChoice[1]);
+        current.choiceLabels[bIdx] = "abcdefgh"[bIdx] + ")";
+        if (isMarked(line)) { current.correctIndex = bIdx; current.markedIndices[bIdx] = true; }
+        continue;
+      }
       var choice = line.match(CHOICE_RE);
       var inline = splitInlineChoices(line);
       if (inline && inline.length >= 2 && current && current.choices.length >= 2 &&
@@ -799,7 +863,8 @@
         var idx = LETTER_TO_INDEX[String(choice[1]).toLowerCase()];
         current.choices[idx] = cleanChoiceText(choice[3]);
         current.choiceLabels[idx] = choice[1] + choice[2];
-        if (isMarked(line)) { current.correctIndex = idx; current.markedIndices[idx] = true; }
+        if (isMarked(line) || pendingMarkIdx === idx) { current.correctIndex = idx; current.markedIndices[idx] = true; }
+        if (pendingMarkIdx === idx) pendingMarkIdx = -1;
         if (isCrossed(line)) current.crossedIndices[idx] = true;
         continue;
       }
@@ -808,6 +873,8 @@
       var romanChoice = line.match(/^(i{1,3}|iv|v|vi{1,3})\s*[\)\.]\s+(.+)$/i);
       var altIdx = numChoice ? +numChoice[1]-1 : romanChoice ? {i:0,ii:1,iii:2,iv:3,v:4,vi:5,vii:6,viii:7}[romanChoice[1].toLowerCase()] : -1;
       if (current && altIdx >= 0 && altIdx === current.choices.length && altIdx < 8 &&
+          !(numChoice && current.sourceNumber && +numChoice[1] === current.sourceNumber + 1 &&
+            (/[؟?:]\s*$/.test(numChoice[2]) || nextNonBlank(li, 3).some(function (n) { var cm = n.match(CHOICE_RE); return (cm && LETTER_TO_INDEX[String(cm[1]).toLowerCase()] === 0) || /^[★☆●◉◎⬤•·▪▸►]?\s*(?:True|False|صح|خطأ|غلط)\b/i.test(n); }))) &&
           (current.choices.length > 0 || /^(?:\(?2\s*[\)\]]|ii\s*[\)\.])\s+/i.test(lines[li+1]||""))) {
         current.choices[altIdx] = cleanChoiceText(numChoice ? numChoice[2] : romanChoice[2]);
         current.choiceLabels[altIdx] = "abcdefgh"[altIdx] + ")";

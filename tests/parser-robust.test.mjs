@@ -71,3 +71,10 @@ assert.equal(P.isFigureReference('A photograph is shown'),true,'shown whole word
 assert.equal(P.isFigureReference('Use the graph below'),true,'graph whole word');
 assert.equal(P.isFigureReference('In the figure, find Req'),true,'figure');
 console.log('parser-figure-reference ok');
+// نجمة زخرفية قبل كل الاختيارات + ✔ للصح، وأقسام تعريفات/قوائم/تصحيح
+const star=t('star bullets','MCQ\n1) Pick?\n★ A) x\n★ B) y ✔\n★ C) z\n★ D) w\n2) Sky blue\n★ A) True\n★ B) False ✔\n3) Peritoneal statement here.\n★ True\n★ False ✔\n4) Which can distort?\n★ A) Proper\n★ B) Calibrated\n★ C) Shoes\n★ D) Edema ✔\n5) Mid-arm is used to estimate:\n★ A) Fat\n★ B) Muscle ✔\n★ C) Bone\n★ D) Hydration\n6) Two columns?\n★ A) Normal ★ C) Underweight\n★ B) High ★ D) Increased ✔',6,[1,1,1,3,1,3]);
+assert.deepEqual(star[5].choices,['Normal','High','Underweight','Increased'],'two-column labels trusted');
+const secs=t('essay sections','Correct the False Statements\n1) BMI is enough. → False\nCorrection: Muscle wasting may exist.\nDefinitions\n1) Define: MAC.\nMid-arm circumference measurement.\nList Questions\n1) List FOUR goals.\n● Goal one.\n● Goal two.',3);
+assert.deepEqual(secs.map(q=>q.type),['essay','essay','essay'],'essay sections type');
+assert.ok(secs.every(q=>q.modelAnswer),'essay sections model answers');
+console.log('parser-star-sections ok');
