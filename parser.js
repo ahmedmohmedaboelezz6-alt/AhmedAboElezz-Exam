@@ -624,9 +624,11 @@
       }
 
       /* جدول أعمدة: NO QUESTION A B C D أو رقم \t سؤال \t اختيار... */
-      if(/^(?:no\.?|#|رقم)?\s*\t?\s*(?:pt\s*)?(?:question|السؤال)\b.*\bA\b.*\bB\b/i.test(line) || /^(?:question|السؤال)\s*\t/i.test(line)){ sectionKind="table"; continue; }
+      if(/^(?:\uE001?\s*(?:no\.?|#|رقم)\b[\s\t]*)?(?:\uE001?\s*pt\b[\s\t]*)?\uE001?\s*(?:question|السؤال)\b.*\bA\b.*\bB\b/i.test(line) || /^\uE001?\s*(?:question|السؤال)\s*\t/i.test(line)){ sectionKind="table"; continue; }
       if(line.indexOf("\t")>=0){
-        var cells=line.split(/\t+/).map(function(c){return c.trim();}).filter(Boolean);
+        var cells=line.split("\t").map(function(c){return c.trim();});
+        while(cells.length && !cells[cells.length-1]) cells.pop();
+        while(cells.length && !cells[0]) cells.shift();
         var tnum=cells.length&&cells[0].match(/^(\d{1,4})[\).]?$/);
         if(cells.length>=4 && (tnum || sectionKind==="table")){
           var start=tnum?1:0;
@@ -1206,11 +1208,155 @@
     });
   }
 
+  /* ---------- جدول أعمدة في PDF (بنك أسئلة NO | QUESTION | A | B | C | D) ----------
+     ترتيب الأسطر بـy بس بيبوّظ الجدول: تكملة الاختيار الملفوفة فوق رقم
+     السؤال وتحته، وحدود الخلايا بتتقرأ تسطير/كسور. هنا نعيد بناء الصف:
+     رقم السؤال مرساة، وكل عنصر يروح لأقرب صف وعموده بمكانه الأفقي،
+     ويطلع سطر واحد بالتابات. الإجابة الصح في بنوك كتير متعلمة بخط
+     مختلف عن باقي الاختيارات (أو بتظليل/تسطير)، فنعلّمها بعلامة التظليل. */
+  function pdfTableLines(items, markRects) {
+    var raw = (items || []).filter(function (item) {
+      return item && String(item.str || "").trim() && item.transform;
+    }).map(function (item) {
+      return { text: String(item.str).trim(), x: item.transform[4], y: item.transform[5],
+        w: Math.max(item.width || 0, 0), font: item.fontName || "",
+        marked: isPdfItemHighlighted(item, markRects || []) };
+    });
+    if (raw.length < 12) return null;
+    var anchors = raw.filter(function (i) {
+      return /^\d{1,3}$/.test(i.text) && i.x <= 70 && i.w <= 22;
+    }).sort(function (a, b) { return b.y - a.y; });
+    /* أرقام متسلسلة نازلة بمسافات صفوف حقيقية، مش أرقام صفحات/اختيارات */
+    anchors = anchors.filter(function (a, idx) {
+      if (!idx) return true;
+      var prev = anchors[idx - 1];
+      return prev.y - a.y >= 13 && +a.text > +prev.text && +a.text - +prev.text <= 3;
+    });
+    if (anchors.length < 2) return null;
+    var anchorX = Math.max.apply(null, anchors.map(function (a) { return a.x; }));
+    /* أعمدة الاختيارات: تجميع مراكز العناصر اللي يمين عمود السؤال */
+    var topY = anchors[0].y + 22, bottomY = anchors[anchors.length - 1].y - 22;
+    var right = raw.filter(function (i) {
+      return i.x > anchorX + 280 && i.y <= topY && i.y >= bottomY;
+    });
+    var centers = [];
+    right.map(function (i) { return i.x + i.w / 2; }).sort(function (a, b) { return a - b; })
+      .forEach(function (c) {
+        var last = centers[centers.length - 1];
+        if (last && c - last.avg <= 46) { last.sum += c; last.n++; last.avg = last.sum / last.n; }
+        else centers.push({ sum: c, n: 1, avg: c });
+      });
+    centers = centers.filter(function (c) { return c.n >= Math.max(2, anchors.length * 0.45); });
+    /* أربع أعمدة اختيارات على الأقل: صفحات العمودين العادية (اختيارات
+       a-d تحت السؤال ونص في عمود يمين) ما تتعرفش جدول بالغلط */
+    if (centers.length < 4 || centers.length > 6) return null;
+    for (var ci = 1; ci < centers.length; ci++) {
+      var gap = centers[ci].avg - centers[ci - 1].avg;
+      if (gap < 52 || gap > 150) return null;
+    }
+    var bounds = centers.slice(1).map(function (c, i) { return (centers[i].avg + c.avg) / 2; });
+    var firstBound = centers[0].avg - 52;
+    /* عمود السؤال: بداية ثابتة يمين الرقم وشمال أول اختيار */
+    var qStarts = raw.filter(function (i) {
+      return i.x > anchorX + 18 && i.x < firstBound - 60 && i.text.length > 8;
+    }).map(function (i) { return Math.round(i.x / 6) * 6; });
+    if (qStarts.length < anchors.length) return null;
+    var qCount = {};
+    qStarts.forEach(function (x) { qCount[x] = (qCount[x] || 0) + 1; });
+    var questionX = +Object.keys(qCount).sort(function (a, b) { return qCount[b] - qCount[a]; })[0];
+    function columnOf(i) {
+      var center = i.x + i.w / 2;
+      if (i.x >= questionX - 10 && center < firstBound) return 0;
+      if (center < firstBound) return -1;
+      for (var c = 0; c < bounds.length; c++) if (center < bounds[c]) return c + 1;
+      return centers.length;
+    }
+    var rows = anchors.map(function (a) {
+      return { num: a.text, y: a.y, cells: [], fonts: [], marked: [] };
+    });
+    var headings = [];
+    raw.forEach(function (i) {
+      if (anchors.indexOf(i) >= 0) return;
+      if (/^(?:no|pt|question|a|b|c|d|e|f)$/i.test(i.text) && i.y > anchors[0].y + 12) return;
+      var best = null, bestD = 1e9;
+      rows.forEach(function (r) {
+        var d = Math.abs(i.y - r.y);
+        if (d < bestD) { bestD = d; best = r; }
+      });
+      if (!best || bestD > 30) return;
+      var col = columnOf(i);
+      if (col < 0) {
+        if (/^(?:quiz|midterm|final|section|part)\b/i.test(i.text)) {
+          headings.push({ y: i.y, text: i.text });
+        }
+        return;
+      }
+      (best.cells[col] = best.cells[col] || []).push(i);
+    });
+    /* صف حقيقي: سؤال واختيارين على الأقل؛ غير كده مش جدول أسئلة */
+    var good = rows.filter(function (r) {
+      var filled = 0;
+      for (var c = 1; c <= centers.length; c++) if (r.cells[c] && r.cells[c].length) filled++;
+      return r.cells[0] && r.cells[0].length && filled >= 2;
+    });
+    if (good.length < anchors.length * 0.8 || good.length < 2) return null;
+    function cellText(cell) {
+      return (cell || []).slice().sort(function (a, b) {
+        return Math.abs(b.y - a.y) > 3 ? b.y - a.y : a.x - b.x;
+      }).map(function (i) { return i.text; }).join(" ").replace(/\s+/g, " ").trim();
+    }
+    function cellFont(cell) {
+      var counts = {};
+      (cell || []).forEach(function (i) { counts[i.font] = (counts[i.font] || 0) + i.text.length; });
+      return Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; })[0] || "";
+    }
+    /* خط الإجابة الصح = الخط الأقلية بين خلايا الاختيارات في الصفحة */
+    var fontCells = {};
+    good.forEach(function (r) {
+      for (var c = 1; c <= centers.length; c++) {
+        if (r.cells[c] && r.cells[c].length) {
+          var f = cellFont(r.cells[c]);
+          fontCells[f] = (fontCells[f] || 0) + 1;
+        }
+      }
+    });
+    var fonts = Object.keys(fontCells).sort(function (a, b) { return fontCells[a] - fontCells[b]; });
+    var answerFont = fonts.length >= 2 && fontCells[fonts[0]] * 2 < fontCells[fonts[fonts.length - 1]]
+      ? fonts[0] : "";
+    var out = [];
+    good.forEach(function (r) {
+      headings.filter(function (h) { return h.y > r.y + 4; })
+        .sort(function (a, b) { return b.y - a.y; })
+        .forEach(function (h) { out.push(h.text); headings.splice(headings.indexOf(h), 1); });
+      var choices = [], markedAt = -1, fontAt = -1;
+      for (var c = 1; c <= centers.length; c++) {
+        var cell = r.cells[c] || [];
+        choices.push(cellText(cell) || "—");
+        if (cell.some(function (i) { return i.marked; })) {
+          if (markedAt >= 0) markedAt = -2; else markedAt = c - 1;
+        }
+        if (answerFont && cell.length && cellFont(cell) === answerFont) {
+          if (fontAt >= 0) fontAt = -2; else fontAt = c - 1;
+        }
+      }
+      while (choices.length > 2 && choices[choices.length - 1] === "—") choices.pop();
+      /* حدود خلايا الجدول بتتقرأ تسطير، فخط الإجابة أصدق من العلامة هنا */
+      var answerAt = fontAt >= 0 ? fontAt : markedAt;
+      if (answerAt >= choices.length) answerAt = -1;
+      out.push([r.num, cellText(r.cells[0])].concat(choices.map(function (t, ci) {
+        return (ci === answerAt ? HIGHLIGHT_MARK : "") + t;
+      })).join("\t"));
+    });
+    return out;
+  }
+
   /* ---------- إعادة بناء أسطر PDF بالرياضيات زي الملف ----------
      PDF بيخزن الكسر بسطًا فوق مقام، والأس نصًا صغيرًا مرفوعًا. لو جمعنا
      النص بترتيب y بس، الكسر والأس يتفردوا ويتبهدلوا. هنا نرجّع البنية:
      \(\frac{dy}{dx}\) و x^{3} و e^{y} و y_{p}، مع مسافات الأصل. */
   function pdfItemsToLines(items, markRects) {
+    var tableLines = pdfTableLines(items, markRects);
+    if (tableLines) return tableLines;
     /* خط أسود رفيع تحت اختيار (إجابة معلّمة بالتسطير) شكله زي خط
        الكسر بالضبط. الفرق: التسطير تحته مفيش نص، وخط الكسر تحته
        مقام. نعيد تصنيفه قبل تعليم النص. */

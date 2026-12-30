@@ -13,3 +13,17 @@ t('roman','1. Pick?\ni) x\nii) y\nAnswer: ii',1,[1]);
 const r=t('report','1. Pick?\na) x\nb) y\n3. Pick?\na) x\nb) y\nAnswer: a',2);
 assert.deepEqual(r.report.missingNumbers,[2]); assert.deepEqual(r.report.missingAnswer,[1]);
 console.log('parser-robust ok');
+// جدول أعمدة PDF: رقم مرساة، سؤال عريض، 4 أعمدة اختيارات، الصح بخط مختلف
+const item=(str,x,y,font='f1',w=40)=>({str,width:w,height:10,fontName:font,transform:[10,0,0,10,x,y]});
+const tableItems=[];
+[['1',458],['2',428],['3',398]].forEach(([n,y],r)=>{
+  tableItems.push(item(n,28,y,'f2',6), item('Question text number '+n+' here?',78,y,'f3',200));
+  [470,560,650,740].forEach((x,c)=>tableItems.push(item('choice'+n+'_'+c,x,y,c===r?'f9':'f5',50)));
+});
+const tableLines=P.pdfItemsToLines(tableItems,[]);
+assert.equal(tableLines.length,3,'table rows '+JSON.stringify(tableLines));
+const tableQs=P.parseTextToQuestions(tableLines.join('\n'));
+assert.equal(tableQs.length,3,'table questions');
+assert.deepEqual(tableQs.map(q=>q.correctIndex),[0,1,2],'table answers by font');
+assert.deepEqual(tableQs.map(q=>q.choices.length),[4,4,4],'table choices');
+console.log('parser-table ok');
