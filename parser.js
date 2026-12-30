@@ -1257,6 +1257,12 @@
     }).filter(Boolean);
   }
 
+  /* إحالة حقيقية لشكل: كلمة كاملة بس، فـ paragraphs ما فيهاش graph
+     وphotograph ما فيهاش graph، وإلا نقصّ نص الاختيارات كأنه رسمة */
+  function isFigureReference(text) {
+    return /\b(?:figure|fig\.|shown|diagram|graph|image|picture)\b|\bcircuit\s+(?:below|above|in\s+the\s+figure)\b|\bfollowing\s+circuit\b|الشكل|الصورة|الرسمة|المخطط|الدائرة\s+(?:التالية|الموضحة|المبينة)|الجدول\s+(?:التالي|الموضح)/i.test(String(text || ""));
+  }
+
   function pdfAnnotationRects(annotations) {
     var out = [];
     (annotations || []).forEach(function (ann) {
@@ -2163,6 +2169,7 @@
     rowsToQuestions: rowsToQuestions, jsonToQuestions: jsonToQuestions,
     pdfHighlightRects: pdfHighlightRects, pdfAnnotationRects: pdfAnnotationRects, pdfImageRects: pdfImageRects,
     filterFigureRects: filterFigureRects, assignFigureRects: assignFigureRects,
+    isFigureReference: isFigureReference,
     isPdfItemHighlighted: isPdfItemHighlighted, pdfItemsToLines: pdfItemsToLines,
     escapeHtml: escapeHtml, textDirection: textDirection, choiceLabel: choiceLabel,
     normalizeMathText: normalizeMathText, formatMathHtml: formatMathHtml,
