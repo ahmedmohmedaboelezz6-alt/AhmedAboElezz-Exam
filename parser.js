@@ -73,7 +73,21 @@
     var t = clean(text);
     var m = t.match(/^(.{8,}?)\s+\d{1,3}\s*[\).]\s+(.+)$/);
     if (m && isTopicHeadingText(m[2])) return clean(m[1]);
-    return t.replace(/\s+(?:Electrical Circuits Analysis\s+Sheet|Sheet)\s*$/i, "").trim();
+    return t.replace(/\s+(?:[\w'’\-]+(?:\s+[\w'’\-]+){0,4}\s+)?Sheet\s*$/i, function(m){return m.trim().split(/\s+/).length<=2?m:"";}).trim() || t;
+  }
+  /* ترويسة/تذييل صفحة عام لأي جهة/مادة: اسم جامعة/معهد/كلية/قسم ملزوق
+     في آخر اختيار، أو عنوان كتاب + Page N of M. قاعدة شكلية مش اسم ملف. */
+  function stripPageFurniture(t) {
+    t = String(t || "");
+    var m = t.match(/^(.+?)\s+(?:[A-Z][\w'’-]*|of|and|the|for|in|on)(?:\s+(?:[A-Z][\w'’-]*|of|and|the|for|in|on)){0,7}\s+Page\s+\d+\s+of\s+\d+\s*$/);
+    if (m) t = m[1];
+    t = t.replace(/\s*\|?\s*(?:[A-Za-z][\w'’-]*\s+){0,4}?(?:UNIVERSITY|INSTITUTE|COLLEGE|ACADEMY)(?:\s+(?:OF|FOR|AND)\s+[A-Za-z][\w'’-]*)*\s*$/i, "")
+         .replace(/\s*\|?\s*(?:Faculty|Department|School|جامعة|كلية|معهد|قسم)\b[\s\S]*$/i, function(m2,off,str){ return off>0 && /[a-z0-9\u0600-\u06FF]/.test(str.slice(0,off)) ? "" : m2; });
+    return t.trim();
+  }
+  function isInstitutionLine(line) {
+    return line.length < 120 && !QUESTION_RE.test(line) && !CHOICE_RE.test(line) &&
+      /\b(?:UNIVERSITY|INSTITUTE|COLLEGE|ACADEMY)\b|^(?:Faculty|Department|School)\s+of\b|^(?:جامعة|كلية|معهد)\s/i.test(line);
   }
   function cleanChoiceText(value) {
     var rawChoice = clean(String(value || "").replace(/[\uE001✓✔☑✅]/g, ""));
@@ -81,13 +95,7 @@
     var t = stripTrailingTopicHeading(stripMarks(value).replace(/\u2212/g, "-"));
     t = clean(t.replace(HEADER_PHRASE_RE, " "));
     t = t.replace(/\s+(?:QUIZ|MIDTERM|FINAL)(?:\s+\d+)?\s*$/i, "").trim();
-    t = t.replace(/\s*(?:J\w*\\?\s*)?DELTA\s+UNIVERSITY[\s\S]*$/i, "")
-         .replace(/\s+\S{0,5}ELTA\s+\S*UNIVERSITY[\s\S]*$/i, "")
-         .replace(/\s+J\w*\\[\s\S]*$/, "")
-         .replace(/\s*FOR\s+SCH\w+\s+AND\s+TECHNOLOGY[\s\S]*$/i, "")
-         .replace(/\s*Fundamentals of Nursing[\s\S]*$/i, "")
-         .replace(/\s*(?:Vv|VV|v')?\s*VOR\s+SCH\w+[\s\S]*$/i, "")
-         .replace(/\s*\|\s*\S{0,4}DELTA[\s\S]*$/i, "");
+    t = stripPageFurniture(t);
     for (var guard = 0; guard < 4; guard++) {
       var before = t;
       t = t.replace(/^[\s=\-–—_+|/\\©¢]+(?=[a-hA-H]\s*[\)\]\.\-:：])/, "")
@@ -104,8 +112,6 @@
          .replace(/\bl{2,}iness\b/gi, "Illness")
          .replace(/\b[lI]{2,}ness\b/g, "Illness")
          .replace(/\bIlness\b/g, "Illness")
-         .replace(/Health\s*[—–-]\s*Illness/g, "Health–Illness")
-         .replace(/Agent\s*-\s*Host\s*[—–-]\s*Environment/g, "Agent–Host–Environment")
          .trim();
     t = t.replace(/\b([A-Z][a-z]+)\s+\1(?=[,\s])/g, "$1");
     var dupTail = t.match(/^(.+?)\s+((?:\S+\s+){1,3}\S+)\s+\2$/i);
@@ -264,7 +270,7 @@
     /* أصعب أشكال صح/غلط: (T)/(F)، True ✓ / False، True / False ✓، ✓True، ✗False */
     t=t.replace(/\bQ\s*#\s*(\d{1,4})\b/gi,"Q$1");
     t=t.split("\n").map(function(line){
-      line=line.replace(/[\(\[]\s*T\s*[\)\]]\s*$/i,"(True)").replace(/[\(\[]\s*F\s*[\)\]]\s*$/i,"(False)");
+      line=line.replace(/[\(\[]\s*T\s*[\)\]](?=\s*(?:$|\d{1,4}\s*[\)\].]))/gi,"(True)").replace(/[\(\[]\s*F\s*[\)\]](?=\s*(?:$|\d{1,4}\s*[\)\].]))/gi,"(False)");
       line=line.replace(/\bTrue\s*[✓✔☑✅]\s*\/\s*False\s*$/i,"(True)")
                .replace(/\bTrue\s*\/\s*False\s*[✓✔☑✅]\s*$/i,"(False)")
                .replace(/\bFalse\s*[✓✔☑✅]\s*\/\s*True\s*$/i,"(False)")
@@ -390,7 +396,7 @@
       if (current.choices.length===0 && current.modelAnswer && /^(t|f|true|false|yes|no|صح|صواب|نعم|خطأ|خطا|غلط|لا)$/i.test(clean(current.modelAnswer))) {
         current.choices=["True","False"]; current.correctIndex=/^(t|true|yes|صح|صواب|نعم)$/i.test(clean(current.modelAnswer))?0:1; delete current.modelAnswer;
       }
-      var listPrompt = /^(?:(?:list|mention|enumerate|state|write)\s+(?:the\s+)?)?(?:classifications?|clinical\s+manifestations?|complications?|risk\s+factors?|types?\s+of|causes?\s+of|signs?\s+and\s+symptoms?|diagnostic\s+investigations?|non[-\s]?pharmacologic|nursing\s+interventions?|five\s+components?\s+of\s+management|management\s+of|therapy\s+for)\b/i.test(current.text);
+      var listPrompt = /^(?:(?:list|mention|enumerate|state|write)\s+(?:the\s+)?)?(?:classifications?|clinical\s+manifestations?|complications?|risk\s+factors?|types?\s+of|causes?\s+of|signs?\s+and\s+symptoms?|diagnostic\s+investigations?|non[-\s]?pharmacologic|interventions?|components?\s+of\s+management|advantages?\s+of|disadvantages?\s+of|steps?\s+of|functions?\s+of|features?\s+of|properties\s+of|uses?\s+of|examples?\s+of|management\s+of|therapy\s+for)\b/i.test(current.text);
       var isEssayList = current.choices.length >= 2 && !hasAnswerLine &&
         (kind === "essayList" ||
          (markedCount >= 2 && markedCount * 2 > current.choices.length) ||
@@ -533,18 +539,15 @@
       if (!lines[li]) { pendingBlank = Math.min(pendingBlank + 1, 2); continue; }
       lineSep = "\n".repeat(1 + pendingBlank); pendingBlank = 0;
       var line = lines[li].replace(/^\|\s*/, "").replace(/([a-hA-H])¢\)/g, "$1)").replace(/(^|\s)[©¢]\)/g, "$1c)").replace(/^Al\./, "A1.");
-      if (/^(?:JN\s+)?DELTA\s*UNIVERSITY/i.test(line) || /^VOR SCIENCE/i.test(line)) continue;
-      if (/^Fundamentals of Nursing.*Page \d+ of \d+/i.test(line)) continue;
-      if (/DELTA\s+UNIVERSITY|FOR\s+SCIENCE\s+AND\s+TECHNOLOGY|FACULTY OF NURSING/i.test(line) &&
-          line.length < 120 && !QUESTION_RE.test(line)) continue;
-      line = line.replace(/\s*\|?\s*\S{0,4}DELTA\s+UNIVERSITY[\s\S]*$/i, "").trim();
+      if (isInstitutionLine(line)) continue;
+      line = stripPageFurniture(line);
       if (!line) continue;
       if (/^[-_—–=·.\s]{8,}$/.test(line)) { /* سطر نقط/شرطات بين الحاجات: يفضل في مكانه بالظبط */
         if (current && current.choices.length) appendToLastChoice(line, lineSep);
         else if (current) current.text = clean(current.text + lineSep + line);
         continue;
       }
-      if (/^(?:Electrical Circuits Analysis\s+Sheet|Sheet)$/i.test(line)) continue;
+      if (/^(?:[\w'’\-]+(?:\s+[\w'’\-]+){0,5}\s+)?Sheet$/i.test(line) && line.split(/\s+/).length<=6) continue;
       if (/^\d{1,4}$/.test(line)) continue; /* رقم صفحة لوحده */
       if (/^\d+\s*\|\s*P\s*a\s*g\s*e$/i.test(line)) continue; /* تذييل صفحة */
       if (/^LECTURE\s+\d+\s+OF\s+\d+/i.test(line)) { pushCurrent(); flushTF(); sectionKind = ""; continue; }
