@@ -44,3 +44,15 @@ assert.equal(wQs[1].choices[0],'one two three','wrapped cell whole '+JSON.string
 assert.equal(wQs[0].choices[0],'alpha','wrapped not stolen upward');
 assert.deepEqual(wQs.map(q=>q.correctIndex),[0,1,2],'wrapped answers');
 console.log('parser-perfect ok');
+// أصعب صح/غلط غير متوقع
+t('tf paren TF','1) Earth flat. (F)\n2) Water wet. (T)\n3) Ice hot. [False]',3,[1,0,1]);
+t('tf arabic ghalat','1. الشمس تشرق شرقا (صح)\n2. النار باردة. غلط',2,[0,1]);
+t('tf slash marks','1. Alpha. True ✓ / False\n2. Beta. True / False ✓\n3. Gamma. **True** / False\n4. Delta. True / <u>False</u>',4,[0,1,0,1]);
+t('tf table','NO\tQUESTION\tTRUE\tFALSE\n1\tSky blue\t✓\t\n2\tSky green\t\t✓',2,[0,1]);
+t('tf key end','1. A vowel.\n2. B vowel.\nAnswer Key: 1-T 2-F',2,[0,1]);
+t('tf answer letters','1. One. Answer: T\n2. Two. Answer: F',2,[0,1]);
+t('tf reversed choices','1. Sky blue\nFalse\nTrue ✓\n2. Sky green\nFalse ✓\nTrue',2,[1,0]);
+t('tf html','<ol><li>Sky blue <mark>True</mark></li><li>Sky green <mark>False</mark></li></ol>',2,[0,1]);
+t('tf roman','I. Sky blue True\nII. Sky green False',2,[0,1]);
+t('mcq braces circled','Q#1: Pick color\n[A] red\n{B} blue ✓\n(C) green\nD- yellow\nQ#2 Pick animal: ① cat ② dog ★ ③ bird',2,[1,1]);
+console.log('parser-hardest ok');
