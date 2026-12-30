@@ -65,3 +65,9 @@ assert.equal(exact[1].type,'essay','fill blank essay in order');
 assert.equal(exact[2].choices[1],'........','dots choice');
 assert.ok(P.formatMathHtml('a ........ b\n\nc ......').includes('........'),'dots in display html');
 console.log('parser-exact-shape ok');
+// إحالة الشكل كلمة كاملة: paragraphs/photograph مش graph
+assert.equal(P.isFigureReference('What is the purpose of the body paragraphs in a persuasive essay?'),false,'paragraphs not graph');
+assert.equal(P.isFigureReference('A photograph is shown'),true,'shown whole word');
+assert.equal(P.isFigureReference('Use the graph below'),true,'graph whole word');
+assert.equal(P.isFigureReference('In the figure, find Req'),true,'figure');
+console.log('parser-figure-reference ok');

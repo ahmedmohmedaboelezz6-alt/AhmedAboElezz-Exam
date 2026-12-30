@@ -582,7 +582,9 @@
         if (questions.length && totalRects <= 80) {
           /* الشكل يتلزق بس لو السؤال بيحيل لشكل فعلًا؛ كلمة circuit
              لوحدها (سؤال حسابي عن دايرة) مش معناها فيه رسمة */
-          var figRe = /figure|fig\.|shown|diagram|graph|image|picture|circuit\s+(below|above|in\s+the\s+figure)|following\s+circuit|الشكل|الصورة|الرسمة|المخطط|الدائرة\s+(التالية|الموضحة|المبينة)|الجدول\s+(التالي|الموضح)/i;
+          var figRe = { test: function (t) {
+            return window.ExamParser.isFigureReference(t);
+          } };
           var pageHOf = function (pi) { return (pageSizes[pi] && pageSizes[pi].h) || 792; };
           var rectOk = function (r, pi) {
             /* صورة بحجم الصفحة كلها مش رسمة سؤال */
@@ -649,6 +651,12 @@
             var size = pageSizes[pi] || { w: 612, h: 792 };
             pqs.forEach(function (pq, qi) {
               if (!figRe.test(pq.text || "")) return;
+              /* اختياراته اتقرت نص: قصّ المنطقة هيجيب الاختيارات
+                 والسؤال اللي بعده كصورة، فممنوع. الرسمة المضمّنة
+                 الحقيقية بتتلزق فوق من rects الصور، مش من هنا */
+              if ((pq.choices || []).filter(function (c) {
+                return c && c !== "—";
+              }).length >= 2) return;
               var match = questions.find(function (q) {
                 return pq.number && q.number === pq.number &&
                   String(q.text || "").slice(0, 40) === String(pq.text || "").slice(0, 40);
@@ -664,11 +672,11 @@
                  الغلط بيجيب أسئلة تانية جوه الصورة */
               if (anchors.length !== pqs.length || !anchors[qi]) return;
               var anchorY = anchors[qi].y;
-              var nextY = anchors[qi + 1] ? anchors[qi + 1].y + 14 : 54;
+              var nextY = anchors[qi + 1] ? anchors[qi + 1].y + 24 : 54;
               var top = anchorY - 16;
               /* سقف ارتفاع القصّ: الرسمة تحت سؤالها على طول،
                  مش باقي الصفحة */
-              var bottom = Math.max(nextY, top - Math.min(250, size.h * 0.32));
+              var bottom = Math.max(nextY, top - Math.min(220, size.h * 0.28));
               if (top - bottom < 70) return;
               plan.push({ q: match, page: pi + 1, rect: {
                 x1: 36, x2: size.w - 36, y1: bottom, y2: top } });
