@@ -27,3 +27,20 @@ assert.equal(tableQs.length,3,'table questions');
 assert.deepEqual(tableQs.map(q=>q.correctIndex),[0,1,2],'table answers by font');
 assert.deepEqual(tableQs.map(q=>q.choices.length),[4,4,4],'table choices');
 console.log('parser-table ok');
+// عناوين QUIZ/MIDTERM ما تتلزقش في آخر اختيار، وسؤال جدول من غير اختيارات = مقالي
+const hq=t('quiz heading','1\tPick one?\tx\ty\tz\tw\nQUIZ 1\n2\tPick two?\tx\ty\tz\tw\nMIDTERM\n3\tExplain the edge length value is:',3);
+assert.equal(hq[0].choices[3],'w','heading not in choice');
+assert.equal(hq[2].type,'essay','stem-only table row essay');
+// خلايا ملفوفة فوق رقم السؤال وتحته: مركز الخلية عند الرقم
+const wItems=[];
+const wRow=(n,y,stem,choices,ans)=>{wItems.push(item(String(n),28,y,'f2',6),item(stem,78,y,'f3',200));
+  choices.forEach((lines,c)=>lines.forEach((txt,li)=>wItems.push(item(txt,[470,560,650,740][c],y+(lines.length-1)*7-li*14,c===ans?'f9':'f5',50))));};
+wRow(1,400,'First question here?',[['alpha'],['beta'],['gamma'],['delta']],0);
+wRow(2,360,'Second question here?',[['one','two','three'],['red'],['green'],['blue']],1);
+wRow(3,320,'Third question here?',[['north'],['south'],['east'],['west']],2);
+const wQs=P.parseTextToQuestions(P.pdfItemsToLines(wItems,[]).join('\n'));
+assert.equal(wQs.length,3,'wrapped table count');
+assert.equal(wQs[1].choices[0],'one two three','wrapped cell whole '+JSON.stringify(wQs.map(q=>q.choices)));
+assert.equal(wQs[0].choices[0],'alpha','wrapped not stolen upward');
+assert.deepEqual(wQs.map(q=>q.correctIndex),[0,1,2],'wrapped answers');
+console.log('parser-perfect ok');

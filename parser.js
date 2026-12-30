@@ -55,7 +55,9 @@
          القسم بتتلزق في اختيارات آخر سؤال اختياري قبله */
       /^essay\s+(?:writing|mcqs?|questions?)$/i.test(t) ||
       /^(?:unit|chapter|lesson)\s+\d+\s*[:：\-—].{0,60}$/i.test(t) ||
-      /^(?:reading\s+comprehension|reading|writing|listening|speaking|grammar|vocabulary|translation|composition)$/i.test(t);
+      /^(?:reading\s+comprehension|reading|writing|listening|speaking|grammar|vocabulary|translation|composition)$/i.test(t) ||
+      /* «QUIZ 1» / «MIDTERM» عنوان قسم لوحده: ما يتلزقش في آخر اختيار قبله */
+      /^(?:quiz|midterm|final(?:\s+exam)?|exam|test|اختبار|امتحان|الكويز)(?:\s+\d+)?$/i.test(t);
   }
   /* عنوان قسم مرقّم («8. Norton's theorem» / «3. Nodal Analysis») ممكن
      يتسرب في آخر نص السؤال اللي قبله من ترتيب نص PDF، أو ييجي سطر لوحده
@@ -76,6 +78,7 @@
   function cleanChoiceText(value) {
     var t = stripTrailingTopicHeading(stripMarks(value).replace(/\u2212/g, "-"));
     t = clean(t.replace(HEADER_PHRASE_RE, " "));
+    t = t.replace(/\s+(?:QUIZ|MIDTERM|FINAL)(?:\s+\d+)?\s*$/i, "").trim();
     t = t.replace(/\s*(?:J\w*\\?\s*)?DELTA\s+UNIVERSITY[\s\S]*$/i, "")
          .replace(/\s+\S{0,5}ELTA\s+\S*UNIVERSITY[\s\S]*$/i, "")
          .replace(/\s+J\w*\\[\s\S]*$/, "")
@@ -593,7 +596,7 @@
         }
         inEssayAnswer = false;
       }
-      if (justSection && sectionKind !== "essayWriting" && line.length < 60 &&
+      if (justSection && sectionKind !== "essayWriting" && line.length < 60 && line.indexOf("\t") < 0 &&
           !QUESTION_RE.test(line) && !QUESTION_WORD_RE.test(line) &&
           !CHOICE_RE.test(line)) {
         currentSection = clean(currentSection + " " + stripMarks(line));
@@ -630,6 +633,13 @@
         while(cells.length && !cells[cells.length-1]) cells.pop();
         while(cells.length && !cells[0]) cells.shift();
         var tnum=cells.length&&cells[0].match(/^(\d{1,4})[\).]?$/);
+        if(tnum && cells.length===2 && cells[1].length>8){
+          /* صف جدول سؤاله موجود واختياراته مش في الملف أصلًا (MAT سؤال 43):
+             يدخل مقالي برقمه بدل ما يضيع أو يتلزق في اللي قبله */
+          newQuestion(cells[1], parseInt(tnum[1],10));
+          current.kind="essay"; current.qStyle=true;
+          continue;
+        }
         if(cells.length>=4 && (tnum || sectionKind==="table")){
           var start=tnum?1:0;
           if(cells.length-start>=3){
@@ -1275,15 +1285,17 @@
       return { num: a.text, y: a.y, cells: [], fonts: [], marked: [] };
     });
     var headings = [];
+    /* توزيع أسطر كل عمود على الصفوف: رقم السؤال في نص الصف عموديًا،
+       والخلية الملفوفة أسطرها فوق الرقم وتحته. أقرب رقم بيغلط لما الصف
+       اللي بعده طويل (تكملته توصل لفوق وتتلزق في اللي قبله: MAT أسئلة
+       26/27 و29/30 و44/45). الحل: كل عمود يتقسم مقاطع متتالية للصفوف
+       بالترتيب، والمقطع الصح مركزه عند رقم سؤاله. */
+    var yTop = anchors[0].y + 48, yBottom = anchors[anchors.length - 1].y - 48;
+    var byCol = {};
     raw.forEach(function (i) {
       if (anchors.indexOf(i) >= 0) return;
       if (/^(?:no|pt|question|a|b|c|d|e|f)$/i.test(i.text) && i.y > anchors[0].y + 12) return;
-      var best = null, bestD = 1e9;
-      rows.forEach(function (r) {
-        var d = Math.abs(i.y - r.y);
-        if (d < bestD) { bestD = d; best = r; }
-      });
-      if (!best || bestD > 30) return;
+      if (i.y > yTop || i.y < yBottom) return;
       var col = columnOf(i);
       if (col < 0) {
         if (/^(?:quiz|midterm|final|section|part)\b/i.test(i.text)) {
@@ -1291,13 +1303,70 @@
         }
         return;
       }
-      (best.cells[col] = best.cells[col] || []).push(i);
+      (byCol[col] = byCol[col] || []).push(i);
+    });
+    Object.keys(byCol).forEach(function (colKey) {
+      var col = +colKey;
+      var items = byCol[colKey].slice().sort(function (a, b) {
+        return Math.abs(b.y - a.y) > 3 ? b.y - a.y : a.x - b.x;
+      });
+      var units = [];
+      items.forEach(function (i) {
+        var last = units[units.length - 1];
+        if (last && Math.abs(last.y - i.y) <= 3) last.items.push(i);
+        else units.push({ y: i.y, items: [i] });
+      });
+      var R = rows.length, U = units.length;
+      /* DP مع تخطي: سطر ترويسة/تذييل/تنبيه داخل نطاق الصفحة ما يزحش
+         التوزيع كله؛ تخطيه أرخص من لزقه في خلية غلط */
+      var dp = [], prev = [];
+      for (var r = 0; r <= R; r++) { dp.push(new Array(U + 1).fill(Infinity)); prev.push(new Array(U + 1).fill(null)); }
+      dp[0][0] = 0;
+      for (var ri = 0; ri <= R; ri++) {
+        for (var u = 0; u <= U; u++) {
+          if (!isFinite(dp[ri][u])) continue;
+          if (u < U && dp[ri][u] + 26 < dp[ri][u + 1]) {
+            dp[ri][u + 1] = dp[ri][u] + 26; prev[ri][u + 1] = { r: ri, u: u, k: -1 };
+          }
+          if (ri >= R) continue;
+          for (var k = 0; k <= 8 && u + k <= U; k++) {
+            var cost;
+            if (!k) cost = col === 0 ? 400 : 18;
+            else {
+              var seg = units.slice(u, u + k);
+              var center = (seg[0].y + seg[seg.length - 1].y) / 2;
+              var nearest = Math.min.apply(null, seg.map(function (x) { return Math.abs(x.y - rows[ri].y); }));
+              var far = Math.max.apply(null, seg.map(function (x) { return Math.abs(x.y - rows[ri].y); }));
+              var span = seg[0].y - seg[seg.length - 1].y;
+              cost = Math.abs(center - rows[ri].y) * 3 + nearest + (far > 62 ? 400 : 0) +
+                Math.max(0, span - (k - 1) * 19) * 2;
+            }
+            if (dp[ri][u] + cost < dp[ri + 1][u + k]) {
+              dp[ri + 1][u + k] = dp[ri][u] + cost;
+              prev[ri + 1][u + k] = { r: ri, u: u, k: k };
+            }
+          }
+        }
+      }
+      if (!isFinite(dp[R][U])) return;
+      var cr = R, cu = U;
+      while (cr > 0 || cu > 0) {
+        var step = prev[cr][cu];
+        if (!step) break;
+        if (step.k > 0) {
+          var cell = [];
+          units.slice(step.u, step.u + step.k).forEach(function (unit) { cell = cell.concat(unit.items); });
+          if (cell.length) rows[step.r].cells[col] = cell;
+        }
+        cr = step.r; cu = step.u;
+      }
     });
     /* صف حقيقي: سؤال واختيارين على الأقل؛ غير كده مش جدول أسئلة */
     var good = rows.filter(function (r) {
       var filled = 0;
       for (var c = 1; c <= centers.length; c++) if (r.cells[c] && r.cells[c].length) filled++;
-      return r.cells[0] && r.cells[0].length && filled >= 2;
+      return r.cells[0] && r.cells[0].length &&
+        (filled >= 2 || cellText(r.cells[0]).length > 10);
     });
     if (good.length < anchors.length * 0.8 || good.length < 2) return null;
     function cellText(cell) {
@@ -1340,6 +1409,10 @@
         }
       }
       while (choices.length > 2 && choices[choices.length - 1] === "—") choices.pop();
+      if (choices.every(function (t) { return t === "—"; })) {
+        out.push([r.num, cellText(r.cells[0])].join("\t"));
+        return;
+      }
       /* حدود خلايا الجدول بتتقرأ تسطير، فخط الإجابة أصدق من العلامة هنا */
       var answerAt = fontAt >= 0 ? fontAt : markedAt;
       if (answerAt >= choices.length) answerAt = -1;
