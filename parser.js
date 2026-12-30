@@ -4,10 +4,7 @@
   var LETTERS = ["أ", "ب", "ج", "د", "هـ", "و", "ز", "ح"];
   var LETTER_TO_INDEX = {
     "أ": 0, "إ": 0, "ا": 0, "آ": 0, "ب": 1, "ج": 2, "د": 3, "ه": 4, "هـ": 4, "و": 5, "ز": 6, "ح": 7,
-    a: 0, b: 1, c: 2, d: 3, e: 4, f: 5, g: 6, h: 7,
-    "α": 0, "β": 1, "γ": 2, "δ": 3, "ε": 4, "ζ": 5, "η": 6, "θ": 7,
-    "а": 0, "б": 1, "в": 2, "г": 3, "д": 4, "е": 5, "ж": 6, "з": 7,
-    "א": 0, "ב": 1, "ג": 2, "ד": 3, "ה": 4
+    a: 0, b: 1, c: 2, d: 3, e: 4, f: 5, g: 6, h: 7
   };
 
   function normalizeDigits(s) {
@@ -22,138 +19,44 @@
      بأي تظليل) عشان المحلّل يعرف إن الاختيار ده هو الصح، وتتشال من النص. */
   var HIGHLIGHT_MARK = "\uE001";
   function stripMarks(s) {
-    return clean(String(s || "").replace(/\*\*/g, "")
-      .replace(/[\uE001✓✔☑✅★☆●◉◎◍⬤🟢🟡🔴🔵🟠🟣]/g, "")
-      .replace(/__([^_]+)__/g, "$1")
-      .replace(/\[\s*[xX✓✔]\s*\]|\(\s*[xX✓✔]\s*\)|\{\s*[xX✓✔]\s*\}/g, " ")
-      .replace(/【\s*([^】]+?)\s*】/g, "$1")
-      .replace(/(?<!\d\s*)\s+(?:Vv|VV|v\/|√|v|V)\s*$/, "")
-      .replace(/^\*\s*/, ""));
+    return clean(String(s || "").replace(/\*\*/g, "").replace(/__/g, "")
+      .replace(/==/g, "").replace(/<\/?(?:u|mark|b|strong)>/gi, "")
+      .replace(/[\uE001✓✔☑✅️]/g, "").replace(/^\*\s*/, "")
+      .replace(/\s*\(\s*(?:صح|correct)\s*\)\s*$/i, ""));
   }
   function isMarked(s) {
     return /\*\*[^*]+\*\*/.test(s) || /__[^_]+__/.test(s) ||
-      /[\uE001✓✔☑✅★●◉◎◍⬤🟢🟡🔴🔵🟠🟣]/.test(s) ||
-      /\[\s*[xX✓✔]\s*\]|\(\s*[xX✓✔]\s*\)|\{\s*[xX✓✔]\s*\}/.test(s) ||
-      /【[^】]+】/.test(s) || /^\s*(?:>>|»|➤|➜|→|←)\s*/.test(s) ||
-      /\(\s*(?:correct|right|الإجابة|الصحيحة|صحيحة)\s*\)/i.test(s) ||
-      /(?<!\d\s*)\s(?:Vv|VV|v\/|√|v|V)\s*$/.test(String(s || "")) ||
-      /^\s*\*/.test(s) || /\(\s*صح\s*\)/.test(s);
-  }
-
-  /* تنظيف نص اختيار جاي من OCR: شيل حروف الاختيارات المتسربة جواه
-     («b)» / «==) d) -» / «©)») وعلامات الصح وبقايا ترويسة الصفحة،
-     وصلّح غلطات OCR المشهورة في كلمة Illness. */
-  /* عنوان قسم («True False Questions») مش اختيار أبدًا: لو تسرب من OCR
-     أو من آخر الصفحة جوه خانة اختيار، يتشال عشان الاختيار الحقيقي يبان */
-  var HEADER_PHRASE_RE = /(?:part\s*[\dIVXivx]+\s*[:：\-—]?\s*)?(?:true\s*(?:\/|or|and|&)?\s*false|multiple\s*choice|mcqs?|essay|short\s*answer|fill\s*in(?:\s*the)?\s*blanks?)\s*questions?\b/gi;
-  function isSectionHeaderLine(line) {
-    var t = stripMarks(line).replace(/^[|\s]+|[|\s:：\-—]+$/g, "");
-    return /^[^A-Za-z]*(?:[A-Za-z]\s*[\).]\s*)?(?:part\s*[\dIVXivx]+\s*[:：\-—]?\s*)?(?:true\s*(?:\/|or|and|&)?\s*false|multiple\s*choice|mcqs?|essay|short\s*answer|fill\s*in(?:\s*the)?\s*blanks?)\s*questions?\s*(?:\(\s*t\s*\/\s*f\s*\))?$/i.test(t) ||
-      /^(?:true\s*(?:\/|or)\s*false|multiple\s*choice|essay\s*questions?)$/i.test(t) ||
-      /* «Essay Writing» / «Essay MCQ» عناوين أقسام: من غيرها مقالات
-         القسم بتتلزق في اختيارات آخر سؤال اختياري قبله */
-      /^essay\s+(?:writing|mcqs?|questions?)$/i.test(t) ||
-      /^(?:unit|chapter|lesson)\s+\d+\s*[:：\-—].{0,60}$/i.test(t) ||
-      /^(?:reading\s+comprehension|reading|writing|listening|speaking|grammar|vocabulary|translation|composition)$/i.test(t);
-  }
-  /* عنوان قسم مرقّم («8. Norton's theorem» / «3. Nodal Analysis») ممكن
-     يتسرب في آخر نص السؤال اللي قبله من ترتيب نص PDF، أو ييجي سطر لوحده
-     قبل أسئلة القسم وترقيمها بيبدأ من 1. العنوان مش سؤال أبدًا. */
-  var TOPIC_HEADING_RE = /^(?:[A-Z]{2,}(?:\s*&\s*[A-Z]{2,})?|[\w'’\-]+(?:\s+[\w'’\-&]+){0,5}\s+(?:theorem|analysis|connections?|transformation|techniques?|methods?|laws?|circuits?|networks?|systems?|equations?|problems?))$/i;
-  function isTopicHeadingText(t) {
-    t = clean(t).replace(/[:：\-—]+$/, "");
-    return t.length >= 3 && t.length <= 70 && !/[؟?]/.test(t) &&
-      !/^(?:find|calculate|determine|solve|compute|obtain|using|use|what|which|how|why|explain|define|describe|list|state|compare|discuss|draw|derive|prove|show|verify|evaluate|analy[sz]e|classify|give|name|اشرح|احسب|أوجد|اوجد|اذكر|قارن|عرّف|عرف)/i.test(t) &&
-      TOPIC_HEADING_RE.test(t);
-  }
-  function stripTrailingTopicHeading(text) {
-    var t = clean(text);
-    var m = t.match(/^(.{8,}?)\s+\d{1,3}\s*[\).]\s+(.+)$/);
-    if (m && isTopicHeadingText(m[2])) return clean(m[1]);
-    return t.replace(/\s+(?:Electrical Circuits Analysis\s+Sheet|Sheet)\s*$/i, "").trim();
-  }
-  function cleanChoiceText(value) {
-    var t = stripTrailingTopicHeading(stripMarks(value).replace(/\u2212/g, "-"));
-    t = clean(t.replace(HEADER_PHRASE_RE, " "));
-    t = t.replace(/\s*(?:J\w*\\?\s*)?DELTA\s+UNIVERSITY[\s\S]*$/i, "")
-         .replace(/\s+\S{0,5}ELTA\s+\S*UNIVERSITY[\s\S]*$/i, "")
-         .replace(/\s+J\w*\\[\s\S]*$/, "")
-         .replace(/\s*FOR\s+SCH\w+\s+AND\s+TECHNOLOGY[\s\S]*$/i, "")
-         .replace(/\s*Fundamentals of Nursing[\s\S]*$/i, "")
-         .replace(/\s*(?:Vv|VV|v')?\s*VOR\s+SCH\w+[\s\S]*$/i, "")
-         .replace(/\s*\|\s*\S{0,4}DELTA[\s\S]*$/i, "");
-    for (var guard = 0; guard < 4; guard++) {
-      var before = t;
-      t = t.replace(/^[\s=\-–—_+|/\\©¢]+(?=[a-hA-H]\s*[\)\]\.\-:：])/, "")
-           .replace(/^==+\s*\)\s*(?:[a-hA-H]\s*[\)\]\.\-:：])?\s*[-–—]?\s*/, "")
-           .replace(/^[\(\[]?\s*[a-hA-H©¢]\s*[\)\]\.\-:：]\s*/, "")
-           .replace(/^[\s=_+|/\\]+/, "")
-           .replace(/^[-–—]+\s+(?![0-9])/, "")
-           .trim();
-      if (t === before) break;
-    }
-    t = t.replace(/\s*[✓✔☑✅]\s*/g, " ")
-         .replace(/(?<!\d\s*)\s+(?:Vv|VV|v'|v\/|√|\+)\s*$/, "")
-         .replace(/(\d)\.\s+(\d)/g, "$1.$2")
-         .replace(/\bl{2,}iness\b/gi, "Illness")
-         .replace(/\b[lI]{2,}ness\b/g, "Illness")
-         .replace(/\bIlness\b/g, "Illness")
-         .replace(/Health\s*[—–-]\s*Illness/g, "Health–Illness")
-         .replace(/Agent\s*-\s*Host\s*[—–-]\s*Environment/g, "Agent–Host–Environment")
-         .replace(/[ \t]+/g, " ").trim();
-    t = t.replace(/\b([A-Z][a-z]+)\s+\1(?=[,\s])/g, "$1");
-    var dupTail = t.match(/^(.+?)\s+((?:\S+\s+){1,3}\S+)\s+\2$/i);
-    if (dupTail) t = dupTail[1] + " " + dupTail[2];
-    if (/^[a-hA-H©¢]?\s*[\)\]\.\-:：]?$/.test(t)) return "";
-    if (/^[=\-–—_+|/\\\s]+$/.test(t)) return "";
-    return t;
-  }
-  function isGarbageChoice(value) {
-    if (isSectionHeaderLine(value)) return true;
-    var t = cleanChoiceText(value);
-    return !t || t === "—" || t.length < 2 ||
-      /^(?:[a-hA-H]\s*[\)\]\.\-:：]|==)/.test(String(value || "").trim()) && t.length < 3;
+      /==[^=]+==/.test(s) || /<(?:u|mark)>[^<]+<\/(?:u|mark)>/i.test(s) ||
+      /[\uE001✓✔☑✅]/.test(s) || /^\s*\*/.test(s) ||
+      /\(\s*(?:صح|correct)\s*\)/i.test(s) || /\[\s*[xX✓]\s*\]/.test(s);
   }
 
   /* علامة صح أو تظليل قبل حرف الاختيار: «✓ ب) القاهرة» */
-  var CHOICE_RE = /^\s*(?:[\uE001✓✔☑✅★●◉◎⬤]|\*\*|__)?\s*[\(\[【]?\s*([أإابجدهوزحa-hA-Hαβγδεζηθабвгдежзאבגדה])\s*([\)\]\.\-:：】])\s*(.+)$/;
-  var QUESTION_RE = /^\s*(?:سؤال|question|q)?\s*[\(\[]?\s*[A-Za-z]?(\d{1,4})\s*[\)\]\.\-:：]\s*(.+)$/i;
-  var ANSWER_RE = /^\s*(?:الإجابة\s*الصحيحة|الاجابة\s*الصحيحة|الإجابة\s*النهائية|الإجابة|الاجابة|الجواب|الحل|correct\s*answer|final\s*answer|answer|ans|réponse|reponse|antwort|lösung|respuesta|solución|risposta|soluzione|cevap|yanıt|ответ|решение|відповідь|odpowiedź|resposta|antwoord|svaret|svar|vastaus|απάντηση|תשובה|उत्तर|คำตอบ|答え|答案|정답)\s*[:：\-»]?\s*(.+)$/i;
-  var KEY_HEADER_RE = /(مفتاح\s*الإجابات|مفتاح\s*الاجابات|نموذج\s*الإجابة|(?:final\s+)?answer\s*key|solutions?\s*key|الإجابات\s*الصحيحة\s*[:：]?$|corrigé|lösungen|respuestas\s*correctas|ключ\s*ответов|답안지|答案表|^Q#\s+Choice\b.*Final\s+Answer)/i;
+  var CHOICE_RE = /^\s*(?:[\uE001✓✔☑✅]|\*\*)?\s*[\(\[]?\s*([أإابجدهوزحa-hA-H])\s*([\)\]\.\-:：])\s*(.+)$/;
+  var QUESTION_RE = /^\s*(?:سؤال|question|q)?\s*[\(\[]?\s*(\d{1,4})\s*[\)\]\.\-:：]\s*(.+)$/i;
+  var ANSWER_RE = /^\s*(?:الإجابة\s*الصحيحة|الاجابة\s*الصحيحة|الإجابة\s*النهائية|الإجابة|الاجابة|الجواب|correct\s*answer|final\s*answer|answer|ans)\s*[:：\-]?\s*(.+)$/i;
+  var KEY_HEADER_RE = /(مفتاح\s*الإجابات|مفتاح\s*الاجابات|(?:final\s+)?answer\s*key|الإجابات\s*الصحيحة\s*[:：]?$|^Q#\s+Choice\b.*Final\s+Answer)/i;
   var FOOTER_RE = /(?:\bPage\s+\d+\s+of\s+\d+\s*$|صفحة\s+\d+\s+(?:من|\/)\s+\d+\s*$)/i;
-  var SECTION_RE = /^\|?\s*(?:Part|Section|Chapter|الجزء|القسم|الباب)\s+[\dIVXivxأ-ي]+\s*[:：\-—]/i;
+  var SECTION_RE = /^(?:Part|Section|Chapter|الجزء|القسم|الباب)\s+[\dIVXivxأ-ي]+\s*[:：\-]/i;
   /* «Question Bank» عنوان لا سؤال: كلمة سؤال/Question تحتاج رقمًا أو علامة */
   var QUESTION_WORD_RE = /^(?:سؤال|question)(?:\s*(\d{1,4})\b\s*[:：\-\)\.]?|\s*[:：\-\)\.])/i;
 
   function splitInlineChoices(line) {
     // "أ) القاهرة ب) الجيزة ج) الأقصر" في سطر واحد
-    var re = /(?:^|\s)([\uE001✓✔☑✅])?\s*[\(\[]?\s*([أبجدهوزحa-hA-H©¢])\s*([\)\]\.\-:：])\s*/g;
+    var re = /(?:^|\s)([\uE001✓✔☑✅])?\s*[\(\[]?\s*([أبجدهوزحa-hA-H])\s*([\)\]\.\-:：])\s*/g;
     var hits = [], m;
     while ((m = re.exec(line)) !== null) {
       hits.push({ letter: m[2], label: m[2] + m[3], marked: !!m[1], start: m.index, end: re.lastIndex });
     }
     if (hits.length < 2) return null;
-    // الحروف متسلسلة (قد تبدأ من c في سطر OCR ثانٍ: «c) ... d) ...»).
-    // في عمودين a/c شمال وb/d يمين، OCR قد يقرأ b على أنها d أو العكس؛
-    // زوج في سطر واحد مكانه معروف من أول حرف: الأول واللي بعده.
-    var indices = hits.map(function (h) {
-      var letter = String(h.letter).toLowerCase();
-      if (letter === "©" || letter === "¢") return 2;
-      return LETTER_TO_INDEX[letter];
-    });
-    var firstIdx = indices[0];
-    var sequential = indices.every(function (idx, i) { return idx === firstIdx + i; });
-    if (!sequential) {
-      if (hits.length === 2 && firstIdx != null && firstIdx <= 2) {
-        indices = [firstIdx, firstIdx + 1];
-      } else if (hits.length >= 3 && firstIdx != null) {
-        indices = hits.map(function (_, i) { return firstIdx + i; });
-      } else return null;
+    // لازم الحروف تكون متسلسلة من الأول
+    for (var i = 0; i < hits.length; i++) {
+      if (LETTER_TO_INDEX[String(hits[i].letter).toLowerCase()] !== i) return null;
     }
     var out = [];
     for (var j = 0; j < hits.length; j++) {
       var text = line.slice(hits[j].end, j + 1 < hits.length ? hits[j + 1].start : line.length);
-      out.push({ index: indices[j], text: cleanChoiceText(text), label: hits[j].label, marked: hits[j].marked || isMarked(text) });
+      out.push({ index: j, text: clean(text), label: hits[j].label, marked: hits[j].marked || isMarked(text) });
     }
     return out;
   }
@@ -190,8 +93,8 @@
     for (var i = 0; i < q.choices.length; i++) {
       if (stripMarks(q.choices[i]).toLowerCase() === target) { q.correctIndex = i; return true; }
     }
-    if (/^(صح|true|صواب|vrai|wahr|verdadero|vero|doğru|верно|правда|prawda|verdadeiro|waar|dogrudur|正しい|对|참)$/i.test(target) && q.choices.length === 2) { q.correctIndex = 0; return true; }
-    if (/^(خطأ|خطا|false|faux|falsch|falso|yanlış|неверно|ложь|fałsz|onwaar|間違い|错|거짓)$/i.test(target) && q.choices.length === 2) { q.correctIndex = 1; return true; }
+    if (/^(صح|true|صواب)$/i.test(target) && q.choices.length === 2) { q.correctIndex = 0; return true; }
+    if (/^(خطأ|خطا|false)$/i.test(target) && q.choices.length === 2) { q.correctIndex = 1; return true; }
     return false;
   }
 
@@ -233,19 +136,19 @@
     var text = normalizeDigits(String(rawText || "")).replace(/\r\n?/g, "\n");
     var lines = text.split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
     var questions = [], current = null, keyLines = [], inKey = false, skippedEssay = 0, currentSection = "", justSection = false;
-    var sectionKind = "", inEssayAnswer = false, pendingTF = null, pendingEssayMarks = 0;
 
     function pushCurrent() {
       if (!current) return;
-      current.text = stripTrailingTopicHeading(stripMarks(current.text));
+      var distinctMarks = Array.from(new Set(current.markedIndices || []));
+      if (distinctMarks.length > 1) current.correctIndex = -1;
+      delete current.markedIndices;
+      current.text = stripMarks(current.text);
       var choices = [], choiceLabels = [], correctIndex = -1;
       for (var index = 0; index < current.choices.length; index++) {
         /* حافظ على موضع الحرف: لو ضاع اختيار b وبقي c/d، لا نزيح c إلى موضع b
            وإلا ربط مفتاح الإجابات الحرف باختيار غلط. */
-        var cleanChoice = cleanChoiceText(current.choices[index]) || "—";
+        var cleanChoice = stripMarks(current.choices[index]) || "—";
         if (current.correctIndex === index) correctIndex = choices.length;
-        /* اختيار ناقص من طبقة النص = المتظلل/المعلّم كصورة، فهو الصح ومكانه معروف */
-        if (cleanChoice === "—" && correctIndex < 0) correctIndex = choices.length;
         choices.push(cleanChoice);
         choiceLabels.push((current.choiceLabels && current.choiceLabels[index]) || "");
       }
@@ -256,55 +159,19 @@
       if (!current.section) delete current.section;
       current.correctIndex = correctIndex;
       var wasExplicit = current.explicit; delete current.explicit;
-      var kind = current.kind; delete current.kind; delete current.qStyle;
-      var markedCount = current.markedIndices ?
-        Object.keys(current.markedIndices).filter(function (k) {
-          return Number(k) < current.choices.length;
-        }).length : 0;
-      delete current.markedIndices;
-      var hasAnswerLine = !!current.hasAnswerLine; delete current.hasAnswerLine;
-      /* قائمة إجابة نموذجية تحت سؤال مقالي («Classification of…?» ثم a/b/c
-         كلها متظللة، أو a–e، أو تحت عنوان Revision) مش اختيارات: السؤال
-         يدخل مقالي والقائمة ما تظهرش. الاختياري الحقيقي (واحد متظلل من
-         أربعة، أو سطر Answer:) يفضل اختياري زي ما هو. */
-      var listPrompt = /^(?:(?:list|mention|enumerate|state|write)\s+(?:the\s+)?)?(?:classifications?|clinical\s+manifestations?|complications?|risk\s+factors?|types?\s+of|causes?\s+of|signs?\s+and\s+symptoms?|diagnostic\s+investigations?|non[-\s]?pharmacologic|nursing\s+interventions?|five\s+components?\s+of\s+management|management\s+of|therapy\s+for)\b/i.test(current.text);
-      var isEssayList = current.choices.length >= 2 && !hasAnswerLine &&
-        (kind === "essayList" ||
-         (markedCount >= 2 && markedCount * 2 > current.choices.length) ||
-         (current.choices.length >= 5 && markedCount !== 1) ||
-         (listPrompt && markedCount !== 1));
-      if (current.text && isEssayList) {
-        current.type = "essay"; current.choices = []; current.correctIndex = -1;
-        delete current.choiceLabels;
-        questions.push(current);
-      } else if (current.text && current.choices.length >= 2) {
-        current.type = "objective";
+      if (current.text && current.choices.length >= 2) {
         if (!current.sourceNumber) {
           current.sourceNumber = questions.length + skippedEssay + 1;
         }
         questions.push(current);
-      } else if (current.text && wasExplicit &&
-          (kind === "essay" || /^(?:define|discuss|describe|explain|list|mention|compare|contrast|differentiate|enumerate|find|solve|calculate|determine|compute|derive|prove|draw|sketch|design|analy[sz]e|evaluate|obtain|show|verify|state|classify|what|why|how|when|where|which|briefly|illustrate|distinguish|give|name|outline|summari[sz]e|using|use|apply|for|given|refer|with|اشرح|ناقش|عرّف|عرف|اذكر|قارن|احسب|أوجد|اوجد|حل|ارسم|صمم|برهن|استنتج|بين|أثبت|اثبت)(?:\b|\s)/i.test(current.text) ||
-           /\b(?:find|calculate|determine|obtain|compute|solve|derive|evaluate)\b/i.test(current.text.slice(0, 120)) ||
-           /[؟?]\s*$/.test(current.text))) {
-        /* المقالي يدخل بمجال إجابة بس، من غير إجابة جاهزة ولا درجة اختياري */
-        current.type = "essay"; current.choices = []; current.correctIndex = -1;
-        delete current.choiceLabels;
-        var marks = current.text.match(/\((\d+)\s*marks?\)/i);
-        if (marks) current.marks = parseInt(marks[1], 10);
-        questions.push(current);
-      } else if (current.text && wasExplicit) skippedEssay++;
+      } else if (current.text && wasExplicit) skippedEssay++; // سؤال مقالي بلا اختيارات: يتخطى
       current = null;
     }
     function newQuestion(qtext, sourceNumber) {
-      pushCurrent(); inEssayAnswer = false;
-      current = { text: clean(String(qtext||"").replace(/^\s*(?:q|question|سؤال)\s*[:：\-]\s*/i, "")), choices: [], choiceLabels: [], correctIndex: -1, markedIndices: {},
-                  explicit: true, sourceNumber: sourceNumber || 0, section: currentSection, kind: sectionKind };
-      if (pendingEssayMarks) { current.marks = pendingEssayMarks; pendingEssayMarks = 0; }
-      /* سؤال Q: مقالي: (a)/(b) أجزاء سؤال مش اختيارات */
-      var inline = /^\s*(?:q|question|سؤال)\s*[:：]/i.test(qtext) ||
-        /^\s*[a-hA-H]\s*[\).]\s*(?:find|calculate|determine|how|what|obtain|compute)/i.test(qtext)
-        ? null : splitInlineChoices(qtext);
+      pushCurrent();
+      current = { text: clean(qtext), choices: [], choiceLabels: [], correctIndex: -1,
+                  explicit: true, sourceNumber: sourceNumber || 0, section: currentSection, markedIndices: [] };
+      var inline = splitInlineChoices(qtext);
       if (inline && inline.length >= 2) {
         // السؤال نفسه قبل أول اختيار
         var firstAt = qtext.search(/(?:^|\s)[\uE001✓✔☑✅]?\s*[\(\[]?\s*[أاaA]\s*[\)\]\.\-:：]\s*/);
@@ -313,7 +180,7 @@
           inline.forEach(function (c) {
             current.choices[c.index] = c.text;
             current.choiceLabels[c.index] = c.label || "";
-            if (c.marked) { current.correctIndex = c.index; current.markedIndices[c.index] = true; }
+            if (c.marked) { current.correctIndex = c.index; current.markedIndices.push(c.index); }
           });
         }
       }
@@ -349,155 +216,17 @@
     function appendToLastChoice(line) {
       var last = current.choices.length - 1;
       /* التظليل/علامة الصح قد تكون على سطر تكملة الاختيار (كسر رياضي مثلًا) */
-      if (isMarked(line)) { current.correctIndex = last; if (current.markedIndices) current.markedIndices[last] = true; }
+      if (isMarked(line)) { current.correctIndex = last; current.markedIndices.push(last); }
       current.choices[last] = clean((current.choices[last] || "") + " " + line);
     }
 
-    /* تكملة اختيار ملفوف في عمودين: شمالها تكملة a/c ويمينها تكملة b/d،
-       وبينهما تاب أو مسافات كبيرة من تخطيط PDF. من غير الفصل ده التكملتين
-       بيتلزقوا في آخر اختيار ويبوّظوه. */
-    function appendColumnWrap(line) {
-      if (!current || current.choices.length < 2) return false;
-      var parts = line.split(/\t|\s{3,}/).map(function (x) { return clean(x); }).filter(Boolean);
-      if (parts.length === 1) {
-        /* تكملة عمود شمال لوحدها (يمينها فاضي): الاختيار قبل الأخير
-           ناقص (بينتهي بـthe/than/فاصلة) والأخير كامل، فهي بتاعته هو */
-        var incomplete = /(?:\b(?:a|an|the|of|to|and|or|than|with|for|by|in|on|at|from|into|over|under|between),?|[,\-])$/i;
-        var prevChoice = current.choices[current.choices.length - 2] || "";
-        var lastChoice = current.choices[current.choices.length - 1] || "";
-        if (incomplete.test(prevChoice) && !incomplete.test(lastChoice) &&
-            !CHOICE_RE.test(line) && !QUESTION_RE.test(line)) {
-          current.choices[current.choices.length - 2] = /-$/.test(prevChoice)
-            ? prevChoice + parts[0] : clean(prevChoice + " " + parts[0]);
-          return true;
-        }
-        return false;
-      }
-      if (parts.length !== 2) return false;
-      var left = current.choices.length - 2, right = current.choices.length - 1;
-      [left, right].forEach(function (idx, k) {
-        var prev = current.choices[idx] || "";
-        current.choices[idx] = /-$/.test(prev)
-          ? prev + parts[k] : clean(prev + " " + parts[k]);
-      });
-      return true;
-    }
-    function flushTF() {
-      if (!pendingTF) return;
-      var m = pendingTF.text.match(/\b(True|False)\b/i);
-      if (m) {
-        var stmt = clean(pendingTF.text.replace(/\b(True|False)\b/i, " "));
-        if (stmt.length > 3) {
-          questions.push({ text: stmt, choices: ["True", "False"], type: "objective",
-            correctIndex: /^true$/i.test(m[1]) ? 0 : 1,
-            number: pendingTF.number || 0, section: currentSection });
-        }
-      }
-      pendingTF = null;
-    }
     for (var li = 0; li < lines.length; li++) {
-      var line = lines[li].replace(/^\|\s*/, "").replace(/([a-hA-H])¢\)/g, "$1)").replace(/(^|\s)[©¢]\)/g, "$1c)").replace(/^Al\./, "A1.");
-      if (/^(?:JN\s+)?DELTA\s*UNIVERSITY/i.test(line) || /^VOR SCIENCE/i.test(line)) continue;
-      if (/^Fundamentals of Nursing.*Page \d+ of \d+/i.test(line)) continue;
-      if (/DELTA\s+UNIVERSITY|FOR\s+SCIENCE\s+AND\s+TECHNOLOGY|FACULTY OF NURSING/i.test(line) &&
-          line.length < 120 && !QUESTION_RE.test(line)) continue;
-      line = line.replace(/\s*\|?\s*\S{0,4}DELTA\s+UNIVERSITY[\s\S]*$/i, "").trim();
-      if (!line) continue;
-      if (/^[-_—–=·.\s]{8,}$/.test(line)) continue; /* سطور إجابة منقطة في الشيت */
-      if (/^(?:Electrical Circuits Analysis\s+Sheet|Sheet)$/i.test(line)) continue;
-      if (/^\d{1,4}$/.test(line)) continue; /* رقم صفحة لوحده */
-      if (/^\d+\s*\|\s*P\s*a\s*g\s*e$/i.test(line)) continue; /* تذييل صفحة */
-      if (/^LECTURE\s+\d+\s+OF\s+\d+/i.test(line)) { pushCurrent(); flushTF(); sectionKind = ""; continue; }
-      if (/^\d+\s*MCQ\b/i.test(line) || /^Lecture\s+\d+\b.*\bMCQ\b/i.test(line)) continue;
-      if (/^Contents\b/i.test(line) || /^Lectures\s+MCQ\b/i.test(line)) continue;
-      /* عنوان الملف نفسه («Lecture 10 — Model Answer Key») مش مفتاح إجابات
-         في آخر الملف؛ لو اعتبرناه مفتاحًا الملف كله بيضيع. */
-      if (KEY_HEADER_RE.test(line) && line.length < 100 &&
-          !/lecture|sheet|questions?\s*\+|model answers\b/i.test(line) &&
-          (/^(?:final\s+)?(?:answer|solutions?)\s*key\b/i.test(line) ||
-           /^(?:مفتاح|نموذج)\s*الإجاب/i.test(line) ||
-           /^Q#\s+Choice/i.test(line) || /الإجابات\s*الصحيحة\s*[:：]?$/i.test(line))) {
-        inKey = true; continue;
-      }
-      if (inKey) {
-        if (/^\s*\d{1,4}\s*[\).]\s*(?:q|question|سؤال)\s*[:：]/i.test(line)) inKey = false;
-        else { keyLines.push(line); continue; }
-      }
+      var line = lines[li];
+      if (KEY_HEADER_RE.test(line) && line.length < 100) { inKey = true; continue; }
+      if (inKey) { keyLines.push(line); continue; }
       if (FOOTER_RE.test(line)) continue;
-      if (/^revision\s*[:：]?$/i.test(stripMarks(line))) {
-        /* قسم Revision: أسئلة مقالية والقوائم اللي تحتها إجابات نموذجية */
-        pushCurrent(); flushTF(); inEssayAnswer = false;
-        currentSection = "Revision"; sectionKind = "essayList"; justSection = false;
-        continue;
-      }
-      if (isSectionHeaderLine(line)) {
-        /* عنوان متسرب في نص سؤال اختياري (بين اختياراته): يتخطى بس،
-           والاختيار الحقيقي اللي بعده يكمل السؤال نفسه */
-        if (current && current.choices.length &&
-            !/essay\s+writing|composition/i.test(line) &&
-            [lines[li + 1], lines[li + 2]].some(function (n) {
-              return n && (CHOICE_RE.test(n) || splitInlineChoices(n));
-            })) continue;
-        pushCurrent(); flushTF(); inEssayAnswer = false;
-        currentSection = stripMarks(line); justSection = true;
-        sectionKind = /essay\s+writing|composition|^writing$/i.test(line) ? "essayWriting"
-          : /mcqs?|multiple\s*choice/i.test(line) ? "mcq"
-          : /essay|short answer/i.test(line) ? "essay"
-          : /true/i.test(line) ? "tf" : "mcq";
-        continue;
-      }
-      if (SECTION_RE.test(line)) {
-        pushCurrent(); flushTF(); inEssayAnswer = false;
-        currentSection = stripMarks(line); justSection = true;
-        sectionKind = /essay\s+writing|composition/i.test(line) ? "essayWriting"
-          : /mcqs?|multiple\s*choice/i.test(line) ? "mcq"
-          : /essay|short answer|مقال/i.test(line) ? "essay"
-          : /true\s*(?:\/|or|and|&)?\s*false/i.test(line) ? "tf"
-          : /multiple\s*choice|mcqs?/i.test(line) ? "mcq" : "";
-        continue;
-      }
-      if (/^No\.?\s+Statement\s+Answer/i.test(line)) { sectionKind = "tf"; continue; }
-      if (sectionKind === "tf" && QUESTION_RE.test(line) &&
-          !/\b(?:true|false)\b/i.test(line)) {
-        var looksMcq = false, choiceAhead = 0;
-        for (var ahead = li + 1; ahead < lines.length && ahead <= li + 3; ahead++) {
-          if (splitInlineChoices(lines[ahead])) looksMcq = true;
-          else if (CHOICE_RE.test(lines[ahead])) choiceAhead++;
-        }
-        if (choiceAhead >= 2) looksMcq = true;
-        if (looksMcq) { flushTF(); sectionKind = "mcq"; }
-      }
-      if (sectionKind === "tf") {
-        var tfm = line.match(/^(?:[A-Za-z]?(\d{1,3})\s*[\).\-:]\s*|[A-Za-z]?(\d{1,3})\s+|[a-z]\s+)(.+)$/);
-        if (tfm) { if (!tfm[1]) tfm[1] = tfm[2]; tfm[2] = tfm[3]; }
-        if (tfm && tfm[2].length > 3 && !CHOICE_RE.test(line)) {
-          flushTF();
-          pendingTF = { number: tfm[1] ? parseInt(tfm[1], 10) : 0, text: tfm[2] };
-        } else if (pendingTF) {
-          pendingTF.text = clean(pendingTF.text + " " + line);
-        }
-        continue;
-      }
-      var ansHead = line.match(/^(?:Answer|Solution|Model answer)\s*[:：]\s*(.*)$/i);
-      if (ansHead && current && (sectionKind === "essay" || !current.choices.length ||
-          (current.qStyle && (ansHead[1].length === 0 || ansHead[1].length > 25)))) {
-        /* سؤال Q: مقالي وإجابته النموذجية بعده: أجزاء (a)/(b) في نص السؤال
-           مش اختيارات، والإجابة والترجمة ما يدخلوش الامتحان */
-        if (current.qStyle) { current.kind = "essay"; current.choices = []; current.choiceLabels = []; }
-        inEssayAnswer = true; continue;
-      }
-      if (inEssayAnswer) {
-        /* ترقيم الشيتات ممكن ينقص رقم أو يكرره (Sheet 7: مفيش 12 و14 مكررة):
-           أي سؤال Q: مرقّم أو عنوان PART ينهي إجابة اللي قبله. */
-        var isNextQ = /^\s*\d{1,4}\s*[\).]\s*(?:q|question|سؤال)\s*[:：]/i.test(line) ||
-          SECTION_RE.test(line) || isSectionHeaderLine(line) ||
-          (sectionKind === "essayWriting" && CHOICE_RE.test(line) &&
-           LETTER_TO_INDEX[String(line.match(CHOICE_RE)[1]).toLowerCase()] <= 3);
-        if (!isNextQ) continue;
-        inEssayAnswer = false;
-      }
-      if (justSection && sectionKind !== "essayWriting" && line.length < 60 &&
-          !QUESTION_RE.test(line) && !QUESTION_WORD_RE.test(line) &&
+      if (SECTION_RE.test(line)) { currentSection = stripMarks(line); justSection = true; continue; }
+      if (justSection && !QUESTION_RE.test(line) && !QUESTION_WORD_RE.test(line) &&
           !CHOICE_RE.test(line)) {
         currentSection = clean(currentSection + " " + stripMarks(line));
         continue;
@@ -505,132 +234,38 @@
       justSection = false;
 
       var ans = line.match(ANSWER_RE);
-      if (ans && current) { current.hasAnswerLine = true; applyAnswerText(current, ans[1]); continue; }
+      if (ans && current) { applyAnswerText(current, ans[1]); continue; }
 
-      if (sectionKind === "essayWriting") {
-        var promptM = line.match(CHOICE_RE);
-        if (promptM && LETTER_TO_INDEX[String(promptM[1]).toLowerCase()] <= 3 &&
-            promptM[3].length > 15) {
-          /* A-/B-/C-/D- موضوعات مقال، والمقال النموذجي اللي بعدها إجابة
-             ما تدخلش الامتحان ولا اختيارات السؤال اللي قبل القسم */
-          newQuestion(promptM[3], 0);
-          current.kind = "essay"; current.qStyle = true;
-          if (/[؟?.]\s*$/.test(promptM[3]) && promptM[3].length > 60) inEssayAnswer = true;
-          continue;
-        }
-        if (current && current.kind === "essay" && !inEssayAnswer) {
-          current.text = clean(current.text + " " + line);
-          if (/[؟?.]\s*$/.test(line)) inEssayAnswer = true;
-          continue;
-        }
-        if (!current) continue; /* فقرة مقال نموذجي من غير موضوع */
-      }
       var choice = line.match(CHOICE_RE);
       var inline = splitInlineChoices(line);
-      if (inline && inline.length >= 2 && current &&
+      if (inline && inline.length >= 2 && current && current.choices.length === 0 &&
           !QUESTION_RE.test(line)) {
         inline.forEach(function (c) {
           current.choices[c.index] = c.text;
           current.choiceLabels[c.index] = c.label || "";
-          if (c.marked) { current.correctIndex = c.index; current.markedIndices[c.index] = true; }
+          if (c.marked) { current.correctIndex = c.index; current.markedIndices.push(c.index); }
         });
-        continue;
-      }
-      if (choice && current && current.choices.length === 0 &&
-          (!current.text || current.kind === "essay" || /^\([a-h]\)/i.test(current.text)) &&
-          /^(?:find|calculate|determine|how|what|obtain|compute|solve)/i.test(choice[3])) {
-        /* أجزاء مسألة (a)/(b)/(c) مش اختيارات: «4.» ثم a. Find… b. Find… */
-        current.kind = "essay";
-        current.text = clean((current.text ? current.text + " " : "") +
-          "(" + String(choice[1]).toLowerCase() + ") " + stripMarks(choice[3]));
-        continue;
-      }
-      if (choice && current && LETTER_TO_INDEX[String(choice[1]).toLowerCase()] != null &&
-          LETTER_TO_INDEX[String(choice[1]).toLowerCase()] < current.choices.length &&
-          current.choices[LETTER_TO_INDEX[String(choice[1]).toLowerCase()]] &&
-          cleanChoiceText(choice[3]).length > 40 &&
-          cleanChoiceText(choice[3]) !== cleanChoiceText(current.choices[LETTER_TO_INDEX[String(choice[1]).toLowerCase()]])) {
-        /* حرف اختيار بيتكرر من الأول (A بعد A-D) = قسم/موضوع جديد،
-           مش تعديل لاختيار السؤال الحالي: ما نكتبش فوق الاختيار */
-        pushCurrent(); inEssayAnswer = false;
-        newQuestion(choice[3], 0);
-        current.kind = "essay"; current.qStyle = true;
         continue;
       }
       if (choice && current && LETTER_TO_INDEX[String(choice[1]).toLowerCase()] != null &&
           LETTER_TO_INDEX[String(choice[1]).toLowerCase()] <= current.choices.length + 1 &&
           current.choices.length < 8) {
         var idx = LETTER_TO_INDEX[String(choice[1]).toLowerCase()];
-        current.choices[idx] = cleanChoiceText(choice[3]);
+        current.choices[idx] = clean(choice[3]);
         current.choiceLabels[idx] = choice[1] + choice[2];
-        if (isMarked(line)) { current.correctIndex = idx; current.markedIndices[idx] = true; }
+        if (isMarked(line)) { current.correctIndex = idx; current.markedIndices.push(idx); }
         continue;
       }
 
-      var qHead = line.match(/^\uE001?\s*Question\s*\((\d{1,3})\)\s*:\s*(.*)$/i);
-      if (qHead) {
-        var headRest = stripMarks(qHead[2] || "");
-        var headMarks = headRest.match(/\((\d+)\s*marks?\)/i);
-        var nextLine = lines[li + 1] || "";
-        pushCurrent(); flushTF(); inEssayAnswer = false;
-        currentSection = "Question (" + qHead[1] + ")";
-        if (/choose|اختر/i.test(headRest) || QUESTION_RE.test(nextLine)) {
-          sectionKind = "mcq"; pendingEssayMarks = 0;
-        } else {
-          /* سؤال مقالي بعنوان مرقّم والسؤال نفسه في السطر اللي بعده:
-             «Question (2): (5 MARKS)» ثم «Using Nodal analysis…» */
-          sectionKind = "essay";
-          pendingEssayMarks = headMarks ? parseInt(headMarks[1], 10) : 0;
-          var stmt = headRest.replace(/\(\d+\s*marks?\)/ig, "").trim();
-          if (stmt.length > 10) newQuestion(stmt, 0);
-        }
-        continue;
-      }
-      var bareQ = line.match(/^\s*(\d{1,4})\s*[\).]\s*$/);
-      if (bareQ) {
-        /* «4.» لوحدها والأجزاء a/b/c في الأسطر اللي بعدها */
-        newQuestion("", parseInt(bareQ[1], 10));
-        current.kind = "essay"; current.qStyle = true;
-        continue;
-      }
       var qm = line.match(QUESTION_RE);
-      if (qm && qm[2].length > 2) {
-        /* عنوان قسم مرقّم والسؤال اللي بعده مرقّم من جديد (1.):
-           «8. Norton's theorem» ثم «1. Find Norton…» — العنوان قسم */
-        var afterHeading = (lines[li + 1] || "").match(QUESTION_RE);
-        if (isTopicHeadingText(qm[2]) && afterHeading) {
-          pushCurrent(); flushTF(); inEssayAnswer = false;
-          currentSection = stripMarks(qm[2]); sectionKind = "";
-          continue;
-        }
-        /* عنوان ملزوق في أول السؤال في نفس السطر:
-           «8. Norton's theorem 1. Find Norton…» */
-        var joined = qm[2].match(/^(.{3,70}?)\s+(\d{1,4})\s*[\).]\s+(.+)$/);
-        if (joined && isTopicHeadingText(joined[1])) {
-          pushCurrent(); flushTF(); inEssayAnswer = false;
-          currentSection = stripMarks(joined[1]); sectionKind = "";
-          newQuestion(joined[3], parseInt(joined[2], 10));
-          continue;
-        }
-        /* عنوان قسم مرقّم («1. KVL & KCL») والسؤال اللي بعده بنفس الرقم:
-           العنوان قسم مش سؤال، والسؤال الحقيقي هو اللي بعده */
-        var nextQ = (lines[li + 1] || "").match(QUESTION_RE);
-        if (nextQ && parseInt(nextQ[1], 10) === parseInt(qm[1], 10) &&
-            isTopicHeadingText(qm[2])) {
-          pushCurrent(); flushTF(); currentSection = stripMarks(qm[2]).replace(/^[:：\-\s]+/, "");
-          sectionKind = ""; continue;
-        }
-        newQuestion(qm[2], parseInt(qm[1], 10));
-        if (/^\s*(?:q|question|سؤال)\s*[:：]/i.test(qm[2])) current.qStyle = true;
-        continue;
-      }
+      if (qm && qm[2].length > 2) { newQuestion(qm[2], parseInt(qm[1], 10)); continue; }
       var sm = line.match(QUESTION_WORD_RE);
       if (sm) {
         newQuestion(line.replace(/^(?:سؤال|question)\s*\d*\s*[:：\-]?\s*/i, ""),
                     sm[1] ? parseInt(sm[1], 10) : 0);
         continue;
       }
-      if (!current && line.length > 3) { newQuestion(line); if (sectionKind !== "essay") current.explicit = false; continue; }
+      if (!current && line.length > 3) { newQuestion(line); current.explicit = false; continue; }
       if (current && current.choices.length === 0) {
         // تكملة نص السؤال أو اختيارات في نفس السطر
         var inl2 = splitInlineChoices(line);
@@ -638,20 +273,14 @@
           inl2.forEach(function (c) {
             current.choices[c.index] = c.text;
             current.choiceLabels[c.index] = c.label || "";
-            if (c.marked) { current.correctIndex = c.index; current.markedIndices[c.index] = true; }
+            if (c.marked) { current.correctIndex = c.index; current.markedIndices.push(c.index); }
           });
         } else {
           current.text = clean(current.text + " " + line);
         }
         continue;
       }
-      if (current && current.choices.length >= 4 && line.length > 80 &&
-          nextChoiceIndex(li) < 0) {
-        /* فقرة قراءة/مقال بعد سؤال مكتمل الاختيارات: مش تكملة اختيار */
-        pushCurrent(); continue;
-      }
       if (current && current.choices.length >= 1 && line.length > 0) {
-        if (appendColumnWrap(line)) continue;
         var nxt = nextChoiceIndex(li);
         if (nxt > 0) { appendToLastChoice(line); continue; }
         if (nxt === 0 && current.choices.length >= 2 &&
@@ -663,14 +292,12 @@
         appendToLastChoice(line);
       }
     }
-    pushCurrent(); flushTF();
+    pushCurrent();
 
     if (keyLines.length) parseAnswerKey(keyLines.join("\n"), questions);
-    var out = questions.filter(function (q) {
-      return q.text && (q.type === "essay" || q.choices.length >= 2);
-    });
+    questions.forEach(function (q) { delete q.sourceNumber; });
+    var out = questions.filter(function (q) { return q.text && q.choices.length >= 2; });
     out.skippedEssay = skippedEssay;
-    out.essayCount = out.filter(function (q) { return q.type === "essay"; }).length;
     return out;
   }
 
@@ -717,8 +344,8 @@
         var m = answerCell.match(ANSWER_RE);
         applyAnswerText(q, m ? m[1] : answerCell);
       }
-      if (q.text && q.choices.length >= 2) { q.type = "objective"; out.push(q); }
-      else if (q.text) { q.type = "essay"; q.choices = []; q.correctIndex = -1; out.push(q); }
+      if (q.text && q.choices.length >= 2) out.push(q);
+      else if (q.text) out.skippedEssay = (out.skippedEssay || 0) + 1;
     });
     out.skippedEssay = out.skippedEssay || 0;
     return out;
@@ -731,10 +358,8 @@
       var q = {
         text: stripMarks(item.text || item.question || item.title || ""),
         choices: choices.map(function (c) { return stripMarks(typeof c === "string" ? c : (c.text || c.label || "")); }).filter(Boolean),
-        correctIndex: -1,
-        type: item.type === "essay" ? "essay" : "objective"
+        correctIndex: -1
       };
-      if (Number(item.marks) > 0) q.marks = Number(item.marks);
       if (Number(item.number || item.sourceNumber) > 0) q.number = Number(item.number || item.sourceNumber);
       if (Array.isArray(item.choiceLabels)) q.choiceLabels = item.choiceLabels.map(String);
       if (item.section) q.section = stripMarks(item.section);
@@ -745,14 +370,8 @@
       choices.forEach(function (c, i) { if (c && typeof c === "object" && c.correct) q.correctIndex = i; });
       return q;
     });
-    arr2.forEach(function (q) {
-      if (q.type === "essay" || q.choices.length < 2) {
-        q.type = "essay"; q.choices = []; q.correctIndex = -1;
-      }
-    });
-    var out = arr2.filter(function (q) { return q.text; });
+    var out = arr2.filter(function (q) { return q.text && q.choices.length >= 2; });
     out.skippedEssay = arr2.length - out.length;
-    out.essayCount = out.filter(function (q) { return q.type === "essay"; }).length;
     return out;
   }
 
@@ -878,13 +497,13 @@
             if (FILL_OPS.indexOf(f) >= 0 && isHighlightRgb(fill, alpha) &&
                 w >= 8 && h >= 4 && h <= 70) {
               out.push({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, kind: "highlight" });
-            } else if (FILL_OPS.indexOf(f) >= 0 && w >= 7 && h > 0 && h <= 2.2 &&
-                       !isHighlightRgb(fill, alpha) && !isMarkRgb(fill)) {
-              /* خط الكسر نفسه: مستطيل رفيع غامق بين البسط والمقام */
-              out.push({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, kind: "fraction" });
-            } else if (FILL_OPS.indexOf(f) >= 0 && isMarkRgb(fill) &&
-                       w >= 15 && h > 0 && h <= 3.5) {
-              out.push({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, kind: "underline" });
+            } else if (FILL_OPS.indexOf(f) >= 0 && w >= 7 && h > 0 && h <= 3.5 &&
+                       !isHighlightRgb(fill, alpha)) {
+              /* خط رفيع أي لون (حتى أسود): تسطير إجابة أو خط كسر.
+                 الموضع بالنسبة للنص هو اللي يفرّق بينهم بعدين. */
+              out.push({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, kind: "line" });
+            } else if (STROKE_OPS.indexOf(f) >= 0 && w >= 15 && h > 0 && h <= 3.5) {
+              out.push({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, kind: "line" });
             } else if (STROKE_OPS.indexOf(f) >= 0 && isMarkRgb(stroke) &&
                        w >= 25 && h >= 8 && h <= 50) {
               out.push({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, kind: "circle" });
@@ -900,89 +519,6 @@
   }
 
   /* تعليقات التظليل/الخط/الدائرة من برامج PDF (Acrobat وغيره) */
-  /* مستطيلات الصور المضمّنة في صفحة PDF (رسمة دايرة/شكل/جدول):
-     الصورة بتترسم في مربع الوحدة تحت مصفوفة التحويل الحالية */
-  function pdfImageRects(fnArray, argsArray, OPS, pageW, pageH) {
-    if (!fnArray || !OPS) return [];
-    var ctm = [1, 0, 0, 1, 0, 0], stack = [], out = [];
-    function mul(m, n) {
-      return [m[0] * n[0] + m[1] * n[2], m[0] * n[1] + m[1] * n[3],
-              m[2] * n[0] + m[3] * n[2], m[2] * n[1] + m[3] * n[3],
-              m[4] * n[0] + m[5] * n[2] + n[4], m[4] * n[1] + m[5] * n[3] + n[5]];
-    }
-    var IMG_OPS = [OPS.paintImageXObject, OPS.paintInlineImageXObject,
-                   OPS.paintImageMaskXObject, OPS.paintJpegXObject].filter(function (x) { return x != null; });
-    for (var i = 0; i < fnArray.length; i++) {
-      var f = fnArray[i], a = argsArray[i];
-      if (f === OPS.save) stack.push(ctm.slice());
-      else if (f === OPS.restore) { var sv = stack.pop(); if (sv) ctm = sv; }
-      else if (f === OPS.transform && a) ctm = mul(a, ctm);
-      else if (IMG_OPS.indexOf(f) >= 0) {
-        var pts = [[0,0],[1,0],[0,1],[1,1]].map(function (pt) {
-          return [ctm[0]*pt[0] + ctm[2]*pt[1] + ctm[4],
-                  ctm[1]*pt[0] + ctm[3]*pt[1] + ctm[5]];
-        });
-        var xs = pts.map(function (pt) { return pt[0]; });
-        var ys = pts.map(function (pt) { return pt[1]; });
-        var r = { x1: Math.min.apply(null, xs), y1: Math.min.apply(null, ys),
-                  x2: Math.max.apply(null, xs), y2: Math.max.apply(null, ys) };
-        var w = r.x2 - r.x1, h = r.y2 - r.y1;
-        /* تجاهل أيقونات صغيرة وخلفية الصفحة الكاملة */
-        if (w >= 40 && h >= 30 && !(pageW && pageH && w > pageW * 0.92 && h > pageH * 0.92)) out.push(r);
-      }
-    }
-    return out;
-  }
-
-  /* صور الشكل بس: اللوجو في الترويسة أعلى الصفحة وأي صورة متكررة
-     بنفس المكان في صفحات كتير (لوجو/علامة مائية) مش صورة سؤال.
-     إحداثيات PDF أصلها أسفل الشمال، فأعلى الصفحة y كبير. */
-  function filterFigureRects(rectsByPage, pageSizes) {
-    var pages = Array.isArray(rectsByPage) ? rectsByPage : [];
-    var sizes = Array.isArray(pageSizes) ? pageSizes : [];
-    var seen = {};
-    pages.forEach(function (rects) {
-      var keys = {};
-      (rects || []).forEach(function (r) {
-        var k = [r.x1, r.y1, r.x2, r.y2].map(function (v) {
-          return Math.round(v / 4);
-        }).join(",");
-        if (!keys[k]) { keys[k] = 1; seen[k] = (seen[k] || 0) + 1; }
-      });
-    });
-    var repeatAt = Math.max(2, Math.ceil(pages.length / 2));
-    return pages.map(function (rects, pi) {
-      var pageH = sizes[pi] && sizes[pi].h ? sizes[pi].h : 0;
-      return (rects || []).filter(function (r) {
-        var k = [r.x1, r.y1, r.x2, r.y2].map(function (v) {
-          return Math.round(v / 4);
-        }).join(",");
-        if (pages.length > 1 && seen[k] >= repeatAt) return false;
-        if (pageH && r.y1 > pageH * 0.86) return false; /* ترويسة/لوجو */
-        if (pageH && r.y2 < pageH * 0.045) return false; /* تذييل */
-        return true;
-      }).sort(function (a, b) {
-        return (b.y2 - a.y2) || (a.x1 - b.x1); /* من فوق لتحت = ترتيب الملف */
-      });
-    });
-  }
-  /* كل صورة لأقرب سؤال فوقها في نفس الصفحة (الشكل بييجي تحت سؤاله)،
-     ولو الصورة فوق أول سؤال تروح لأقرب سؤال تحتها. anchors: [{y, q}] */
-  function assignFigureRects(rects, anchors) {
-    var list = (anchors || []).filter(function (a) { return a && a.q; });
-    if (!list.length) return [];
-    return (rects || []).map(function (r) {
-      var above = null, below = null;
-      list.forEach(function (a) {
-        var d = a.y - r.y2;
-        if (d >= -6 && (!above || d < above.d)) above = { q: a.q, d: d };
-        if (d < -6 && (!below || -d < below.d)) below = { q: a.q, d: -d };
-      });
-      var pick = above || below;
-      return pick ? { q: pick.q, rect: r } : null;
-    }).filter(Boolean);
-  }
-
   function pdfAnnotationRects(annotations) {
     var out = [];
     (annotations || []).forEach(function (ann) {
@@ -994,7 +530,7 @@
           var ys = [quads[i + 1], quads[i + 3], quads[i + 5], quads[i + 7]];
           out.push({ x1: Math.min.apply(null, xs), y1: Math.min.apply(null, ys),
                      x2: Math.max.apply(null, xs), y2: Math.max.apply(null, ys),
-                     kind: "highlight" });
+                     kind: ann.subtype === "Underline" ? "underline" : "highlight" });
         }
       } else if (ann.rect && ann.rect.length === 4) {
         out.push({ x1: Math.min(ann.rect[0], ann.rect[2]),
@@ -1014,7 +550,7 @@
     return rects.some(function (r) {
       var overlap = Math.min(x + w, r.x2) - Math.max(x, r.x1);
       if (overlap < Math.min(w * 0.3, 6)) return false;
-      if (r.kind === "underline") return y >= r.y2 - 2 && y <= r.y2 + 9;
+      if (r.kind === "underline" || r.kind === "line") return y >= r.y2 - 1 && y <= r.y2 + 4 && (r.x2 - r.x1) >= 12;
       return y >= r.y1 - 2 && y <= r.y2 + 1;
     });
   }
@@ -1024,26 +560,6 @@
      النص بترتيب y بس، الكسر والأس يتفردوا ويتبهدلوا. هنا نرجّع البنية:
      \(\frac{dy}{dx}\) و x^{3} و e^{y} و y_{p}، مع مسافات الأصل. */
   function pdfItemsToLines(items, markRects) {
-    /* خط أسود رفيع تحت اختيار (إجابة معلّمة بالتسطير) شكله زي خط
-       الكسر بالضبط. الفرق: التسطير تحته مفيش نص، وخط الكسر تحته
-       مقام. نعيد تصنيفه قبل تعليم النص. */
-    var rects = (markRects || []).map(function (r) {
-      if (!r || r.kind !== "fraction") return r;
-      var w = r.x2 - r.x1;
-      if (w < 12 || w > 240) return r;
-      var above = false, below = false;
-      (items || []).forEach(function (item) {
-        if (!item || !String(item.str || "").trim()) return;
-        var x = item.transform[4], y = item.transform[5];
-        var overlap = Math.min(x + Math.max(item.width || 0, 1), r.x2) - Math.max(x, r.x1);
-        if (overlap < 4) return;
-        if (y >= r.y2 - 1 && y <= r.y2 + 10) above = true;
-        if (y >= r.y1 - 17 && y < r.y1 - 2) below = true;
-      });
-      return above && !below
-        ? { x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, kind: "underline" } : r;
-    });
-    markRects = rects;
     var raw = (items || []).filter(function (item) {
       return item && String(item.str || "").trim();
     }).map(function (item) {
@@ -1199,7 +715,7 @@
         /* خط كسر مرسوم فعلًا بين البسط والمقام هو الدليل الأقوى،
            وبيمنع ربط مقام اختيار ببسط الاختيار اللي بعده */
         var bar = (markRects || []).filter(function (r) {
-          return r.kind === "fraction" && upper.y > r.y2 && lower.y < r.y1 &&
+          return (r.kind === "fraction" || r.kind === "line") && upper.y > r.y2 && lower.y < r.y1 &&
             upper.y - r.y2 <= 13 && r.y1 - lower.y <= 13 &&
             Math.min(upper.x2, r.x2) - Math.max(upper.x1, r.x1) > 2 &&
             Math.min(lower.x2, r.x2) - Math.max(lower.x1, r.x1) > 2;
@@ -1253,16 +769,13 @@
       line.segs.forEach(function (seg) {
         if (prev) {
           var gap = arabic ? prev.x1 - seg.x2 : seg.x1 - prev.x2;
-          if (gap > 28 && !/\s$/.test(out)) out += "\t";
-          else if ((gap > 1.4 || /^[+\-−=]/.test(seg.rendered)) && !/\s$/.test(out)) out += " ";
+          if ((gap > 1.4 || /^[+\-−=]/.test(seg.rendered)) && !/\s$/.test(out)) out += " ";
         }
-        /* العلامة مكانها عند المقطع المعلّم نفسه، مش أول السطر:
-           سطر اختيارات واحد فيه (a)..(d) والمسطّر واحد منهم بس */
-        out += (seg.marked ? HIGHLIGHT_MARK : "") + seg.rendered;
+        out += seg.rendered;
         prev = seg;
       });
-      out = out.replace(/ {2,}/g, " ").trim();
-      return out;
+      out = out.replace(/[ \t]+/g, " ").trim();
+      return line.segs.some(function (s) { return s.marked; }) ? HIGHLIGHT_MARK + out : out;
     }).filter(Boolean);
   }
 
@@ -1380,249 +893,17 @@
   }
 
 
-  /* دمج OCR مع طبقة النص — طبقة النص هي الأساس النظيف:
-     السؤال و٣ اختيارات منها بنصها الصح، وOCR يملأ بس الخانة الناقصة
-     (الاختيار الصح المتظلل بالأصفر بره طبقة النص) بنصه بعد التنظيف.
-     العكس (OCR أساس) كان بيبوّظ الاختيارات: حروف متسربة «b)» و«==) d)»
-     وكلمات ناقصة حرف واختيارات ضايعة في العمودين.
-     المحاذاة برقم ترتيب الاختياري (نفس ترتيب الملف) وبالتشابه معًا،
-     فحتى لو OCR لخبط سؤال، مكانه في التسلسل يربطه بنسخته النظيفة. */
-  function mergeOcrQuestions(ocrQuestions, textQuestions) {
-    function isTf(q) {
-      return q && q.choices && q.choices[0] === "True" && q.choices[1] === "False";
-    }
-    function isMcq(q) { return q && q.type !== "essay" && !isTf(q); }
-    function words(q) {
-      return clean(q && q.text).toLowerCase().replace(/[^a-z0-9\u0600-\u06FF ]/g, " ")
-        .split(/\s+/).filter(function (w) { return w.length > 2 || /\d/.test(w); }); /* الأرقام تفرق: Type 1 غير Type 2 */
-    }
-    function similarity(a, b) {
-      var wa = words(a), wb = {};
-      words(b).forEach(function (w) { wb[w] = true; });
-      if (!wa.length) return 0;
-      var hit = wa.filter(function (w) { return wb[w]; }).length;
-      return hit / Math.min(wa.length, Object.keys(wb).length || wa.length);
-    }
-    function clone(q) { return JSON.parse(JSON.stringify(q)); }
-    /* اختيار OCR قد يحمل جواه اختيارات تانية بحروفها:
-       «F=Cx9/5+32 V Cc. F=(F-32)x5/9 D. F=C-32» = b وc وd في خانة واحدة */
-    function expandEmbedded(choices) {
-      var out = [];
-      (choices || []).forEach(function (choice) {
-        var t = String(choice || "");
-        var parts = t.split(/\s+(?=[A-Ha-h©¢]\s*[\)\]\.]\s+\S)/);
-        if (parts.length > 1 && parts.every(function (x) { return cleanChoiceText(x); })) {
-          parts.forEach(function (x) { out.push(cleanChoiceText(x)); });
-        } else out.push(cleanChoiceText(t));
-      });
-      return out;
-    }
-    function cleanOcrMcq(q) {
-      var out = clone(q);
-      out.choices = expandEmbedded(q.choices);
-      /* خانات فاضية/زبالة في النص تتشال بس لو بعدها اختيارات حقيقية،
-         عشان ترتيب a-d ما يتلخبطش */
-      while (out.choices.length && isGarbageChoice(out.choices[out.choices.length - 1])) {
-        out.choices.pop();
-      }
-      return out;
-    }
-    var ocr = (ocrQuestions || []).slice();
-    var text = (textQuestions || []).slice();
-    var ocrMcq = ocr.filter(isMcq), textMcq = text.filter(isMcq);
-    var ocrTf = ocr.filter(isTf), textTf = text.filter(isTf);
-    var usedText = {}, usedOcrMcq = {}, usedTextTf = {};
-
-    function matchTextMcq(ocrQ, ocrPos) {
-      /* نفس الترتيب في الملف هو أقوى إشارة لما العددين متقاربين */
-      var samePos = textMcq[ocrPos];
-      if (samePos && !usedText[text.indexOf(samePos)] &&
-          (similarity(ocrQ, samePos) > 0.25 ||
-           Math.abs(ocrMcq.length - textMcq.length) <= 2)) {
-        return samePos;
-      }
-      var best = null, bestScore = 0.35;
-      textMcq.forEach(function (t) {
-        if (usedText[text.indexOf(t)]) return;
-        var score = similarity(ocrQ, t);
-        if (score > bestScore) { bestScore = score; best = t; }
-      });
-      return best;
-    }
-    function buildMcq(textQ, ocrQ) {
-      var donor = ocrQ ? cleanOcrMcq(ocrQ) : null;
-      if (!textQ) return donor;
-      var base = clone(textQ);
-      var labels = Array.isArray(base.choiceLabels) ? base.choiceLabels : [];
-      var labelIdx = labels.map(function (l) {
-        return LETTER_TO_INDEX[String(l || "").charAt(0).toLowerCase()];
-      }).filter(function (i) { return i != null; });
-      /* اختيارات OCR الزيادة عن خانات النص (عنوان متسرب + الاختيار الحقيقي)
-         ما تزودش خانة خامسة؛ الحقيقي منها يملأ الخانة الناقصة تحت */
-      var expected = Math.max(base.choices.length,
-        labelIdx.length ? Math.max.apply(null, labelIdx) + 1 : 0,
-        base.choices.length >= 3 ? 0 : (donor ? donor.choices.length : 0));
-      /* ملف العمودين: ٤ اختيارات a-d دايمًا لما أي مصدر شاف ٤ أو
-         الحروف وصلت لـc والرابع هو المتظلل الناقص */
-      if (expected === 3 && donor && donor.choices.length >= 3 &&
-          base.choices.indexOf("—") < 0 && base.correctIndex < 0) expected = 4;
-      var choices = [];
-      for (var i = 0; i < expected; i++) {
-        var fromText = cleanChoiceText(base.choices[i]);
-        var fromOcr = donor ? cleanChoiceText(donor.choices[i]) : "";
-        choices[i] = (!isGarbageChoice(fromText) && fromText !== "—")
-          ? fromText : fromOcr;
-      }
-      /* OCR على الجهاز قد يرجّع اختيارين بس والصح فيهم مزاح:
-         لو الخانة الناقصة لسه فاضية، دور على نص حقيقي في اختيارات
-         OCR مش موجود في اختيارات النص وحطه فيها */
-      if (donor) {
-        var known = choices.map(function (c) { return c.toLowerCase(); });
-        var extras = donor.choices.map(cleanChoiceText).filter(function (c) {
-          return c && !isGarbageChoice(c) && known.indexOf(c.toLowerCase()) < 0 &&
-            !choices.some(function (x) {
-              return x && similarity({ text: x }, { text: c }) > 0.92;
-            });
-        });
-        for (var j = 0; j < expected && extras.length; j++) {
-          if (isGarbageChoice(choices[j])) choices[j] = extras.shift();
-        }
-      }
-      /* تكملة الاختيار الصح الملفوفة قد تلزق في آخر اختيار OCR:
-         «No additional precautions are needed pressure isolation room…»
-         أولها هو اختيار d النظيف من النص، والباقي تكملة c الناقص. */
-      if (donor) {
-        for (var di = 0; di < expected; di++) {
-          var knownText = cleanChoiceText(textQ.choices[di]);
-          var donorText = cleanChoiceText(donor.choices[di]);
-          if (!knownText || knownText === "—" || !donorText) continue;
-          if (donorText.toLowerCase().indexOf(knownText.toLowerCase()) === 0 &&
-              donorText.length > knownText.length + 3) {
-            var extra = donorText.slice(knownText.length).replace(/^[\s,;:]+/, "");
-            var target = base.correctIndex >= 0 ? base.correctIndex : -1;
-            if (target < 0) {
-              for (var ti2 = 0; ti2 < expected; ti2++) {
-                if (isGarbageChoice(choices[ti2]) || /-$/.test(choices[ti2] || "")) { target = ti2; break; }
-              }
-            }
-            if (target >= 0 && target !== di && extra &&
-                choices[target].toLowerCase().indexOf(extra.toLowerCase()) < 0) {
-              choices[target] = /-$/.test(choices[target])
-                ? choices[target] + extra
-                : clean(choices[target] + " " + extra);
-            }
-          }
-        }
-      }
-      /* اختيار الصح من OCR قد تدخل فيه تكملة اختيار تاني ملفوف
-         («...met to satisfied before lower needs matter some degree...»):
-         شيل أي تسلسل كلمات طويل مشترك مع اختيار نظيف تاني */
-      if (donor && base.correctIndex >= 0 && choices[base.correctIndex]) {
-        var targetWords = choices[base.correctIndex].split(/\s+/);
-        choices.forEach(function (other, oi) {
-          if (oi === base.correctIndex || !other) return;
-          var otherWords = other.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(/\s+/);
-          var norm = targetWords.map(function (w) {
-            return w.toLowerCase().replace(/[^a-z0-9]/g, "");
-          });
-          var bestLen = 0, bestAt = -1;
-          for (var a = 0; a < norm.length; a++) {
-            for (var b = 0; b < otherWords.length; b++) {
-              var len = 0;
-              while (a + len < norm.length && b + len < otherWords.length &&
-                     norm[a + len] && norm[a + len] === otherWords[b + len]) len++;
-              if (len > bestLen) { bestLen = len; bestAt = a; }
-            }
-          }
-          if (bestLen >= 4 && bestAt > 0 && targetWords.length - bestLen >= 3) { /* ما نمسحش الاختيار كله لو شبه اختيار تاني (Type 1/Type 2) */
-            targetWords.splice(bestAt, bestLen);
-            choices[base.correctIndex] = cleanChoiceText(targetWords.join(" "));
-          }
-        });
-      }
-      base.choices = choices;
-      if (base.correctIndex < 0 || base.correctIndex >= expected) {
-        var missing = [];
-        for (var k = 0; k < expected; k++) {
-          if (labelIdx.length && labelIdx.indexOf(k) < 0) missing.push(k);
-          else if (cleanChoiceText(textQ.choices[k]) === "" ||
-                   textQ.choices[k] === "—") missing.push(k);
-        }
-        if (missing.length === 1) base.correctIndex = missing[0];
-        else if (donor && donor.correctIndex >= 0) base.correctIndex = donor.correctIndex;
-      }
-      if (!base.number && donor && donor.number) base.number = donor.number;
-      if (!base.section && donor && donor.section) base.section = donor.section;
-      return base;
-    }
-
-    var out = [], mcqPos = 0, tfPos = 0;
-    ocr.forEach(function (q) {
-      if (isMcq(q)) {
-        var t = matchTextMcq(q, mcqPos);
-        if (t) usedText[text.indexOf(t)] = true;
-        usedOcrMcq[mcqPos] = true;
-        out.push(buildMcq(t, q));
-        mcqPos++;
-      } else if (isTf(q)) {
-        var tt = textTf[tfPos];
-        if (tt && similarity(q, tt) > 0.4) {
-          usedTextTf[tfPos] = true;
-          out.push(clone(tt));
-        } else out.push(clone(q));
-        tfPos++;
-      } else if (q.type === "essay") {
-        var essay = clone(q);
-        essay.text = cleanChoiceText(essay.text) || essay.text;
-        out.push(essay);
-      } else out.push(clone(q));
-    });
-    /* أسئلة طبقة النص اللي OCR فاتها خالص: اختياري يتبني من النص
-       واختياره الناقص يفضل «—» فيترفض في الحفظ بدل ما يدخل غلط،
-       وصح/غلط يدخل بإجابته النظيفة */
-    text.forEach(function (t, ti) {
-      if (usedText[ti] || t.type === "essay") return;
-      if (isTf(t)) {
-        var dupTf = out.some(function (q) { return isTf(q) && similarity(q, t) > 0.8; });
-        if (!dupTf) out.push(clone(t));
-        return;
-      }
-      if (isMcq(t)) {
-        var dup = out.some(function (q) { return isMcq(q) && similarity(q, t) > 0.8; });
-        if (!dup) out.push(buildMcq(t, null));
-      }
-    });
-    return out;
-  }
-
-  /* الدرجة الأساسية للاختياري بس؛ المقالي درجته لوحدها (يدوية من الأدمن)
-     ومفتاحه -2 عشان ما يدخلش في مجموع الاختياري أبدًا. */
   function gradeAnswers(questions, answers, key) {
-    var total = 0, correct = 0, details = [], essayTotal = 0;
-    for (var i = 0; i < questions.length; i++) {
-      var right = (key && typeof key[i] === "number") ? key[i] : -1;
-      if ((questions[i] && questions[i].type === "essay") || right === -2) {
-        if (answers && answers[i] === "\u0000__not_selected__") {
-          details.push({ chosen: -2, correct: -2, ok: false, essay: true, skipped: true });
-          continue;
-        }
-        essayTotal += Number(questions[i] && questions[i].marks) > 0
-          ? Number(questions[i] && questions[i].marks) : 1;
-        details.push({ chosen: -1, correct: -2, ok: false, essay: true });
-        continue;
-      }
-      if (answers && answers[i] === -2) {
-        details.push({ chosen: -2, correct: right, ok: false, skipped: true });
-        continue;
-      }
-      total++;
+    var total = questions.length, correct = 0, details = [];
+    for (var i = 0; i < total; i++) {
       var chosen = (answers && typeof answers[i] === "number") ? answers[i] : -1;
+      var right = (key && typeof key[i] === "number") ? key[i] : -1;
       var ok = chosen >= 0 && chosen === right;
       if (ok) correct++;
       details.push({ chosen: chosen, correct: right, ok: ok });
     }
     return {
-      score: correct, total: total, essayTotal: essayTotal,
+      score: correct, total: total,
       percent: total ? Math.round((correct / total) * 1000) / 10 : 0,
       details: details
     };
@@ -1633,12 +914,10 @@
     HIGHLIGHT_MARK: HIGHLIGHT_MARK,
     parseTextToQuestions: parseTextToQuestions, parseDelimited: parseDelimited,
     rowsToQuestions: rowsToQuestions, jsonToQuestions: jsonToQuestions,
-    pdfHighlightRects: pdfHighlightRects, pdfAnnotationRects: pdfAnnotationRects, pdfImageRects: pdfImageRects,
-    filterFigureRects: filterFigureRects, assignFigureRects: assignFigureRects,
+    pdfHighlightRects: pdfHighlightRects, pdfAnnotationRects: pdfAnnotationRects,
     isPdfItemHighlighted: isPdfItemHighlighted, pdfItemsToLines: pdfItemsToLines,
     escapeHtml: escapeHtml, textDirection: textDirection, choiceLabel: choiceLabel,
     normalizeMathText: normalizeMathText, formatMathHtml: formatMathHtml,
-    mergeOcrQuestions: mergeOcrQuestions, cleanChoiceText: cleanChoiceText,
     gradeAnswers: gradeAnswers
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
