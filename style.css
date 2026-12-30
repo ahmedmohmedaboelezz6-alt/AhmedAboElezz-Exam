@@ -629,3 +629,6 @@ body.dulms-in-exam .resume-banner{display:none}
 .floos-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;margin:10px 0}
 .floos-checks label{display:flex;gap:8px;align-items:center;border:1px solid var(--border);border-radius:12px;padding:10px;cursor:pointer}
 .floos-status-line{font-weight:800}
+
+/* الشكل بالظبط: نقط وسطور فاضية ومسافات السؤال والاختيارات زي الملف */
+.dulms-pr,.dulms-section,.question-section,.dulms-o .dulms-m{white-space:pre-wrap}

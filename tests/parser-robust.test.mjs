@@ -56,3 +56,12 @@ t('tf html','<ol><li>Sky blue <mark>True</mark></li><li>Sky green <mark>False</m
 t('tf roman','I. Sky blue True\nII. Sky green False',2,[0,1]);
 t('mcq braces circled','Q#1: Pick color\n[A] red\n{B} blue ✓\n(C) green\nD- yellow\nQ#2 Pick animal: ① cat ② dog ★ ③ bird',2,[1,1]);
 console.log('parser-hardest ok');
+// الشكل بالظبط: نقط بين الحاجات وسطور فاضية واختيارات رموز بس
+const exact=P.parseTextToQuestions('1. The capital is ............ .\nsecond  line ......\n\nthird ... paragraph\n........................\na) Cairo....\nb) ____________\nc) - - - - -\nd) * * * *\nAnswer: a\n2. Fill ...... blank\n3. Value 3.14 ... 2.71\na) x . . . y\nb) ........\nAnswer: a');
+assert.equal(exact.length,3,'exact count');
+assert.equal(exact[0].text,'The capital is ............ .\nsecond  line ......\n\nthird ... paragraph\n........................','dots/blank lines exact: '+JSON.stringify(exact[0].text));
+assert.deepEqual(exact[0].choices,['Cairo....','____________','- - - - -','* * * *'],'symbol choices exact');
+assert.equal(exact[1].type,'essay','fill blank essay in order');
+assert.equal(exact[2].choices[1],'........','dots choice');
+assert.ok(P.formatMathHtml('a ........ b\n\nc ......').includes('........'),'dots in display html');
+console.log('parser-exact-shape ok');
