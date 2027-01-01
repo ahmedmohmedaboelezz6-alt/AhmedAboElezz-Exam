@@ -2886,11 +2886,30 @@
   function chosenUploadSelection() {
     var mode = radioValue("questionCountMode") || "all";
     var count = mode === "first" ? Math.floor(Number($("questionCountLimit").value) || 0) : 0;
-    return { order: radioValue("questionOrder") || "file", count: count, mode: mode };
+    var range = mode === "range" ? {
+      from: Math.floor(Number($("questionRangeFrom").value) || 0),
+      to: Math.floor(Number($("questionRangeTo").value) || 0)
+    } : null;
+    return { order: radioValue("questionOrder") || "file", count: count,
+      mode: mode, range: range };
+  }
+  function refreshUploadSelectionRows() {
+    var mode = radioValue("questionCountMode") || "all";
+    $("questionCountRow").classList.toggle("hidden", mode !== "first");
+    $("questionRangeRow").classList.toggle("hidden", mode !== "range");
   }
   document.querySelectorAll('input[name="questionCountMode"]').forEach(function (r) {
-    r.onchange = function () {
-      $("questionCountRow").classList.toggle("hidden", radioValue("questionCountMode") !== "first");
+    r.onchange = refreshUploadSelectionRows;
+  });
+  document.querySelectorAll("[data-upload-range]").forEach(function (btn) {
+    btn.onclick = function () {
+      var parts = String(btn.dataset.uploadRange || "").split("-");
+      $("questionRangeFrom").value = parts[0] || "";
+      $("questionRangeTo").value = parts[1] || "";
+      var rangeRadio = document.querySelector(
+        'input[name="questionCountMode"][value="range"]');
+      if (rangeRadio) rangeRadio.checked = true;
+      refreshUploadSelectionRows();
     };
   });
   function refreshStartSelectionRows() {
@@ -4639,6 +4658,11 @@
     if (uploadSelection.mode === "first" && !(uploadSelection.count >= 1)) {
       return toast("اكتب عدد الأسئلة الأول (مثال: 20)", true);
     }
+    if (uploadSelection.mode === "range" &&
+        !(uploadSelection.range.from >= 1 &&
+          uploadSelection.range.to >= uploadSelection.range.from)) {
+      return toast("اكتب نطاق صح من سؤال إلى سؤال، مثال: من 20 إلى 40", true);
+    }
     var button = this;
     var stage = "extract";
     button.disabled = true;
@@ -4692,8 +4716,20 @@
       }
       /* الأسئلة اللي ما اتكشفتش إجابتها ما تدخلش الاختبار، وننبّه بالعدد بس */
       var sanitized = L.sanitizeReadyQuestions(extracted);
+      var uploadRange = uploadSelection.mode === "range"
+        ? L.normalizeQuestionRange(sanitized.ready.length,
+            uploadSelection.range.from, uploadSelection.range.to)
+        : null;
+      if (uploadSelection.mode === "range" && !uploadRange) {
+        $("uploadStatus").textContent = "النطاق من سؤال " +
+          uploadSelection.range.from + " إلى سؤال " + uploadSelection.range.to +
+          " بره أسئلة الملف الجاهزة (" + sanitized.ready.length +
+          " سؤال). عدّل النطاق وارفع تاني.";
+        toast("النطاق بره عدد أسئلة الملف", true);
+        return;
+      }
       var ready = L.selectQuestions(sanitized.ready,
-        uploadSelection.order, uploadSelection.count);
+        uploadSelection.order, uploadSelection.count, null, uploadRange);
       var missing = sanitized.missingAnswer;
       var skippedEssay = extracted.skippedEssay || 0;
       if (!ready.length) {
@@ -4770,6 +4806,10 @@
       if (savedExams.length > 1) notes.push("اتقسم على " + savedExams.length + " أجزاء عشان الحجم");
       notes.push(uploadSelection.order === "shuffle" ? "الترتيب عشوائي" : "الترتيب زي الملف");
       if (uploadSelection.count) notes.push("أول " + readyCount + " سؤال بس");
+      if (uploadSelection.mode === "range") notes.push("من سؤال " +
+        uploadSelection.range.from + " إلى سؤال " +
+        Math.min(uploadSelection.range.to,
+          uploadSelection.range.from + readyCount - 1) + " بس");
       $("uploadStatus").textContent = "اتعمل الاختبار بنجاح ✅ · الظهور: " +
         (visibility === "private" ? "🔒 لنفسك بس"
           : visibility === "specific" ? "👥 ناس معينين (" + visibilityIds.length + ")"
