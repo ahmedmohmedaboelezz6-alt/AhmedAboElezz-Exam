@@ -4293,85 +4293,169 @@
   /* ---------- تحويل إلى أسئلة فاضية ----------
      نفس قارئ الملفات، لكن من غير حفظ امتحان: نشيل correctIndex
      وmodelAnswer وأي علامة إجابة لازقة في النص، ونفتح النتيجة هنا
-     مع زرار تنزيل جوه القسم. */
-  var emptyFile = null, emptyQuestions = [], emptyTitle = "أسئلة فاضية";
+     مع تنزيل HTML/TXT وطباعة ونسخ. اختيار النوع والمدى بيتحسب
+     على ترتيب اختياري ثم صح/غلط ثم مقالي زي الامتحان. */
+  var emptyFile = null, emptyAllQuestions = [], emptyQuestions = [], emptyTitle = "أسئلة فاضية";
   function cleanEmptyText(value) {
     return String(value || "")
+      .replace(/[\uE001]/g, "")
       .replace(/^\s*[✔✓☑★☆●•◆◇■□▲△▼▽►▶→←⬅➡✦✧✪✩✫✬✭✮✯✰*#@]+\s*/u, "")
-      .replace(/\s*[✔✓☑★☆✦✧✪✩✫✬✭✮✯✰]\s*$/u, "")
-      .replace(/\n\s*(?:answer|correct answer|model answer|solution|الإجابة|الاجابة|إجابة|اجابة)\s*[:：-].*$/gim, "")
+      .replace(/\s*[✔✓☑★☆✦✧✪✩✫✬✭✮✯✰]+\s*$/u, "")
+      .replace(/\s*\(\s*(?:correct|right|الإجابة الصحيحة|الصح)\s*\)\s*$/i, "")
+      .replace(/\n\s*(?:correct answer|final answer|answer|model answer|solution|correction|الإجابة|الاجابة|إجابة|اجابة|الحل|التصحيح)\s*[:：-].*$/gim, "")
+      .replace(/^\s*(?:correct answer|final answer|answer|model answer|solution|correction|الإجابة|الاجابة|إجابة|اجابة|الحل|التصحيح)\s*[:：-].*$/gim, "")
       .trim();
   }
   function toEmptyQuestions(list) {
-    return Array.from(list || []).map(function (q) {
-      var out = { text: cleanEmptyText(q.text), type: q.type === "essay" ? "essay" : "mcq",
+    return Array.from(list || []).map(function (q, i) {
+      var kind = L.questionKind(q);
+      var out = { text: cleanEmptyText(q.text), type: kind === "essay" ? "essay" : "mcq",
+        kind: kind, origIndex: i,
         choices: (q.choices || []).map(cleanEmptyText).filter(Boolean) };
       if (q.image && /^data:image\//.test(q.image)) out.image = q.image;
       return out;
     }).filter(function (q) { return q.text; });
+  }
+  function emptyShuffle(list) {
+    var out = list.slice();
+    for (var i = out.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1)), t = out[i]; out[i] = out[j]; out[j] = t;
+    }
+    return out;
+  }
+  function emptySelection() {
+    var kind = $("emptyKind") ? $("emptyKind").value : "all";
+    var ordered = L.orderedQuestionIndices(emptyAllQuestions, kind)
+      .map(function (i) { return emptyAllQuestions[i]; });
+    var from = parseInt($("emptyFrom") && $("emptyFrom").value, 10);
+    var to = parseInt($("emptyTo") && $("emptyTo").value, 10);
+    var selected = ordered;
+    if (from >= 1 || to >= 1) {
+      var range = L.normalizeQuestionRange(ordered.length,
+        from >= 1 ? from : 1, to >= 1 ? to : ordered.length);
+      if (!range) return null;
+      selected = ordered.slice(range.from - 1, range.to);
+    }
+    selected = selected.map(function (q) {
+      var copy = { text: q.text, type: q.type, kind: q.kind, origIndex: q.origIndex,
+        choices: q.choices.slice() };
+      if (q.image) copy.image = q.image;
+      if ($("emptyShuffleChoices") && $("emptyShuffleChoices").checked && copy.kind === "mcq")
+        copy.choices = emptyShuffle(copy.choices);
+      return copy;
+    });
+    if ($("emptyShuffleQuestions") && $("emptyShuffleQuestions").checked)
+      selected = emptyShuffle(selected);
+    return selected;
   }
   function emptyHtmlEscape(v) {
     return String(v || "").replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
+  function emptyEssayLineCount() {
+    return Math.max(1, Math.min(12, parseInt($("emptyEssayLines") && $("emptyEssayLines").value, 10) || 3));
+  }
   function emptyQuestionsHtml() {
+    var lines = emptyEssayLineCount();
     var body = emptyQuestions.map(function (q, i) {
       var h = "<section><h2>" + (i + 1) + "- " + emptyHtmlEscape(q.text).replace(/\n/g, "<br>") + "</h2>";
       if (q.image) h += '<p><img alt="صورة السؤال" style="max-width:100%" src="' + q.image + '"></p>';
-      if (q.choices.length) h += "<ol type=\"a\">" + q.choices.map(function (c) {
+      if (q.choices.length) h += '<ol type="a">' + q.choices.map(function (c) {
         return "<li>" + emptyHtmlEscape(c).replace(/\n/g, "<br>") + "</li>";
       }).join("") + "</ol>";
-      else h += "<p>________________________________________</p><p>________________________________________</p>";
+      else for (var n = 0; n < lines; n++) h += '<p class="line"></p>';
       return h + "</section>";
     }).join("\n");
-    return "<!doctype html><html lang=\"ar\" dir=\"rtl\"><head><meta charset=\"utf-8\">" +
+    var header = $("emptyNameHeader") && $("emptyNameHeader").checked
+      ? '<p class="meta">الاسم: ______________________ &nbsp; التاريخ: ______________________</p>' : "";
+    return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width,initial-scale=1">' +
       "<title>" + emptyHtmlEscape(emptyTitle) + " - أسئلة فاضية</title>" +
-      "<style>body{font-family:Arial,sans-serif;line-height:1.8;margin:24px}section{border-bottom:1px solid #ccc;padding:12px 0}h2{font-size:18px}</style></head><body><h1>" +
-      emptyHtmlEscape(emptyTitle) + " — أسئلة فاضية</h1>" + body + "</body></html>";
+      "<style>body{font-family:Arial,sans-serif;line-height:1.8;margin:24px;color:#111}" +
+      "section{border-bottom:1px solid #ccc;padding:12px 0;break-inside:avoid}h2{font-size:18px}" +
+      ".line{border-bottom:1px solid #999;height:1.9em;margin:0}.meta{font-size:16px}" +
+      "@media print{body{margin:12mm}button{display:none}}</style></head><body><h1>" +
+      emptyHtmlEscape(emptyTitle) + " — أسئلة فاضية</h1>" + header + body + "</body></html>";
+  }
+  function emptyQuestionsText() {
+    var lines = emptyEssayLineCount();
+    var out = [emptyTitle + " — أسئلة فاضية"];
+    if ($("emptyNameHeader") && $("emptyNameHeader").checked)
+      out.push("الاسم: ______________________    التاريخ: ______________________");
+    emptyQuestions.forEach(function (q, i) {
+      out.push("", (i + 1) + "- " + q.text);
+      q.choices.forEach(function (c, ci) { out.push("abcd"[ci] + ") " + c); });
+      if (!q.choices.length) for (var n = 0; n < lines; n++) out.push("________________________________________");
+    });
+    return out.join("\n");
   }
   function renderEmptyQuestions() {
-    var objective = emptyQuestions.filter(function (q) { return q.type !== "essay"; }).length;
+    var selected = emptySelection();
+    if (!selected || !selected.length) {
+      $("emptyResultCount").textContent = "مفيش أسئلة في النوع/المدى ده، جرّب مدى تاني.";
+      $("emptyList").innerHTML = "";
+      $("emptyResult").classList.remove("hidden");
+      emptyQuestions = [];
+      return;
+    }
+    emptyQuestions = selected;
+    var counts = L.questionKindCounts(emptyQuestions);
+    var allCounts = L.questionKindCounts(emptyAllQuestions);
     $("emptyResultTitle").textContent = emptyTitle + " — أسئلة فاضية";
-    $("emptyResultCount").textContent = emptyQuestions.length + " سؤال فاضي: " +
-      objective + " اختياري + " + (emptyQuestions.length - objective) + " مقالي، من غير أي إجابات.";
+    $("emptyResultCount").textContent = emptyQuestions.length + " سؤال فاضي من " + allCounts.all +
+      ": " + counts.mcq + " اختياري + " + counts.tf + " صح/غلط + " + counts.essay +
+      " مقالي، من غير أي إجابات. (الملف كله: " + allCounts.mcq + " اختياري، " +
+      allCounts.tf + " صح/غلط، " + allCounts.essay + " مقالي)";
+    var query = ($("emptySearch") && $("emptySearch").value || "").trim().toLowerCase();
     var list = $("emptyList"); list.innerHTML = "";
+    var shown = 0;
     emptyQuestions.forEach(function (q, i) {
+      if (query && (q.text + " " + q.choices.join(" ")).toLowerCase().indexOf(query) < 0) return;
+      shown++;
       var card = document.createElement("div");
-      card.style.cssText = "border:1px solid #d7e3ef;border-radius:14px;padding:14px;margin:10px 0;background:#f4f9fd;color:#123";
+      card.className = "empty-card";
       var h = document.createElement("div");
-      h.style.cssText = "font-weight:700;white-space:pre-wrap";
+      h.className = "empty-card-q";
       h.textContent = (i + 1) + "- " + q.text; card.appendChild(h);
       if (q.image) {
         var img = document.createElement("img");
-        img.src = q.image; img.alt = "صورة السؤال";
-        img.style.cssText = "max-width:100%;display:block;margin:10px auto";
+        img.src = q.image; img.alt = "صورة السؤال"; img.className = "empty-card-img";
         card.appendChild(img);
       }
       q.choices.forEach(function (c, ci) {
         var row = document.createElement("div");
-        row.style.cssText = "white-space:pre-wrap;margin-top:6px";
+        row.className = "empty-card-choice";
         row.textContent = "abcd"[ci] + ") " + c; card.appendChild(row);
       });
-      if (!q.choices.length) {
+      if (!q.choices.length) for (var n = 0; n < emptyEssayLineCount(); n++) {
         var blank = document.createElement("div");
-        blank.textContent = "________________________________________";
-        blank.style.marginTop = "12px"; card.appendChild(blank);
+        blank.className = "empty-card-line"; card.appendChild(blank);
       }
       list.appendChild(card);
     });
+    if (query && !shown) list.innerHTML = '<p class="muted">مفيش سؤال مطابق للبحث.</p>';
     $("emptyResult").classList.remove("hidden");
-    $("emptyResult").scrollIntoView({ behavior: "smooth" });
   }
-  function downloadEmptyQuestions() {
-    if (!emptyQuestions.length) return;
-    var blob = new Blob(["\ufeff" + emptyQuestionsHtml()], { type: "text/html;charset=utf-8" });
+  function downloadEmptyBlob(content, type, ext) {
+    if (!emptyQuestions.length) return toast("حوّل ملف الأول", true);
+    var blob = new Blob(["\ufeff" + content], { type: type });
     var a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = emptyTitle.replace(/[\\/:*?"<>|]/g, "-") + " - أسئلة فاضية.html";
+    a.download = emptyTitle.replace(/[\\/:*?"<>|]/g, "-") + " - أسئلة فاضية." + ext;
     a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
     toast("نزّل ملف الأسئلة الفاضية ⬇️");
+  }
+  function downloadEmptyQuestions() { downloadEmptyBlob(emptyQuestionsHtml(), "text/html;charset=utf-8", "html"); }
+  function printEmptyQuestions() {
+    if (!emptyQuestions.length) return toast("حوّل ملف الأول", true);
+    var w = window.open("", "_blank");
+    if (!w) return toast("المتصفح منع نافذة الطباعة، نزّل HTML واطبعه", true);
+    w.document.write(emptyQuestionsHtml());
+    w.document.close();
+    w.focus();
+    setTimeout(function () { w.print(); }, 350);
   }
   if ($("emptyPickBtn")) {
     $("emptyPickBtn").onclick = function () { $("emptyFileInput").click(); };
@@ -4391,6 +4475,31 @@
     });
     $("emptyDownloadBtn").onclick = downloadEmptyQuestions;
     $("emptyDownloadBtn2").onclick = downloadEmptyQuestions;
+    $("emptyDownloadTxtBtn").onclick = function () {
+      downloadEmptyBlob(emptyQuestionsText(), "text/plain;charset=utf-8", "txt");
+    };
+    $("emptyPrintBtn").onclick = printEmptyQuestions;
+    $("emptyPrintBtn2").onclick = printEmptyQuestions;
+    $("emptyCopyBtn").onclick = async function () {
+      if (!emptyQuestions.length) return toast("حوّل ملف الأول", true);
+      try { await navigator.clipboard.writeText(emptyQuestionsText()); toast("اتنسخت الأسئلة الفاضية 📋"); }
+      catch (e) { toast("النسخ ما اشتغلش هنا، نزّل TXT", true); }
+    };
+    ["emptyKind", "emptyFrom", "emptyTo", "emptyEssayLines",
+     "emptyShuffleChoices", "emptyShuffleQuestions", "emptyNameHeader", "emptySearch"]
+      .forEach(function (id) {
+        if ($(id)) $(id).addEventListener("input", function () {
+          if (emptyAllQuestions.length) renderEmptyQuestions();
+        });
+      });
+    document.querySelectorAll("[data-empty-range]").forEach(function (btn) {
+      btn.onclick = function () {
+        var v = btn.getAttribute("data-empty-range");
+        if (v === "all") { $("emptyFrom").value = ""; $("emptyTo").value = ""; }
+        else { var p = v.split("-"); $("emptyFrom").value = p[0]; $("emptyTo").value = p[1]; }
+        if (emptyAllQuestions.length) renderEmptyQuestions();
+      };
+    });
     $("emptyConvertBtn").onclick = async function () {
       if (!floosCanUse("upload")) return toast("تحويل الملفات محتاج بطاقة «رفع الملفات» من خانة «فلوس»", true);
       if (!L.canUpload(settings, me)) return toast("رفع الملفات مقفول دلوقتي من الإدارة", true);
@@ -4406,11 +4515,12 @@
               button.textContent = progress; $("emptyStatus").textContent = progress;
             })
           : ExamParser.parseTextToQuestions($("emptyPasteText").value);
-        emptyQuestions = toEmptyQuestions(extracted);
-        if (!emptyQuestions.length) throw new Error("empty");
+        emptyAllQuestions = toEmptyQuestions(extracted);
+        if (!emptyAllQuestions.length) throw new Error("empty");
         emptyTitle = emptyFile ? emptyFile.name.replace(/\.[^.]+$/, "") : "أسئلة فاضية";
-        $("emptyStatus").textContent = "خلصنا ✅ الأسئلة الفاضية مفتوحة تحت، ودوس تنزيل.";
+        $("emptyStatus").textContent = "خلصنا ✅ الأسئلة الفاضية مفتوحة تحت، اختار النوع والمدى ونزّل أو اطبع.";
         renderEmptyQuestions();
+        $("emptyResult").scrollIntoView({ behavior: "smooth" });
       } catch (e) {
         $("emptyStatus").textContent = "معرفناش نطلّع أسئلة من الملف ده، جرّب ملف تاني أو الصق النص.";
         toast("معرفناش نطلّع أسئلة من الملف ده", true);

@@ -290,8 +290,8 @@
                .replace(/\bTrue\s*\/\s*False\s*[✓✔☑✅]\s*$/i,"(False)")
                .replace(/\bFalse\s*[✓✔☑✅]\s*\/\s*True\s*$/i,"(False)")
                .replace(/\bFalse\s*\/\s*True\s*[✓✔☑✅]\s*$/i,"(True)")
-               .replace(/(?<!\/\s*)(^|\s)[\uE001✓✔☑✅]\s*(True|صح)\s*$/i,"$1(True)")
-               .replace(/(?<!\/\s*)(^|\s)[\uE001✗✘❌×]\s*(False|خطأ|غلط)\s*$/i,"$1(False)")
+               .replace(/(?<!\/\s*)(^|\s)[\uE001✓✔☑✅]\s*(True|صح)\s*$/i,"$1✓(True)")
+               .replace(/(?<!\/\s*)(^|\s)[\uE001✓✔☑✅✗✘❌×]\s*(False|خطأ|غلط)\s*$/i,"$1✓(False)")
                .replace(/\b(True|False)\s*[✓✔☑✅]\s*$/i,function(m,w,off,str){return str.replace(/[★☆●◉◎⬤•·▪▸►\s]/g,"").length<=w.length+2?m:"✓("+w+")";})
                .replace(/(\?)\s*(Yes|نعم)\s*$/i,"$1 (True)")
                .replace(/(\?)\s*(No|لا)\s*$/i,"$1 (False)");
@@ -1924,7 +1924,7 @@
       return {
         text: String(item.str), x: item.transform[4], y: item.transform[5],
         w: Math.max(item.width || 0, 0), h: item.height || Math.abs(item.transform[3]) || 10,
-        bold: /bold/i.test(item.fontName || ""),
+        bold: /bold/i.test(item.fontName || ""), font: item.fontName || "",
         marked: isPdfItemHighlighted(item, markRects || [])
       };
     });
@@ -1994,6 +1994,8 @@
           y: group.reduce(function (sum, i) { return sum + i.y; }, 0) / group.length,
           h: Math.max.apply(null, group.map(function (i) { return i.h; })),
           bold: group.some(function (i) { return i.bold && i.text.trim().length > 1; }),
+          font: (function () { var fc = {}; group.forEach(function (i) { if (i.font) fc[i.font] = (fc[i.font] || 0) + i.text.trim().length; });
+            return Object.keys(fc).sort(function (a, b) { return fc[b] - fc[a]; })[0] || ""; })(),
           marked: group.some(function (i) { return i.marked; })
         });
         group = [];
@@ -2137,7 +2139,7 @@
       if (!line) { line = { y: seg.y, segs: [] }; lines.push(line); }
       line.segs.push(seg);
     });
-    return lines.sort(function (a, b) { return b.y - a.y; }).map(function (line) {
+    var renderedLines = lines.sort(function (a, b) { return b.y - a.y; }).map(function (line) {
       var joined = line.segs.map(function (s) { return s.rendered; }).join(" ");
       var arabicCount = (joined.match(/[\u0600-\u06FF]/g) || []).length;
       var latinCount = (joined.match(/[A-Za-z]/g) || []).length;
@@ -2158,8 +2160,40 @@
         prev = seg;
       });
       out = out.replace(/ {2,}/g, " ").trim();
-      return out;
-    }).filter(Boolean);
+      var lineFonts = {};
+      line.segs.forEach(function (seg) { if (seg.font) lineFonts[seg.font] = (lineFonts[seg.font] || 0) + seg.rendered.length; });
+      return { text: out, font: Object.keys(lineFonts).sort(function (a, b) { return lineFonts[b] - lineFonts[a]; })[0] || "" };
+    }).filter(function (l) { return l.text; });
+    /* اختيار صح بخط مختلف عن باقي الاختيارات (English Two: الصح بخط
+       السؤال والغلط بخط تاني): لو مجموعة اختيارات متتالية a..d فيها
+       واحد بس خطه مختلف والباقي خط واحد، الواحد ده هو المعلّم. */
+    for (var li = 0; li < renderedLines.length; li++) {
+      var lm = renderedLines[li].text.match(/^\s*[\uE001✓✔]?\s*([aA])\s*[\)\.\-:：]\s*\S/);
+      if (!lm) continue;
+      var groupLines = [li], expect = 1;
+      for (var lj = li + 1; lj < renderedLines.length && expect < 8; lj++) {
+        var nm = renderedLines[lj].text.match(/^\s*[\uE001✓✔]?\s*([a-hA-H])\s*[\)\.\-:：]\s*\S/);
+        if (!nm || nm[1].toLowerCase() !== "abcdefgh"[expect]) break;
+        groupLines.push(lj); expect++;
+      }
+      if (groupLines.length >= 3) {
+        var fonts = groupLines.map(function (ix) { return renderedLines[ix].font; });
+        if (fonts.every(Boolean)) {
+          var counts = {};
+          fonts.forEach(function (f) { counts[f] = (counts[f] || 0) + 1; });
+          var uniq = Object.keys(counts);
+          if (uniq.length === 2) {
+            var minority = counts[uniq[0]] === 1 ? uniq[0] : counts[uniq[1]] === 1 ? uniq[1] : "";
+            if (minority && !groupLines.some(function (ix) { return renderedLines[ix].text.indexOf(HIGHLIGHT_MARK) >= 0; })) {
+              var at = groupLines[fonts.indexOf(minority)];
+              renderedLines[at].text = HIGHLIGHT_MARK + renderedLines[at].text;
+            }
+          }
+        }
+      }
+      li += groupLines.length - 1;
+    }
+    return renderedLines.map(function (l) { return l.text; });
   }
 
   /* ---------- عرض الرياضيات زي الملف: كسور وأسس ورموز واتجاه ---------- */
