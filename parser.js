@@ -58,7 +58,9 @@
       /^(?:reading\s+comprehension|reading|writing|listening|speaking|grammar|vocabulary|translation|composition)$/i.test(t) ||
       /* «QUIZ 1» / «MIDTERM» عنوان قسم لوحده: ما يتلزقش في آخر اختيار قبله */
       /^(?:quiz|midterm|final(?:\s+exam)?|exam|test|اختبار|امتحان|الكويز)(?:\s+\d+)?$/i.test(t) ||
-      /^(?:mcqs?|true\s*(?:&|and|\/)\s*false|definitions?|list\s+questions?|correct\s+the\s+false\s+statements?|short\s+notes?|تعريفات|أسئلة\s+القوائم|صحح\s+العبارة)$/i.test(t);
+      /^(?:mcqs?|true\s*(?:&|and|\/)\s*false|definitions?|list\s+questions?|correct\s+the\s+false\s+statements?|short\s+notes?|تعريفات|أسئلة\s+القوائم|صحح\s+العبارة)$/i.test(t) ||
+      /^(?:lecture|المحاضرة)\s+\d+\s*[–—-]\s*.{1,80}$/i.test(t) ||
+      /^part\s*[A-Za-z]\s*[–—-]\s*(?:multiple\s*choice|true\s*(?:\/|or|and|&)?\s*false|choose\s+one)\s*(?:questions?)?$/i.test(t);
   }
   /* عنوان قسم مرقّم («8. Norton's theorem» / «3. Nodal Analysis») ممكن
      يتسرب في آخر نص السؤال اللي قبله من ترتيب نص PDF، أو ييجي سطر لوحده
@@ -147,6 +149,12 @@
     while ((m = re.exec(line)) !== null) {
       hits.push({ letter: m[2], label: m[2] + m[3], marked: !!m[1] && hits.length === 0, prefixMark: !!m[1], start: m.index, end: re.lastIndex });
     }
+    /* حرف بلا نص بعده مش اختيار: «25–30 g.» وحدة جرام في آخر الاختيار،
+       مش اختيار سابع اسمه g */
+    hits = hits.filter(function (h, i) {
+      var text = line.slice(h.end, i + 1 < hits.length ? hits[i + 1].start : line.length);
+      return text.trim().length > 0;
+    });
     if (hits.length < 2) return null;
     // الحروف متسلسلة (قد تبدأ من c في سطر OCR ثانٍ: «c) ... d) ...»).
     // في عمودين a/c شمال وb/d يمين، OCR قد يقرأ b على أنها d أو العكس؛
@@ -572,10 +580,83 @@
     }).join("\n");
     return t;
   }
+  /* جدول صح/غلط بثلاثة أعمدة: العبارة | A. True / B. False |
+     Correct answer: A. TRUE أو B. FALSE — Correction: ...
+     الصفوف غير مرقّمة والعبارة والتصحيح بيلفّوا على أسطر تالية،
+     فمن غير التحويل ده العبارة بتضيع والإجابة ما بتتلقطش خالص.
+     نحوّل كل صف لسؤال صريح بإجابته، والتصحيح إجابة نموذجية. */
+  function normalizeTfAnswerTables(rawText) {
+    var lines = String(rawText || "").split("\n");
+    var out = [], row = null, inTable = false;
+    var headerRe = /^\s*(?:statement|العبارة|السؤال)\b.*(?:options?|الاختيارات|الخيارات)\b.*(?:correct\s*answer|الإجابة\s*الصحيحة|الاجابة\s*الصحيحة)\s*$/i;
+    var rowRe = /^(.+?)[\s\t]+A\s*[.)]\s*(true|صح)\s*(?:\t|\s{2,}|\s+)([AB])\s*[.)]\s*(TRUE|FALSE|صح|خطأ|غلط)\b\s*(?:[—–-]\s*)?(?:correction|التصحيح)\s*[:：]?\s*(.*)$|^(.+?)[\s\t]+A\s*[.)]\s*(true|صح)\s*(?:\t|\s{2,}|\s+)([AB])\s*[.)]\s*(TRUE|FALSE|صح|خطأ|غلط)\b\s*(.*)$/i;
+    var footerRe = /^.+\|.+\t\s*\d{1,4}\s*$/;
+    function flushRow() {
+      if (!row) return;
+      out.push("Question: " + row.statement.replace(/\s+/g, " ").trim());
+      out.push("A. True");
+      out.push("B. False");
+      out.push("Correct answer: " + (row.answer === 0 ? "A" : "B"));
+      var correction = row.correction.replace(/\s+/g, " ").trim();
+      if (correction) out.push("Correction: " + correction);
+      row = null;
+    }
+    lines.forEach(function (line) {
+      var trimmed = line.trim();
+      if (/^part\s+b\b.*true.*false/i.test(trimmed)) { flushRow(); return; }
+      if (headerRe.test(trimmed)) {
+        flushRow();
+        if (!inTable) out.push("PART B – CHOOSE ONE");
+        inTable = true;
+        return;
+      }
+      var m = trimmed.match(rowRe);
+      if (m) {
+        flushRow();
+        if (!inTable) { out.push("PART B – CHOOSE ONE"); inTable = true; }
+        var statement = (m[1] || m[6] || "").replace(/\t/g, " ").trim();
+        var answerWord = String(m[4] || m[9] || "").toLowerCase();
+        var answer = /^(true|صح)$/.test(answerWord) ? 0 : 1;
+        row = { statement: statement, answer: answer,
+          correction: String(m[5] || m[10] || "").replace(/\t/g, " ").trim() };
+        return;
+      }
+      if (inTable && row) {
+        if (footerRe.test(trimmed)) return;
+        if (/^(?:lecture|part\s+[a-z]\b|section|chapter|المحاضرة|الجزء|القسم)\b/i.test(trimmed) &&
+            !/^part\s+b\b/i.test(trimmed)) {
+          flushRow(); inTable = false; out.push(line); return;
+        }
+        if (/^part\s+b\b/i.test(trimmed)) { flushRow(); return; }
+        var bLine = trimmed.match(/^(.*?)[\s\t]*B\s*[.)]\s*(?:false|خطأ|غلط)\b\s*(?:\t\s*(.*))?$/i);
+        if (bLine) {
+          var before = String(bLine[1] || "").replace(/\t/g, " ").trim();
+          var after = String(bLine[2] || "").replace(/\t/g, " ").trim();
+          if (before) row.statement += " " + before;
+          if (after) {
+            if (row.answer === 1) row.correction += (row.correction ? " " : "") + after;
+            else row.statement += " " + after;
+          }
+          return;
+        }
+        if (!trimmed) return;
+        /* سطر ملفوف: مع FALSE هو تكملة التصحيح، ومع TRUE تكملة العبارة */
+        if (row.answer === 1 && row.correction) row.correction += " " + trimmed.replace(/\t/g, " ");
+        else if (row.answer === 1 && !row.correction) row.correction = trimmed.replace(/\t/g, " ");
+        else row.statement += " " + trimmed.replace(/\t/g, " ");
+        return;
+      }
+      if (inTable && !row && footerRe.test(trimmed)) return;
+      out.push(line);
+    });
+    flushRow();
+    return out.join("\n");
+  }
   function parseTextToQuestions(rawText) {
     var text = normalizeDigits(normalizeQuestionText(rawText)).replace(/[\u200b\u200c\u200d\ufeff]/g, "").replace(/\r\n?/g, "\n")
       .replace(/(\S)[ \t]{5,}([,.;:!?])/g, "$1 ______$2")
       .replace(/(_)\s+([,.;:!?])/g, "$1$2");
+    text = normalizeTfAnswerTables(text);
     text = normalizeSymbolMarks(text);
     var lines = [];
     text.split("\n").forEach(function(l){ var t=l.trim(); if(t) splitMergedLine(t).forEach(function(x){if(x)lines.push(x);}); else lines.push(""); });
@@ -810,6 +891,7 @@
         else { keyLines.push(line); continue; }
       }
       if (FOOTER_RE.test(line)) continue;
+      if (/^.+\|.+\t\s*\d{1,4}\s*$/.test(line)) continue; /* تذييل: عنوان | اسم بنك \t رقم صفحة */
       if (/^revision\s*[:：]?$/i.test(stripMarks(line))) {
         /* قسم Revision: أسئلة مقالية والقوائم اللي تحتها إجابات نموذجية */
         pushCurrent(); flushTF(); inEssayAnswer = false;
@@ -916,8 +998,25 @@
         else if (current.choices.length) { current.correctIndex = current.choices.length - 1; current.markedIndices[current.choices.length - 1] = true; }
         continue;
       }
+      var correctionLine = line.match(/^(?:correction|التصحيح)\s*[:：]\s*(.+)$/i);
+      if (correctionLine && current && current.choices.length >= 2) {
+        /* تصحيح عبارة صح/غلط الخاطئة: إجابة نموذجية، مش تكملة لاختيار False */
+        current.modelAnswer = clean((current.modelAnswer || "") + " " +
+          stripMarks(correctionLine[1])).slice(0, 4000);
+        continue;
+      }
       var ans = line.match(ANSWER_RE);
       if (ans && current) { current.hasAnswerLine = true; if (!current.choices.length) current.modelAnswer = clean((current.modelAnswer||"") + " " + stripMarks(ans[1])); applyAnswerText(current, ans[1]); continue; }
+      if (current && current.hasAnswerLine && current.choices.length >= 2 &&
+          !QUESTION_RE.test(line) && !QUESTION_WORD_RE.test(line) &&
+          !CHOICE_RE.test(line) && !isSectionHeaderLine(line) &&
+          !SECTION_RE.test(line)) {
+        /* تكملة نص «Correct answer: ...» الملفوفة شرح للإجابة،
+           مش تكملة لآخر اختيار */
+        current.modelAnswer = clean((current.modelAnswer || "") + " " +
+          stripMarks(line)).slice(0, 4000);
+        continue;
+      }
 
       if (sectionKind === "essayWriting") {
         var promptM = line.match(CHOICE_RE);
@@ -2442,7 +2541,8 @@
   var api = {
     LETTERS: LETTERS, normalizeDigits: normalizeDigits, clean: clean,
     HIGHLIGHT_MARK: HIGHLIGHT_MARK,
-    parseTextToQuestions: parseTextToQuestions, normalizeSymbolMarks: normalizeSymbolMarks, parseDelimited: parseDelimited,
+    parseTextToQuestions: parseTextToQuestions, normalizeSymbolMarks: normalizeSymbolMarks,
+    normalizeTfAnswerTables: normalizeTfAnswerTables, parseDelimited: parseDelimited,
     rowsToQuestions: rowsToQuestions, jsonToQuestions: jsonToQuestions,
     pdfHighlightRects: pdfHighlightRects, pdfAnnotationRects: pdfAnnotationRects, pdfImageRects: pdfImageRects,
     filterFigureRects: filterFigureRects, assignFigureRects: assignFigureRects,

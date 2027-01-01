@@ -99,3 +99,19 @@ t('check decorative','1) Pick?\n✓ A) x\n✓ B) y\n✓ C) z\nAnswer: b',1,[1]);
 const neg=t('signed choices','1) Pick?\nA) -5\nB) -4 ✔\nC) +3\nD) +4',1,[1]);
 assert.deepEqual(neg[0].choices,['-5','-4','+3','+4'],'signed choices exact');
 console.log('parser-symbol-marks ok');
+// جدول صح/غلط: عبارة | A. True/B. False | Correct answer + تصحيح ملفوف
+const tfTable=t('tf answer table',[
+'LECTURE 1 – Nutrition','PART A – MULTIPLE CHOICE QUESTIONS',
+'1. Pick?','A. 0 g','B. 5 g','C. 100 g','D. About 25–30 g.','Correct answer: D. About 25–30 g.',
+'PART B – TRUE / FALSE','Statement\tOptions\tCorrect answer',
+'Food: It provides nutrients needed for\tA. True\tA. TRUE','energy and health.\tB. False',
+'Nutrient: A medicine\tA. True\tB. FALSE — Correction: A','B. False\tsubstance in food',
+'for energy and growth',
+'Applied Nutrition – Level 2 | Condensed Exam Bank\t4',
+'LECTURE 2 – Assessment','PART A – MULTIPLE CHOICE QUESTIONS',
+'1. Next?','A. x','B. y','Correct answer: B'
+].join('\n'),4,[3,0,1,1]);
+assert.deepEqual(tfTable[0].choices,['0 g','5 g','100 g','About 25–30 g.'],'gram unit not choice g');
+assert.deepEqual(tfTable[1].choices,['True','False'],'tf table choices');
+assert.equal(tfTable[2].modelAnswer,'A substance in food for energy and growth','tf correction model answer');
+console.log('parser-tf-answer-table ok');

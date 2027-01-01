@@ -1376,6 +1376,7 @@
     return examCacheById[examId];
   }
   async function graded(result) {
+    L.repairResultAnswers(result);
     var pair = await Promise.all([getKey(result.examId), getExam(result.examId)]);
     var key = pair[0];
     if (!key) return null;
@@ -1385,6 +1386,7 @@
     return ExamParser.gradeAnswers(questions, result.answers, key);
   }
   function essayBlockHtml(result, exam) {
+    L.repairResultAnswers(result);
     if (!exam || !L.essayCount(exam.questions)) return "";
     var items = exam.questions.map(function (q, i) {
       if (q.type !== "essay") return "";

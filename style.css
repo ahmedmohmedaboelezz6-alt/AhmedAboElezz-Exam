@@ -632,3 +632,61 @@ body.dulms-in-exam .resume-banner{display:none}
 
 /* الشكل بالظبط: نقط وسطور فاضية ومسافات السؤال والاختيارات زي الملف */
 .dulms-pr,.dulms-section,.question-section,.dulms-o .dulms-m{white-space:pre-wrap}
+
+/* ===== تلميع موبايل: تنقل مقروء واختيارات كبيرة للمس ===== */
+@media(max-width:700px){
+  main{padding-bottom:calc(190px + env(safe-area-inset-bottom))}
+  .tabs{grid-auto-flow:row;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:6px}
+  .tabs button{min-height:52px;font-size:11.5px;padding:6px 2px;overflow-wrap:anywhere}
+  .tabs button[data-tab="empty"]::before{content:"🧹";display:block;font-size:17px}
+  .tabs button[data-tab="mistakes"]::before{content:"📋";display:block;font-size:17px}
+  .tabs button[data-tab="suggest"]::before{content:"💡";display:block;font-size:17px}
+  .tabs button[data-tab="flos"]::before{content:"💳";display:block;font-size:17px}
+  .dulms-shell-top{padding-inline:10px;gap:8px}
+  .dulms-shell-logo{font-size:15px;min-width:0}
+  .dulms-shell-logo small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}
+  .dulms-shell-user{gap:6px;font-size:12px}
+  .dulms-shell-id{max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #examSearch{flex:1 1 100%!important;min-width:0!important}
+  #examFilter,#examSort{flex:1 1 42%!important;min-width:0!important}
+  #startCard .visibility-options{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #startCard .visibility-options label{min-height:56px;padding:10px;font-size:15px;line-height:1.45}
+  #startCard .visibility-options input{width:24px;height:24px;min-height:24px}
+  #startRangeRow .row>button{flex:1 1 20%;min-height:52px;padding:10px 4px}
+  .start-quiz-wrap{display:flex;flex-wrap:wrap;gap:8px}
+  .start-quiz-wrap .start-quiz-btn{flex:1 1 100%;min-height:58px;font-size:19px}
+  .start-quiz-wrap button{flex:1 1 42%;min-height:52px}
+  .dulms-meta{flex:0 0 58px;min-width:58px;width:58px;padding:9px 4px}
+  .dulms-body{padding:10px 7px}
+  .dulms-pr{font-size:15px;line-height:1.65}
+  .dulms-section{font-size:13px;line-height:1.55}
+  .dulms-pl{font-size:11px}
+  .dulms-o{min-height:52px;padding:7px 5px;gap:7px;align-items:center}
+  .dulms-o .dulms-m{font-size:14px;line-height:1.6;padding:8px 9px}
+  .dulms-radio{width:20px;height:20px;border-width:2px}
+  .dulms-o.selected .dulms-radio::after,
+  .dulms-o:has(.dulms-radio-input:checked) .dulms-radio::after{width:10px;height:10px}
+  .dulms-meta .dulms-flag,.dulms-meta .dulms-report{min-height:40px;padding:6px 0;font-size:10px;line-height:1.35}
+  .dulms-fin{flex-wrap:wrap}
+  .dulms-fin button{flex:1 1 30%;min-height:52px}
+  .dulms-fin #submitBtn{flex:1 1 100%;order:-1}
+  #mistakesRetestBox label{display:flex!important;align-items:center;gap:10px;min-height:52px;
+    padding:10px;border:1px solid rgba(232,193,90,.35);border-radius:12px;line-height:1.6}
+  #mistakesRetestBox input[type="radio"]{width:24px;height:24px;min-height:24px;flex:0 0 auto}
+  .mistake-item{overflow-wrap:anywhere;line-height:1.65}
+  .mistake-delete{min-height:48px;width:100%}
+  .submit-confirm-card{max-height:94dvh;padding:14px}
+  .submit-confirm-table{overflow-x:auto}
+  .floos-cards{grid-template-columns:1fr}
+  .floos-admin-grid{grid-template-columns:1fr}
+  .floos-checks{grid-template-columns:1fr}
+  img,video,iframe{max-width:100%}
+}
+@media(max-width:380px){
+  .tabs{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .tabs button{font-size:10.5px;min-height:50px}
+  #startCard .visibility-options{grid-template-columns:1fr}
+  .dulms-meta{flex-basis:50px;min-width:50px;width:50px}
+  .dulms-pr{font-size:14px}
+  .dulms-o .dulms-m{font-size:13.5px}
+}

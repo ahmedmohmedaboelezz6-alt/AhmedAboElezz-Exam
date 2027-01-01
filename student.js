@@ -2419,6 +2419,7 @@
     });
   }
   function subsetForResult(exam, result) {
+    L.repairResultAnswers(result);
     var qs = exam.questions || [];
     var idx = resultIndices(result, qs);
     return {
@@ -2457,6 +2458,7 @@
     return answerKeyCache[id];
   }
   async function ensureImmediateGrade(result) {
+    L.repairResultAnswers(result);
     if (!result || (result.grade != null && Array.isArray(result.details))) return result;
     var ex = exams.find(function (e) { return String(e.id) === String(result.examId); });
     if (ex && !(ex.questions || []).length) ex = await ensureExamFull(ex);
@@ -2482,6 +2484,10 @@
   }
   var immediateGradesInFlight = null;
   function ensureImmediateGrades(results) {
+    (Array.isArray(results) ? results : []).forEach(function (r) {
+      L.repairResultAnswers(r);
+      if (r && r.__answersRepaired) r.__immediateTried = false;
+    });
     var list = (Array.isArray(results) ? results : []).filter(function (r) {
       return r && !r.__immediateTried && (r.grade == null || !Array.isArray(r.details));
     });
@@ -3106,6 +3112,7 @@
           currentExam.__selectionKind),
         questionCount: idx.length,
         __fullQuestionCount: (updated.questions || []).length,
+        __fullQuestions: updated.questions || [],
         __selectedIndices: idx,
         __selectionOrder: currentExam.__selectionOrder,
         __selectionCount: currentExam.__selectionCount,
@@ -3706,6 +3713,7 @@
         questions: selected,
         questionCount: selected.length,
         __fullQuestionCount: fullQuestions.length,
+        __fullQuestions: fullQuestions,
         __selectedIndices: selected.map(function (q) { return q.__origIndex; }),
         __selectionOrder: selOrder,
         __selectionCount: selCount,
@@ -4155,19 +4163,23 @@
       var selectedAnswers = L.normalizeAnswers(currentExam.questions, answers);
       var alignedAnswers = selectedAnswers;
       var selIdx = currentExam.__selectedIndices;
-      if (Array.isArray(selIdx) && currentExam.__fullQuestionCount > selIdx.length) {
-        /* الإجابات بمكانها الأصلي في الامتحان الكامل، وغير المختار
-           يتعلم مستبعد (-2 / علامة للمقالي) فالتصحيح يفضل مظبوط
-           حتى من غير حقل جديد في القواعد. */
-        alignedAnswers = [];
+      if (Array.isArray(selIdx) && selIdx.length) {
+        /* الإجابات بمكانها الأصلي في الامتحان الكامل دايمًا، حتى لو
+           اختار كل الأسئلة: ترتيب العرض اختياري/صح-غلط/مقالي غير
+           ترتيب الملف، والمفتاح بترتيب الملف. غير المختار مستبعد. */
         var fullExam = exams.find(function (e) {
           return String(e.id) === String(currentExam.id);
         });
-        for (var ai = 0; ai < currentExam.__fullQuestionCount; ai++) {
-          var fq = fullExam && (fullExam.questions || [])[ai];
-          alignedAnswers.push(fq && fq.type === "essay" ? "\u0000__not_selected__" : -2);
+        var fullQuestions = currentExam.__fullQuestions ||
+          (fullExam && fullExam.questions) || [];
+        if (fullQuestions.length !== currentExam.__fullQuestionCount) {
+          fullQuestions = new Array(currentExam.__fullQuestionCount || selIdx.length);
+          selIdx.forEach(function (orig, pos) {
+            fullQuestions[orig] = currentExam.questions[pos];
+          });
         }
-        selIdx.forEach(function (orig, pos) { alignedAnswers[orig] = selectedAnswers[pos]; });
+        alignedAnswers = L.alignAnswersToOriginal(
+          fullQuestions, selIdx, selectedAnswers);
       }
       var payloadInput = {
         examId: currentExam.id, examTitle: currentExam.title,
@@ -4176,6 +4188,7 @@
         answers: alignedAnswers,
         questionIndices: selIdx || null,
         selectionKind: currentExam.__selectionKind || "all",
+        answersAligned: true,
         objectiveTotal: L.objectiveCount(currentExam.questions),
         essayTotal: L.essayTotalMarks(currentExam.questions),
         durationMinutes: durationMinutes
