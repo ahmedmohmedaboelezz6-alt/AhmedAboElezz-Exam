@@ -102,6 +102,7 @@
   /* الترقيم ورا بعضه 1،2،3... حتى لو فيه فاصل أقسام: الاختياري الأول
      بترتيبه، وبعده المقالي بيكمّل من آخر رقم، من غير ما يرجع لواحد */
   function questionNumber(q, i, all) {
+    if (q && Number(q.__displayNumber) > 0) return Number(q.__displayNumber);
     var list = Array.isArray(all) && all.length ? all : null;
     if (!list) return i + 1;
     var objective = 0, essayBefore = 0, objectiveBefore = 0;
@@ -117,6 +118,21 @@
       (q && q.type === "essay" ? essay : objective).push(i);
     });
     return objective.concat(essay);
+  }
+  /* أسئلة مختارة من الامتحان الكامل مع رقمها الأصلي في الترقيم المتتابع:
+     نطاق 20–40 يفضل باين 20 لحد 40 في الكروت والتنقّل والمراجعة. */
+  function selectedQuestionsFromIndices(fullQuestions, indices) {
+    var displayByOrig = {};
+    orderedIndices(fullQuestions).forEach(function (orig, pos) {
+      displayByOrig[orig] = pos + 1;
+    });
+    return (indices || []).filter(function (i) { return fullQuestions[i]; })
+      .map(function (i) {
+        var display = displayByOrig[i] || i + 1;
+        return Object.assign({}, fullQuestions[i], {
+          __origIndex: i, __displayNumber: display, number: display
+        });
+      });
   }
   function sectionHtml(q, prev) {
     return q && q.section && q.section !== (prev && prev.section)
@@ -1289,6 +1305,14 @@
         ? floosLockedPanelHtml("upload", "رفع الملفات")
         : '<div class="notice">رفع ملفات الأسئلة مقفول دلوقتي من الإدارة.</div>';
     bindFloosOpenButtons($("uploadNotice"));
+    if ($("emptyBody")) {
+      $("emptyBody").classList.toggle("hidden", !uploadOk);
+      $("emptyNotice").innerHTML = uploadOk ? ""
+        : settings.floosEnabled && !floosCanUse("upload")
+          ? floosLockedPanelHtml("upload", "تحويل إلى أسئلة فاضية")
+          : '<div class="notice">رفع ملفات الأسئلة مقفول دلوقتي من الإدارة.</div>';
+      bindFloosOpenButtons($("emptyNotice"));
+    }
 
     var mode = L.examMode(settings);
     $("examsNotice").innerHTML =
@@ -2151,7 +2175,7 @@
       document.querySelectorAll("[data-shell-tab]").forEach(function (b) {
         b.classList.toggle("active", b.dataset.shellTab === btn.dataset.tab);
       });
-      ["exams", "upload", "messages", "results", "mistakes", "suggest", "flos"].forEach(function (t) {
+      ["exams", "upload", "empty", "messages", "results", "mistakes", "suggest", "flos"].forEach(function (t) {
         $("tab-" + t).classList.toggle("hidden", t !== btn.dataset.tab);
       });
       if (btn.dataset.tab === "exams" && (floosCanUse("examsOwn") || floosCanUse("examsOthers"))) loadExams();
@@ -2278,6 +2302,7 @@
       selectedIndices: currentExam.__selectedIndices || null,
       selectionOrder: currentExam.__selectionOrder || "file",
       selectionCount: currentExam.__selectionCount || 0,
+      selectionRange: currentExam.__selectionRange || null,
       attemptId: currentAttempt ? currentAttempt.id : null,
       attemptNumber: currentAttempt ? Number(currentAttempt.attemptNumber) : null,
       updatedAtMs: Date.now()
@@ -2399,7 +2424,9 @@
     var qs = exam.questions || [];
     var idx = resultIndices(result, qs);
     return {
-      exam: Object.assign({}, exam, { questions: idx.map(function (i) { return qs[i]; }) }),
+      exam: Object.assign({}, exam, {
+        questions: selectedQuestionsFromIndices(qs, idx)
+      }),
       answers: idx.map(function (i) { return (result.answers || [])[i]; }),
       details: idx.map(function (i) { return (result.details || [])[i] || {}; }),
       count: idx.length
@@ -2740,9 +2767,39 @@
       $("questionCountRow").classList.toggle("hidden", radioValue("questionCountMode") !== "first");
     };
   });
+  function refreshStartSelectionRows() {
+    var mode = radioValue("startCountMode") || "all";
+    $("startCountRow").classList.toggle("hidden", mode !== "first");
+    $("startRangeRow").classList.toggle("hidden", mode !== "range");
+    if (mode !== "range") return;
+    var total = currentExam
+      ? (currentExam.__fullQuestionCount || currentExam.questionCount ||
+        (currentExam.questions || []).length || 0)
+      : 0;
+    var from = Math.floor(Number($("startRangeFrom").value) || 0);
+    var to = Math.floor(Number($("startRangeTo").value) || 0);
+    var range = total ? L.normalizeQuestionRange(total, from, to) : null;
+    $("startRangeNote").textContent = range
+      ? "هتحل من سؤال " + range.from + " إلى سؤال " + range.to +
+        " (" + range.count + " سؤال)، والترقيم اختياري الأول وبعده المقالي بيكمّل."
+      : "اكتب من سؤال كام إلى سؤال كام، مثال: من 20 إلى 40 أو من 40 إلى 60." +
+        (total ? " الامتحان كله " + total + " سؤال." : "");
+  }
   document.querySelectorAll('input[name="startCountMode"]').forEach(function (r) {
-    r.onchange = function () {
-      $("startCountRow").classList.toggle("hidden", radioValue("startCountMode") !== "first");
+    r.onchange = refreshStartSelectionRows;
+  });
+  ["startRangeFrom", "startRangeTo"].forEach(function (id) {
+    $(id).addEventListener("input", refreshStartSelectionRows);
+  });
+  document.querySelectorAll("[data-start-range]").forEach(function (btn) {
+    btn.onclick = function () {
+      var parts = String(btn.dataset.startRange || "").split("-");
+      $("startRangeFrom").value = parts[0] || "";
+      $("startRangeTo").value = parts[1] || "";
+      var rangeRadio = document.querySelector(
+        'input[name="startCountMode"][value="range"]');
+      if (rangeRadio) rangeRadio.checked = true;
+      refreshStartSelectionRows();
     };
   });
   async function loadVisibilityStudents() {
@@ -2914,15 +2971,13 @@
     if (currentExam.__selectedIndices) {
       var idx = currentExam.__selectedIndices;
       currentExam = Object.assign({}, updated, {
-        questions: idx.filter(function (i) { return (updated.questions || [])[i]; })
-          .map(function (i, pos) {
-            return Object.assign({}, updated.questions[i], { __origIndex: i, number: pos + 1 });
-          }),
+        questions: selectedQuestionsFromIndices(updated.questions || [], idx),
         questionCount: idx.length,
         __fullQuestionCount: (updated.questions || []).length,
         __selectedIndices: idx,
         __selectionOrder: currentExam.__selectionOrder,
-        __selectionCount: currentExam.__selectionCount
+        __selectionCount: currentExam.__selectionCount,
+        __selectionRange: currentExam.__selectionRange || null
       });
     } else {
       currentExam = updated;
@@ -3013,6 +3068,129 @@
     openTab("exams");
     askDuration(ex.id);
   }
+
+  /* امتحاني أنا: ملف رفعته بنفسي (مش إجباري/إدارة)، بالـuid أو رقم الجامعة */
+  function isOwnUploadedExam(ex) {
+    if (!ex || !me || L.isMandatoryExam(ex) || !L.isUploadedExam(ex)) return false;
+    return String(ex.createdBy || "") === String(me.uid) ||
+      (!!me.universityId && String(ex.createdByUniversityId || "") === String(me.universityId));
+  }
+  async function deleteOwnExam(ex, btn) {
+    if (!isOwnUploadedExam(ex)) return toast("تقدر تمسح امتحانك اللي رفعته انت بس", true);
+    if (!confirm("تمسح امتحان «" + (ex.title || "") + "» نهائيًا؟\nهيتمسح من عند كل الطلبة ومش هيرجع. نتايجك القديمة هتفضل زي ما هي."))
+      return;
+    if (btn) { btn.disabled = true; btn.textContent = "بنمسح…"; }
+    try {
+      var batch = db.batch();
+      batch.delete(db.collection("examAppExams").doc(ex.id));
+      batch.delete(db.collection("examAppAnswerKeys").doc(ex.id));
+      await batch.commit();
+      exams = exams.filter(function (e) { return String(e.id) !== String(ex.id); });
+      if (currentExam && String(currentExam.id) === String(ex.id)) currentExam = null;
+      toast("اتمسح امتحانك «" + (ex.title || "") + "» 🗑");
+      renderExams();
+    } catch (e) {
+      if (btn) { btn.disabled = false; btn.textContent = "🗑 امسح امتحاني"; }
+      toast(/permission-denied/i.test(String(e && e.code || ""))
+        ? "المسح لسه مش مفعّل في قواعد الموقع، كلّم الإدارة تنشر القواعد الجديدة"
+        : "معرفناش نمسح الامتحان، جرّب تاني", true);
+    }
+  }
+  async function renameOwnExam(ex) {
+    if (!isOwnUploadedExam(ex)) return;
+    var title = prompt("اسم الامتحان الجديد:", ex.title || "");
+    if (title == null) return;
+    title = title.trim();
+    if (!title) return toast("اكتب اسم للامتحان", true);
+    try {
+      await db.collection("examAppExams").doc(ex.id).update({
+        title: L.clampTextBytes(title, 160, ex.title || "امتحان"),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      ex.title = title; toast("اتغير اسم امتحانك ✅"); renderExams();
+    } catch (e) { toast("معرفناش نغيّر الاسم، جرّب تاني", true); }
+  }
+  async function toggleOwnExamVisibility(ex) {
+    if (!isOwnUploadedExam(ex)) return;
+    var next = (ex.visibility || "public") === "private" ? "public" : "private";
+    if (!confirm(next === "private"
+      ? "تخلي «" + (ex.title || "") + "» لنفسك بس؟ محدش غيرك هيشوفه."
+      : "تخلي «" + (ex.title || "") + "» عام لكل الطلبة؟")) return;
+    try {
+      await db.collection("examAppExams").doc(ex.id).update({
+        visibility: next, visibilityStudentIds: [],
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      ex.visibility = next; ex.visibilityStudentIds = [];
+      toast(next === "private" ? "بقى لنفسك بس 🔒" : "بقى عام لكل الطلبة 🌍");
+      renderExams();
+    } catch (e) { toast("معرفناش نغيّر ظهور الامتحان، جرّب تاني", true); }
+  }
+  async function ownExamWithAnswers(ex) {
+    var full = await ensureExamFull(ex);
+    var key = await db.collection("examAppAnswerKeys").doc(ex.id).get();
+    var correct = key.exists ? (key.data().correct || []) : [];
+    var questions = (full.questions || []).map(function (q, i) {
+      return Object.assign({}, q, { correctIndex: correct[i] });
+    });
+    return { full: full, questions: questions };
+  }
+  async function duplicateOwnExam(ex, btn) {
+    if (!isOwnUploadedExam(ex)) return;
+    if (btn) { btn.disabled = true; btn.textContent = "بننسخ…"; }
+    try {
+      var data = await ownExamWithAnswers(ex);
+      await commitExamChunk((ex.title || "امتحان") + " (نسخة)", data.questions,
+        ex.visibility || "public", ex.visibilityStudentIds || []);
+      toast("اتعملت نسخة من امتحانك ✅");
+    } catch (e) { toast("معرفناش ننسخ الامتحان، جرّب تاني", true); }
+    finally { if (btn) { btn.disabled = false; btn.textContent = "📄 انسخ"; } }
+  }
+  async function exportOwnExam(ex) {
+    if (!isOwnUploadedExam(ex)) return;
+    try {
+      var data = await ownExamWithAnswers(ex);
+      var lines = [(ex.title || "امتحان"), ""];
+      data.questions.forEach(function (q, i) {
+        lines.push((i + 1) + "- " + (q.text || ""));
+        (q.choices || []).forEach(function (c, ci) {
+          lines.push("   " + "abcd"[ci] + ") " + c);
+        });
+        if (q.type === "essay") {
+          if (q.modelAnswer) lines.push("Model answer: " + q.modelAnswer);
+        } else if (q.correctIndex >= 0) {
+          lines.push("Answer: " + "abcd"[q.correctIndex]);
+        }
+        lines.push("");
+      });
+      var blob = new Blob(["\ufeff" + lines.join("\n")], { type: "text/plain;charset=utf-8" });
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = (ex.title || "exam").replace(/[\\/:*?"<>|]/g, "-") + ".txt";
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+      toast("نزّل ملف امتحانك بالإجابات ⬇️");
+    } catch (e) { toast("معرفناش ننزّل الامتحان، جرّب تاني", true); }
+  }
+  function bindOwnExamButtons(container) {
+    [["data-delete-exam", deleteOwnExam], ["data-rename-exam", renameOwnExam],
+     ["data-visibility-exam", toggleOwnExamVisibility],
+     ["data-duplicate-exam", duplicateOwnExam], ["data-export-exam", exportOwnExam]
+    ].forEach(function (pair) {
+      container.querySelectorAll("[" + pair[0] + "]").forEach(function (btn) {
+        btn.onclick = function () {
+          var ex = exams.find(function (e) {
+            return String(e.id) === String(btn.getAttribute(pair[0]));
+          });
+          if (ex) pair[1](ex, btn);
+        };
+      });
+    });
+  }
+  ["examSearch", "examFilter", "examSort"].forEach(function (id) {
+    var el = $(id);
+    if (el) el.addEventListener(id === "examSearch" ? "input" : "change", renderExams);
+  });
   function renderExams() {
     if (!me) return;
     if (settings.floosEnabled && !floosCanUse("examsOwn") && !floosCanUse("examsOthers")) {
@@ -3039,6 +3217,27 @@
     visible = visible.slice().sort(function (a, b) {
       return (L.isMandatoryExam(b) ? 1 : 0) - (L.isMandatoryExam(a) ? 1 : 0);
     });
+    var searchQ = String(($("examSearch") || {}).value || "").trim().toLowerCase();
+    var filterMode = ($("examFilter") || {}).value || "all";
+    var sortMode = ($("examSort") || {}).value || "new";
+    visible = visible.filter(function (ex) {
+      if (searchQ && (String(ex.title || "") + " " + String(ex.createdByName || ""))
+          .toLowerCase().indexOf(searchQ) < 0) return false;
+      if (filterMode === "mine") return isOwnUploadedExam(ex);
+      if (filterMode === "others") return !isOwnUploadedExam(ex) && !L.isMandatoryExam(ex);
+      if (filterMode === "mandatory") return L.isMandatoryExam(ex);
+      var isDone = submittedExamIds.map(String).indexOf(String(ex.id)) >= 0;
+      if (filterMode === "done") return isDone;
+      if (filterMode === "notdone") return !isDone;
+      return true;
+    });
+    if (sortMode === "old") visible.reverse();
+    else if (sortMode === "title") visible.sort(function (a, b) {
+      return String(a.title || "").localeCompare(String(b.title || ""), "ar"); });
+    else if (sortMode === "questions") visible.sort(function (a, b) {
+      return (Number(b.questionCount) || 0) - (Number(a.questionCount) || 0); });
+    if ($("examsCount")) $("examsCount").textContent =
+      visible.length + " امتحان ظاهر دلوقتي";
     var notice = pending && L.canTakeExam(settings, me, pending)
       ? '<div class="notice">⚠️ عندك امتحان إجباري: ' + esc(pending.title) +
         " · مدته ثابتة " + L.mandatoryDuration(pending) +
@@ -3084,7 +3283,16 @@
         (ex.createdByLevel ? " · " + L.levelLabel(ex.createdByLevel) : "") +
         " · " + fmtDate(ex.createdAt) + "</div></div>" + action +
         '<button class="secondary narrow" data-share-exam="' + esc(ex.id) +
-        '" data-share-title="' + esc(ex.title || "") + '">🔗 مشاركة</button></div>';
+        '" data-share-title="' + esc(ex.title || "") + '">🔗 مشاركة</button>' +
+        (isOwnUploadedExam(ex)
+          ? '<button class="secondary narrow" data-rename-exam="' + esc(ex.id) + '">✏️ غيّر الاسم</button>' +
+            '<button class="secondary narrow" data-visibility-exam="' + esc(ex.id) + '">' +
+            ((ex.visibility || "public") === "private" ? "🌍 خلّيه عام" : "🔒 لنفسي بس") + "</button>" +
+            '<button class="secondary narrow" data-duplicate-exam="' + esc(ex.id) + '">📄 انسخ</button>' +
+            '<button class="secondary narrow" data-export-exam="' + esc(ex.id) + '">⬇️ نزّل TXT</button>' +
+            '<button class="secondary narrow" data-delete-exam="' + esc(ex.id) +
+            '" style="color:#f87171">🗑 امسح امتحاني</button>'
+          : "") + "</div>";
     }).join("") : '<p class="muted">لسه مفيش امتحانات محفوظة.' +
       (L.canUpload(settings, me) ? " ارفع ملف أسئلة من خانة «رفع ملف أسئلة»." : "") + "</p>");
     bindFloosOpenButtons($("examsList"));
@@ -3092,6 +3300,7 @@
       btn.onclick = function () { askDuration(btn.dataset.exam); };
     });
     bindShareButtons($("examsList"));
+    bindOwnExamButtons($("examsList"));
     $("examsList").querySelectorAll("[data-view]").forEach(function (btn) {
       btn.onclick = function () { viewQuestions(btn.dataset.view); };
     });
@@ -3257,15 +3466,31 @@
     document.querySelectorAll('input[name="startCountMode"],input[name="startQuestionOrder"]')
       .forEach(function (r) { r.disabled = hasSavedSelection; });
     $("startQuestionCount").disabled = hasSavedSelection;
+    $("startRangeFrom").disabled = hasSavedSelection;
+    $("startRangeTo").disabled = hasSavedSelection;
+    document.querySelectorAll("[data-start-range]").forEach(function (b) {
+      b.disabled = hasSavedSelection;
+    });
+    var totalQuestions = currentExam.__fullQuestionCount || currentExam.questionCount ||
+      (currentExam.questions || []).length || 0;
+    if (totalQuestions) {
+      $("startQuestionCount").max = totalQuestions;
+      $("startRangeFrom").max = totalQuestions;
+      $("startRangeTo").max = totalQuestions;
+    }
     if (hasSavedSelection) {
+      var savedRange = savedRec.selectionRange;
       $("startSelectionNote").textContent = "محاولتك اللي بدأتها: " +
+        (savedRange && savedRange.from && savedRange.to
+          ? "من سؤال " + savedRange.from + " إلى سؤال " + savedRange.to + " · "
+          : "") +
         savedRec.selectedIndices.length + " سؤال · " +
         (savedRec.selectionOrder === "shuffle" ? "ترتيب عشوائي" : "بالترتيب زي الملف");
     } else {
-      $("startSelectionNote").textContent = "الامتحان فيه " +
-        (currentExam.questionCount || (currentExam.questions || []).length) +
-        " سؤال، اختار تحل الكل ولا أول عدد تكتبه.";
+      $("startSelectionNote").textContent = "الامتحان فيه " + totalQuestions +
+        " سؤال، اختار الكل أو أول عدد أو نطاق من سؤال إلى سؤال (20–40 مثلًا).";
     }
+    refreshStartSelectionRows();
     var beginBtn = $("beginExamBtn");
     beginBtn.disabled = !canStart;
     beginBtn.textContent = savedRec && !savedExpired
@@ -3306,19 +3531,28 @@
         ? resumeRecord.selectedIndices : null;
       var selOrder = resumeRecord && resumeRecord.selectionOrder
         ? resumeRecord.selectionOrder : (radioValue("startQuestionOrder") || "file");
+      var selMode = resumeRecord ? "" : (radioValue("startCountMode") || "all");
       var selCount = resumeRecord && Number(resumeRecord.selectionCount)
         ? Number(resumeRecord.selectionCount)
-        : (radioValue("startCountMode") === "first"
+        : (selMode === "first"
           ? Math.floor(Number($("startQuestionCount").value) || 0) : 0);
-      if (!resumeRecord && radioValue("startCountMode") === "first" && !(selCount >= 1)) {
+      var selRange = resumeRecord && resumeRecord.selectionRange
+        ? L.normalizeQuestionRange(fullQuestions.length,
+            resumeRecord.selectionRange.from, resumeRecord.selectionRange.to)
+        : (selMode === "range"
+          ? L.normalizeQuestionRange(fullQuestions.length,
+              $("startRangeFrom").value, $("startRangeTo").value)
+          : null);
+      if (!resumeRecord && selMode === "first" && !(selCount >= 1)) {
         return toast("اكتب عدد الأسئلة الأول (مثال: 20)", true);
       }
+      if (!resumeRecord && selMode === "range" && !selRange) {
+        return toast("اكتب نطاق صح من سؤال إلى سؤال، مثال: من 20 إلى 40. " +
+          "الامتحان كله " + fullQuestions.length + " سؤال", true);
+      }
       var selected = selIndices
-        ? selIndices.filter(function (i) { return fullQuestions[i]; })
-            .map(function (i, pos) {
-              return Object.assign({}, fullQuestions[i], { __origIndex: i, number: pos + 1 });
-            })
-        : L.selectQuestions(fullQuestions, selOrder, selCount);
+        ? selectedQuestionsFromIndices(fullQuestions, selIndices)
+        : L.selectQuestions(fullQuestions, selOrder, selCount, null, selRange);
       if (!selected.length) return toast("مفيش أسئلة في الاختيار ده", true);
       currentExam = Object.assign({}, currentExam, {
         questions: selected,
@@ -3326,7 +3560,8 @@
         __fullQuestionCount: fullQuestions.length,
         __selectedIndices: selected.map(function (q) { return q.__origIndex; }),
         __selectionOrder: selOrder,
-        __selectionCount: selCount
+        __selectionCount: selCount,
+        __selectionRange: selRange
       });
     }
     var expired = resumeRecord && Number(resumeRecord.deadlineAtMs) > 0 &&
@@ -3871,6 +4106,138 @@
     } finally { examSubmitting = false; }
   }
 
+
+  /* ---------- تحويل إلى أسئلة فاضية ----------
+     نفس قارئ الملفات، لكن من غير حفظ امتحان: نشيل correctIndex
+     وmodelAnswer وأي علامة إجابة لازقة في النص، ونفتح النتيجة هنا
+     مع زرار تنزيل جوه القسم. */
+  var emptyFile = null, emptyQuestions = [], emptyTitle = "أسئلة فاضية";
+  function cleanEmptyText(value) {
+    return String(value || "")
+      .replace(/^\s*[✔✓☑★☆●•◆◇■□▲△▼▽►▶→←⬅➡✦✧✪✩✫✬✭✮✯✰*#@]+\s*/u, "")
+      .replace(/\s*[✔✓☑★☆✦✧✪✩✫✬✭✮✯✰]\s*$/u, "")
+      .replace(/\n\s*(?:answer|correct answer|model answer|solution|الإجابة|الاجابة|إجابة|اجابة)\s*[:：-].*$/gim, "")
+      .trim();
+  }
+  function toEmptyQuestions(list) {
+    return Array.from(list || []).map(function (q) {
+      var out = { text: cleanEmptyText(q.text), type: q.type === "essay" ? "essay" : "mcq",
+        choices: (q.choices || []).map(cleanEmptyText).filter(Boolean) };
+      if (q.image && /^data:image\//.test(q.image)) out.image = q.image;
+      return out;
+    }).filter(function (q) { return q.text; });
+  }
+  function emptyHtmlEscape(v) {
+    return String(v || "").replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function emptyQuestionsHtml() {
+    var body = emptyQuestions.map(function (q, i) {
+      var h = "<section><h2>" + (i + 1) + "- " + emptyHtmlEscape(q.text).replace(/\n/g, "<br>") + "</h2>";
+      if (q.image) h += '<p><img alt="صورة السؤال" style="max-width:100%" src="' + q.image + '"></p>';
+      if (q.choices.length) h += "<ol type=\"a\">" + q.choices.map(function (c) {
+        return "<li>" + emptyHtmlEscape(c).replace(/\n/g, "<br>") + "</li>";
+      }).join("") + "</ol>";
+      else h += "<p>________________________________________</p><p>________________________________________</p>";
+      return h + "</section>";
+    }).join("\n");
+    return "<!doctype html><html lang=\"ar\" dir=\"rtl\"><head><meta charset=\"utf-8\">" +
+      "<title>" + emptyHtmlEscape(emptyTitle) + " - أسئلة فاضية</title>" +
+      "<style>body{font-family:Arial,sans-serif;line-height:1.8;margin:24px}section{border-bottom:1px solid #ccc;padding:12px 0}h2{font-size:18px}</style></head><body><h1>" +
+      emptyHtmlEscape(emptyTitle) + " — أسئلة فاضية</h1>" + body + "</body></html>";
+  }
+  function renderEmptyQuestions() {
+    var objective = emptyQuestions.filter(function (q) { return q.type !== "essay"; }).length;
+    $("emptyResultTitle").textContent = emptyTitle + " — أسئلة فاضية";
+    $("emptyResultCount").textContent = emptyQuestions.length + " سؤال فاضي: " +
+      objective + " اختياري + " + (emptyQuestions.length - objective) + " مقالي، من غير أي إجابات.";
+    var list = $("emptyList"); list.innerHTML = "";
+    emptyQuestions.forEach(function (q, i) {
+      var card = document.createElement("div");
+      card.style.cssText = "border:1px solid #d7e3ef;border-radius:14px;padding:14px;margin:10px 0;background:#f4f9fd;color:#123";
+      var h = document.createElement("div");
+      h.style.cssText = "font-weight:700;white-space:pre-wrap";
+      h.textContent = (i + 1) + "- " + q.text; card.appendChild(h);
+      if (q.image) {
+        var img = document.createElement("img");
+        img.src = q.image; img.alt = "صورة السؤال";
+        img.style.cssText = "max-width:100%;display:block;margin:10px auto";
+        card.appendChild(img);
+      }
+      q.choices.forEach(function (c, ci) {
+        var row = document.createElement("div");
+        row.style.cssText = "white-space:pre-wrap;margin-top:6px";
+        row.textContent = "abcd"[ci] + ") " + c; card.appendChild(row);
+      });
+      if (!q.choices.length) {
+        var blank = document.createElement("div");
+        blank.textContent = "________________________________________";
+        blank.style.marginTop = "12px"; card.appendChild(blank);
+      }
+      list.appendChild(card);
+    });
+    $("emptyResult").classList.remove("hidden");
+    $("emptyResult").scrollIntoView({ behavior: "smooth" });
+  }
+  function downloadEmptyQuestions() {
+    if (!emptyQuestions.length) return;
+    var blob = new Blob(["\ufeff" + emptyQuestionsHtml()], { type: "text/html;charset=utf-8" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = emptyTitle.replace(/[\\/:*?"<>|]/g, "-") + " - أسئلة فاضية.html";
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+    toast("نزّل ملف الأسئلة الفاضية ⬇️");
+  }
+  if ($("emptyPickBtn")) {
+    $("emptyPickBtn").onclick = function () { $("emptyFileInput").click(); };
+    $("emptyFileInput").onchange = function () {
+      emptyFile = (this.files || [])[0] || null;
+      $("emptyFileName").textContent = emptyFile ? emptyFile.name : "";
+    };
+    ["dragover", "dragleave", "drop"].forEach(function (ev) {
+      $("emptyDropZone").addEventListener(ev, function (e) {
+        e.preventDefault();
+        $("emptyDropZone").classList.toggle("drag", ev === "dragover");
+        if (ev === "drop" && e.dataTransfer.files.length) {
+          emptyFile = e.dataTransfer.files[0];
+          $("emptyFileName").textContent = emptyFile.name;
+        }
+      });
+    });
+    $("emptyDownloadBtn").onclick = downloadEmptyQuestions;
+    $("emptyDownloadBtn2").onclick = downloadEmptyQuestions;
+    $("emptyConvertBtn").onclick = async function () {
+      if (!floosCanUse("upload")) return toast("تحويل الملفات محتاج بطاقة «رفع الملفات» من خانة «فلوس»", true);
+      if (!L.canUpload(settings, me)) return toast("رفع الملفات مقفول دلوقتي من الإدارة", true);
+      if (!emptyFile && !$("emptyPasteText").value.trim())
+        return toast("اختار ملف أو الصق الأسئلة الأول", true);
+      var button = this; button.disabled = true;
+      button.textContent = "بنشيل الإجابات…";
+      $("emptyStatus").textContent = "بنقرأ الملف ونشيل الإجابات…";
+      try {
+        var extracted = emptyFile
+          ? await extractQuestionsFromFile(emptyFile, function (page, total, message) {
+              var progress = message || ("بنقرأ الملف… صفحة " + page + " من " + total);
+              button.textContent = progress; $("emptyStatus").textContent = progress;
+            })
+          : ExamParser.parseTextToQuestions($("emptyPasteText").value);
+        emptyQuestions = toEmptyQuestions(extracted);
+        if (!emptyQuestions.length) throw new Error("empty");
+        emptyTitle = emptyFile ? emptyFile.name.replace(/\.[^.]+$/, "") : "أسئلة فاضية";
+        $("emptyStatus").textContent = "خلصنا ✅ الأسئلة الفاضية مفتوحة تحت، ودوس تنزيل.";
+        renderEmptyQuestions();
+      } catch (e) {
+        $("emptyStatus").textContent = "معرفناش نطلّع أسئلة من الملف ده، جرّب ملف تاني أو الصق النص.";
+        toast("معرفناش نطلّع أسئلة من الملف ده", true);
+      } finally {
+        button.disabled = false;
+        button.textContent = "حوّل إلى أسئلة فاضية";
+      }
+    };
+  }
+
   /* ---------- رفع ملف الأسئلة ---------- */
   $("pickFileBtn").onclick = function () { $("fileInput").click(); };
   var pickedFiles = [];
@@ -4362,7 +4729,25 @@
       });
       return;
     }
-    $("resultsList").innerHTML = results.length ? results.map(attemptCardHtml).join("")
+    var percents = results.map(function (r) { return Number(r.percent); })
+      .filter(function (x) { return isFinite(x); });
+    var statsHtml = "";
+    if (percents.length) {
+      var avg = percents.reduce(function (a, b) { return a + b; }, 0) / percents.length;
+      var best = Math.max.apply(null, percents);
+      var last10 = percents.slice(0, 10).reverse();
+      statsHtml = '<div class="exam-item"><div><strong>📊 ملخص نتايجك</strong>' +
+        '<div class="muted small">' + percents.length + " محاولة · المتوسط " +
+        Math.round(avg) + "% · أحسن درجة " + Math.round(best) + "% · آخر درجة " +
+        Math.round(percents[0]) + "%</div>" +
+        '<div style="display:flex;gap:4px;align-items:flex-end;height:56px;margin-top:8px">' +
+        last10.map(function (x) {
+          return '<div title="' + Math.round(x) + '%" style="flex:1;min-width:12px;border-radius:4px 4px 0 0;background:linear-gradient(180deg,#14b8a6,#0ea5e9);height:' +
+            Math.max(6, Math.min(100, x)) + '%"></div>';
+        }).join("") + "</div>" +
+        '<div class="muted small">آخر ' + last10.length + " محاولات، الأحدث على الشمال</div></div></div>";
+    }
+    $("resultsList").innerHTML = results.length ? statsHtml + results.map(attemptCardHtml).join("")
       : '<p class="muted">لسه مفيش نتائج. ادخل اختبار من خانة «الامتحانات».</p>';
     bindAttemptCards($("resultsList"));
     if (currentExam && !$("startCard").classList.contains("hidden")) {

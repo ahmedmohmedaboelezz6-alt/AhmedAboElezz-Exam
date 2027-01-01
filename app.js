@@ -19,19 +19,60 @@ css.textContent=
 "body{padding-bottom:76px}.tabs{overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}.tabs button{flex:0 0 auto}}"+
 ".install-banner{display:flex;gap:10px;align-items:center;justify-content:space-between;background:linear-gradient(135deg,rgba(232,193,90,.22),rgba(20,184,166,.2));border:1px solid var(--gold);border-radius:18px;padding:14px;margin:14px 0}";
 document.head.appendChild(css);
-/* قسم المكتبة */
+/* قسم المكتبة والأدوات: أدوات مذاكرة حقيقية شغالة على الجهاز */
+function toolNum(id){var el=document.getElementById(id);return el?parseFloat(el.value):NaN}
+function toolOut(id,txt){var el=document.getElementById(id);if(el)el.textContent=txt}
 function ensureLibraryTab(){
  if(document.getElementById("tab-library"))return;
  var app=document.getElementById("app");if(!app)return;
  var sec=document.createElement("section");
  sec.id="tab-library";sec.className="card hidden";
- sec.innerHTML="<h2>📚 المكتبة</h2>"+
-  "<p class='muted small' id='libCount' style='text-align:center'>المكتبة شغالة جوه المساعد الذكي: اسأله «ازاي أحول من كذا لكذا» أو عن مصطلح أو قانون أو نصيحة تمريض، وهيرد عليك منها على طول.</p>"+
-  "<button type='button' id='libToChat' style='width:100%'>🤖 اسأل المساعد الذكي</button>";
+ sec.innerHTML="<h2>📚 المكتبة والأدوات</h2>"+
+  "<p class='muted small' id='libCount' style='text-align:center'>أدوات مذاكرة سريعة، وكلها بتتحفظ على جهازك.</p>"+
+  "<button type='button' id='libToChat' style='width:100%'>🤖 اسأل المساعد الذكي</button>"+
+  "<div class='lib-grid' style='margin-top:12px'>"+
+  "<div class='lib-item'><b>🧮 آلة حاسبة</b><small>اكتب عملية زي 15%*200 أو (3+4)/2</small>"+
+  "<input id='toolCalc' dir='ltr' placeholder='15%*200'><button type='button' id='toolCalcBtn' style='width:100%'>احسب</button><div class='lib-result' id='toolCalcOut'></div></div>"+
+  "<div class='lib-item'><b>🎓 حاسبة GPA</b><small>GPA الحالي وساعاته + مادة جديدة</small>"+
+  "<input id='toolGpaNow' type='number' step='0.001' placeholder='GPA الحالي مثال 3.0'>"+
+  "<input id='toolGpaHours' type='number' placeholder='ساعات خلصتها مثال 33'>"+
+  "<input id='toolGpaGrade' type='number' step='0.1' placeholder='نقط المادة الجديدة من 4 مثال 3.7'>"+
+  "<input id='toolGpaNewHours' type='number' placeholder='ساعات المادة مثال 3'>"+
+  "<button type='button' id='toolGpaBtn' style='width:100%'>احسب GPA الجديد</button><div class='lib-result' id='toolGpaOut'></div></div>"+
+  "<div class='lib-item'><b>💯 حاسبة الدرجة</b><small>جبت كام من كام؟</small>"+
+  "<input id='toolScoreGot' type='number' placeholder='جبت مثال 42'><input id='toolScoreTotal' type='number' placeholder='من مثال 50'>"+
+  "<button type='button' id='toolScoreBtn' style='width:100%'>احسب النسبة</button><div class='lib-result' id='toolScoreOut'></div></div>"+
+  "<div class='lib-item'><b>🔄 تحويل وحدات</b><small>طول ووزن وحرارة</small>"+
+  "<input id='toolUnitVal' type='number' placeholder='القيمة'>"+
+  "<select id='toolUnitFrom'><option value='km'>كيلومتر</option><option value='m'>متر</option><option value='mi'>ميل</option><option value='kg'>كيلوجرام</option><option value='lb'>رطل</option><option value='c'>درجة مئوية</option><option value='f'>فهرنهايت</option></select>"+
+  "<select id='toolUnitTo'><option value='mi'>ميل</option><option value='km'>كيلومتر</option><option value='m'>متر</option><option value='lb'>رطل</option><option value='kg'>كيلوجرام</option><option value='f'>فهرنهايت</option><option value='c'>درجة مئوية</option></select>"+
+  "<button type='button' id='toolUnitBtn' style='width:100%'>حوّل</button><div class='lib-result' id='toolUnitOut'></div></div>"+
+  "<div class='lib-item'><b>⏱️ مؤقت مذاكرة</b><small>ركّز 25 دقيقة وخد راحة 5</small>"+
+  "<div class='lib-count' id='toolTimerOut'>25:00</div>"+
+  "<div style='display:flex;gap:8px'><button type='button' id='toolTimer25' style='flex:1'>مذاكرة 25</button>"+
+  "<button type='button' id='toolTimer5' class='secondary' style='flex:1'>راحة 5</button>"+
+  "<button type='button' id='toolTimerStop' class='ghost' style='flex:1'>وقف</button></div></div>"+
+  "<div class='lib-item'><b>📅 عدّاد الامتحان</b><small>فاضل كام يوم على امتحانك؟</small>"+
+  "<input id='toolExamDate' type='date'><button type='button' id='toolExamDateBtn' style='width:100%'>احسب</button>"+
+  "<div class='lib-result' id='toolExamDateOut'></div></div>"+
+  "<div class='lib-item'><b>📝 ملاحظاتي</b><small>بتتحفظ على جهازك على طول</small>"+
+  "<textarea id='toolNotes' placeholder='اكتب ملاحظاتك هنا…'></textarea>"+
+  "<small id='toolNotesCount'></small></div>"+
+  "<div class='lib-item'><b>✅ خطة النهارده</b><small>مهام مذاكرة تتعلم عليها</small>"+
+  "<input id='toolTaskInput' placeholder='مهمة جديدة…'><button type='button' id='toolTaskAdd' style='width:100%'>ضيف مهمة</button>"+
+  "<div id='toolTasks'></div></div>"+
+  "<div class='lib-item'><b>🃏 كروت مراجعة</b><small>سؤال وجواب من عندك، دوس على الكارت يقلب</small>"+
+  "<input id='toolCardQ' placeholder='السؤال'><input id='toolCardA' placeholder='الجواب'>"+
+  "<button type='button' id='toolCardAdd' style='width:100%'>ضيف كارت</button>"+
+  "<div class='lib-flash' id='toolCardFace'>لسه مفيش كروت</div>"+
+  "<div style='display:flex;gap:8px'><button type='button' id='toolCardNext' style='flex:1'>الكارت اللي بعده</button>"+
+  "<button type='button' id='toolCardDel' class='ghost' style='flex:1'>امسح الكارت ده</button></div></div>"+
+  "<div class='lib-item'><b>🔢 عدّاد كلمات</b><small>للمقالي والكتابة</small>"+
+  "<textarea id='toolWords' placeholder='الصق النص هنا…'></textarea><div class='lib-result' id='toolWordsOut'>0 كلمة</div></div>"+
+  "</div>";
  var results=document.getElementById("tab-results");
  app.insertBefore(sec,results||null);
- var toChat=document.getElementById("libToChat");
- if(toChat)toChat.onclick=function(){openAssistant()};
+ document.getElementById("libToChat").onclick=function(){openAssistant()};
  var tabs=document.querySelector(".tabs");
  if(tabs){var b=document.createElement("button");b.dataset.tab="library";b.textContent="📚 المكتبة والأدوات";
   tabs.appendChild(b);b.onclick=function(){openLibrary()}}
@@ -39,6 +80,111 @@ function ensureLibraryTab(){
  if(side){var sb=document.createElement("button");sb.type="button";sb.dataset.shellTab="library";
   sb.innerHTML="📚 المكتبة والأدوات <small>Library & Tools</small>";side.appendChild(sb);
   sb.onclick=function(){openLibrary();window.scrollTo({top:0,behavior:"smooth"})}}
+ bindTools();
+}
+var toolTimerId=null,toolTimerLeft=1500;
+function bindTools(){
+ document.getElementById("toolCalcBtn").onclick=function(){
+  var expr=document.getElementById("toolCalc").value.replace(/%/g,"/100").replace(/×/g,"*").replace(/÷/g,"/");
+  if(!/^[\d\s+\-*/().]+$/.test(expr)||!/\d/.test(expr))return toolOut("toolCalcOut","اكتب عملية صح");
+  try{var v=Function('"use strict";return('+expr+')')();
+   toolOut("toolCalcOut",isFinite(v)?"= "+Math.round(v*1e10)/1e10:"مش عارف أحسبها")}catch(e){toolOut("toolCalcOut","مش عارف أحسبها")}
+ };
+ document.getElementById("toolGpaBtn").onclick=function(){
+  var g=toolNum("toolGpaNow"),h=toolNum("toolGpaHours"),ng=toolNum("toolGpaGrade"),nh=toolNum("toolGpaNewHours");
+  if([g,h,ng,nh].some(function(x){return !isFinite(x)})||h<0||nh<=0)return toolOut("toolGpaOut","املأ الأرقام كلها");
+  toolOut("toolGpaOut","GPA الجديد = "+(((g*h)+(ng*nh))/(h+nh)).toFixed(3));
+ };
+ document.getElementById("toolScoreBtn").onclick=function(){
+  var got=toolNum("toolScoreGot"),total=toolNum("toolScoreTotal");
+  if(!isFinite(got)||!isFinite(total)||total<=0)return toolOut("toolScoreOut","املأ الدرجتين");
+  var pct=got/total*100;
+  toolOut("toolScoreOut",Math.round(pct*10)/10+"% "+(pct>=85?"🏆 ممتاز":pct>=75?"👍 جيد جدًا":pct>=65?"✅ جيد":pct>=50?"🙂 مقبول":"💪 راجع أخطاءك وجرّب تاني"));
+ };
+ document.getElementById("toolUnitBtn").onclick=function(){
+  var v=toolNum("toolUnitVal"),from=document.getElementById("toolUnitFrom").value,to=document.getElementById("toolUnitTo").value;
+  var base={km:1000,m:1,mi:1609.344,kg:1,lb:0.45359237},out=null;
+  if(from==="c"&&to==="f")out=v*9/5+32;else if(from==="f"&&to==="c")out=(v-32)*5/9;
+  else if(base[from]&&base[to]&&((from==="kg"||from==="lb")===(to==="kg"||to==="lb")))out=v*base[from]/base[to];
+  toolOut("toolUnitOut",out==null||!isFinite(out)?"اختار وحدتين من نفس النوع":"= "+Math.round(out*10000)/10000);
+ };
+ function startTimer(mins){
+  clearInterval(toolTimerId);toolTimerLeft=mins*60;
+  function show(){var m=Math.floor(toolTimerLeft/60),s=toolTimerLeft%60;
+   toolOut("toolTimerOut",m+":"+(s<10?"0":"")+s)}
+  show();
+  toolTimerId=setInterval(function(){toolTimerLeft--;show();
+   if(toolTimerLeft<=0){clearInterval(toolTimerId);toolOut("toolTimerOut","خلص الوقت 🎉");
+    try{var ctx=new(window.AudioContext||window.webkitAudioContext)(),o=ctx.createOscillator();
+     o.frequency.value=880;o.connect(ctx.destination);o.start();o.stop(ctx.currentTime+0.6)}catch(e){}
+    if(navigator.vibrate)navigator.vibrate([200,100,200]);}},1000);
+ }
+ document.getElementById("toolTimer25").onclick=function(){startTimer(25)};
+ document.getElementById("toolTimer5").onclick=function(){startTimer(5)};
+ document.getElementById("toolTimerStop").onclick=function(){clearInterval(toolTimerId);toolOut("toolTimerOut","25:00")};
+ var savedDate=localStorage.getItem("examToolsDate")||"";
+ if(savedDate)document.getElementById("toolExamDate").value=savedDate;
+ document.getElementById("toolExamDateBtn").onclick=function(){
+  var v=document.getElementById("toolExamDate").value;if(!v)return toolOut("toolExamDateOut","اختار التاريخ");
+  localStorage.setItem("examToolsDate",v);
+  var days=Math.ceil((new Date(v+"T00:00:00")-new Date(new Date().toDateString()))/86400000);
+  toolOut("toolExamDateOut",days>0?"فاضل "+days+" يوم، ذاكر كل يوم حبة 💪":days===0?"الامتحان النهارده، بالتوفيق 🍀":"التاريخ ده عدى");
+ };
+ var notes=document.getElementById("toolNotes");
+ notes.value=localStorage.getItem("examToolsNotes")||"";
+ function notesCount(){toolOut("toolNotesCount",notes.value.trim()?notes.value.trim().split(/\s+/).length+" كلمة · محفوظة ✅":"")}
+ notesCount();
+ notes.oninput=function(){localStorage.setItem("examToolsNotes",notes.value);notesCount()};
+ function loadTasks(){try{return JSON.parse(localStorage.getItem("examToolsTasks")||"[]")}catch(e){return[]}}
+ function renderTasks(){
+  var tasks=loadTasks(),box=document.getElementById("toolTasks");
+  box.innerHTML=tasks.length?"":"<small>لسه مفيش مهام</small>";
+  tasks.forEach(function(t,i){
+   var row=document.createElement("label");row.style.display="block";row.style.marginTop="8px";
+   var cb=document.createElement("input");cb.type="checkbox";cb.checked=!!t.done;
+   cb.onchange=function(){tasks[i].done=cb.checked;localStorage.setItem("examToolsTasks",JSON.stringify(tasks));renderTasks()};
+   var span=document.createElement("span");span.textContent=" "+t.text;
+   if(t.done)span.style.textDecoration="line-through";
+   var del=document.createElement("button");del.type="button";del.textContent="🗑";del.className="ghost narrow";
+   del.onclick=function(){tasks.splice(i,1);localStorage.setItem("examToolsTasks",JSON.stringify(tasks));renderTasks()};
+   row.appendChild(cb);row.appendChild(span);row.appendChild(del);box.appendChild(row);
+  });
+ }
+ renderTasks();
+ document.getElementById("toolTaskAdd").onclick=function(){
+  var input=document.getElementById("toolTaskInput"),text=input.value.trim();if(!text)return;
+  var tasks=loadTasks();tasks.push({text:text,done:false});
+  localStorage.setItem("examToolsTasks",JSON.stringify(tasks));input.value="";renderTasks();
+ };
+ function loadCards(){try{return JSON.parse(localStorage.getItem("examToolsCards")||"[]")}catch(e){return[]}}
+ var cardIdx=0,cardFlipped=false;
+ function renderCard(){
+  var cards=loadCards(),face=document.getElementById("toolCardFace");
+  if(!cards.length){face.textContent="لسه مفيش كروت";return}
+  cardIdx=((cardIdx%cards.length)+cards.length)%cards.length;
+  face.textContent=(cardFlipped?"الجواب: "+cards[cardIdx].a:cards[cardIdx].q)+
+   "  ("+(cardIdx+1)+"/"+cards.length+")";
+ }
+ renderCard();
+ document.getElementById("toolCardFace").onclick=function(){cardFlipped=!cardFlipped;renderCard()};
+ document.getElementById("toolCardNext").onclick=function(){cardIdx++;cardFlipped=false;renderCard()};
+ document.getElementById("toolCardAdd").onclick=function(){
+  var q=document.getElementById("toolCardQ").value.trim(),a=document.getElementById("toolCardA").value.trim();
+  if(!q||!a)return;
+  var cards=loadCards();cards.push({q:q,a:a});
+  localStorage.setItem("examToolsCards",JSON.stringify(cards));
+  document.getElementById("toolCardQ").value="";document.getElementById("toolCardA").value="";
+  cardIdx=cards.length-1;cardFlipped=false;renderCard();
+ };
+ document.getElementById("toolCardDel").onclick=function(){
+  var cards=loadCards();if(!cards.length)return;
+  cards.splice(cardIdx,1);localStorage.setItem("examToolsCards",JSON.stringify(cards));
+  cardFlipped=false;renderCard();
+ };
+ document.getElementById("toolWords").oninput=function(){
+  var t=this.value.trim();
+  toolOut("toolWordsOut",(t?t.split(/\s+/).length:0)+" كلمة · "+this.value.length+" حرف");
+ };
 }
 var libLoaded=false;
 var libDataPromise=null;
@@ -58,9 +204,14 @@ function openLibrary(){
  loadLibraryData().then(function(lib){
   var c=document.getElementById("libCount");
   if(c&&lib)c.textContent="المكتبة فيها "+lib.count.toLocaleString("ar-EG")+
-   " ميزة شغالة جوه المساعد الذكي: اسأله «ازاي أحول من كذا لكذا» أو عن مصطلح أو قانون أو نصيحة تمريض.";
+   " ميزة جوه المساعد الذكي، والأدوات اللي تحت شغالة على جهازك على طول.";
  });
- openAssistant();
+ document.querySelectorAll(".tabs button").forEach(function(b){b.classList.toggle("active",b.dataset.tab==="library")});
+ document.querySelectorAll("[data-shell-tab]").forEach(function(b){b.classList.toggle("active",b.dataset.shellTab==="library")});
+ ["exams","upload","messages","results","mistakes","suggest","assistant","flos"].forEach(function(t){
+  var el=document.getElementById("tab-"+t);if(el)el.classList.add("hidden")});
+ document.getElementById("tab-library").classList.remove("hidden");
+ syncBottom("library");
 }
 document.addEventListener("click",function(e){
  var b=e.target.closest&&e.target.closest(".tabs button,[data-shell-tab]");

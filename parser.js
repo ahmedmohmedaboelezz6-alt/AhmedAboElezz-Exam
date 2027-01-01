@@ -33,7 +33,7 @@
   function isCrossed(s){return /[✗✘❌]/.test(String(s||""))||/~~[^~]+~~/.test(String(s||""))||/<(?:s|del|strike)\b/i.test(String(s||""));}
   function isMarked(s) {
     return /\*\*[^*]+\*\*/.test(s) || /__[^_]+__/.test(s) ||
-      /[\uE001✓✔☑✅★●◉◎◍⬤🟢🟡🔴🔵🟠🟣]/.test(s) ||
+      /[\uE001✓✔☑✅]/.test(s) || /^\s*(?:\(\s*)?[★☆✪✩✰✦✧❖✿❀♣♠♥♦●○◉◎◍⬤◐◑•·▪▫▸►▶▷◆◇■□▲△▼▽⬢⬣⬜⬛⚪⚫➢➣➤➥➔➙➜➛→⇒»›❯❱⟫🟢🟡🔴🔵🟠🟣🟤]/.test(s) || /^\s*(?:\(\s*)?[+\-*#@~]\s/.test(s) || /[★☆✪✩✰✦✧❖●◉◎⬤◆■▲➤➜→»🟢]\s*$/.test(s) ||
       /\[\s*[xX✓✔]\s*\]|\(\s*[xX✓✔]\s*\)|\{\s*[xX✓✔]\s*\}/.test(s) ||
       /【[^】]+】/.test(s) || /^\s*(?:>>|»|➤|➜|→|←)\s*/.test(s) ||
       /\(\s*(?:correct|right|الإجابة|الصحيحة|صحيحة)\s*\)/i.test(s) ||
@@ -102,7 +102,7 @@
       t = t.replace(/^[\s=\-–—_+|/\\©¢]+(?=[a-hA-H]\s*[\)\]\.\-:：])/, "")
            .replace(/^==+\s*\)\s*(?:[a-hA-H]\s*[\)\]\.\-:：])?\s*[-–—]?\s*/, "")
            .replace(/^[\(\[]?\s*[a-hA-H©¢]\s*[\)\]\.\-:：]\s*/, "")
-           .replace(/^[\s=_+|/\\]+/, "")
+           .replace(/^[\s=_|/\\]+/, "").replace(/^\+(?!\d)/, "")
            .replace(/^[-–—]+\s+(?![0-9])/, "")
            .trim();
       if (t === before) break;
@@ -130,7 +130,7 @@
   }
 
   /* علامة صح أو تظليل قبل حرف الاختيار: «✓ ب) القاهرة» */
-  var CHOICE_RE = /^\s*(?:[\uE001✓✔☑✅★●◉◎⬤➤➜→←]|\*\*|__|\*|>>|»)?\s*\s*[\(\[\{【]?\s*([أإابجدهوزحa-hA-Hαβγδεζηθабвгдежзאבגדה])\s*([\)\]\}\.\-:：】>])\s*(.+)$/;
+  var CHOICE_RE = /^\s*(?:[\uE001✓✔☑✅★☆✪✩✰✦✧❖✿❀♣♠♥♦●○◉◎◍⬤◐◑•·▪▫▸►▶▷◆◇■□▲△▼▽⬢⬣⬜⬛⚪⚫➢➣➤➥➔➙➜➛→⇒»›❯❱⟫🟢🟡🔴🔵🟠🟣🟤+\-*#@%&~=^_\/\\|]|\*\*|__|>>|»)?\s*[\(\[\{【]?\s*([أإابجدهوزحa-hA-Hαβγδεζηθабвгдежзאבגדה])\s*([\)\]\}\.\-:：】>])\s*(.+)$/;
   var QUESTION_RE = /^\s*(?:(?:سؤال|question|q)\s*(?:no\.?|number|#)?\s*|#\s*|no\.?\s*)?[\(\[]?\s*[A-Za-z]?(\d{1,4})\s*[\)\]\.\-:：]\s*(.+)$/i;
   var QUESTION_NOSIGN_RE = /^\s*(?:q|question|سؤال)\s*(\d{1,4})\b\s*[:：\-\)\.]?\s+(.+)$/i;
   var ANSWER_RE = /^\s*(?:الإجابة\s*الصحيحة|الاجابة\s*الصحيحة|الإجابة\s*النهائية|الإجابة|الاجابة|الجواب|الحل|correct\s*answer|correct\s*choice|final\s*answer|answer\s*is|answer|ans|key|solution\s*is|the\s*answer\s*is|الإجابة\s*هي|الاجابة\s*هي|الصح|réponse|reponse|antwort|lösung|respuesta|solución|risposta|soluzione|cevap|yanıt|ответ|решение|відповідь|odpowiedź|resposta|antwoord|svaret|svar|vastaus|απάντηση|תשובה|उत्तर|คำตอบ|答え|答案|정답)\s*[:：\-»]?\s*(.+)$/i;
@@ -145,7 +145,7 @@
     var re = /(?:^|\s)([\uE001✓✔☑✅])?\s*[\(\[\{]?\s*([أبجدهوزحa-hA-H©¢])\s*([\)\]\}\.\-:：])\s*/g;
     var hits = [], m;
     while ((m = re.exec(line)) !== null) {
-      hits.push({ letter: m[2], label: m[2] + m[3], marked: !!m[1], start: m.index, end: re.lastIndex });
+      hits.push({ letter: m[2], label: m[2] + m[3], marked: !!m[1] && hits.length === 0, prefixMark: !!m[1], start: m.index, end: re.lastIndex });
     }
     if (hits.length < 2) return null;
     // الحروف متسلسلة (قد تبدأ من c في سطر OCR ثانٍ: «c) ... d) ...»).
@@ -170,7 +170,7 @@
     var out = [];
     for (var j = 0; j < hits.length; j++) {
       var text = line.slice(hits[j].end, j + 1 < hits.length ? hits[j + 1].start : line.length);
-      out.push({ index: indices[j], text: cleanChoiceText(text), label: hits[j].label, marked: hits[j].marked || isMarked(text) });
+      out.push({ index: indices[j], text: cleanChoiceText(text), label: hits[j].label, marked: hits[j].marked || isMarked(text) || !!(hits[j + 1] && hits[j + 1].prefixMark) });
     }
     return out;
   }
@@ -270,7 +270,10 @@
     var circled={"Ⓐ":"a","Ⓑ":"b","Ⓒ":"c","Ⓓ":"d","Ⓔ":"e","Ⓕ":"f","ⓐ":"a","ⓑ":"b","ⓒ":"c","ⓓ":"d","ⓔ":"e","ⓕ":"f","①":"a","②":"b","③":"c","④":"d","⑤":"e","⑥":"f","⑦":"g","⑧":"h","⒈":"1","⒉":"2","⒊":"3","⒋":"4"};
     t=t.replace(/[Ⓐ-Ⓕⓐ-ⓕ①-⑧⒈-⒋]/g,function(c){var v=circled[c];return v&&/[a-f]/.test(v)?v+") ":v+". "});
     t=t.replace(/[Ａ-Ｈａ-ｈ０-９]/g,function(c){var n=c.charCodeAt(0);return String.fromCharCode(n-(n>0xFF60?0xFEE0:0xFEE0));});
-    t=t.split("\n").map(function(line){var n=0;return line.replace(/☑|☒|☐/g,function(c){var lab="abcdefgh"[n++]||"a";return lab+") "+(c==="☑"?"✓ ":c==="☒"?"✗ ":"");});}).join("\n");
+    t=t.split("\n").map(function(line){var n=0;return line.replace(/☑|☒|☐/g,function(c,off,str){
+      /* مربع قبل حرف اختيار جاهز: «☑ B) y» علامة بس مش حرف جديد */
+      if(/^\s*[\(\[\{]?\s*[a-hA-Hأبجدهوزح]\s*[\)\]\}\.\-:：]/.test(str.slice(off+1))) return c==="☑"?"✓ ":c==="☒"?"✗ ":"";
+      var lab="abcdefgh"[n++]||"a";return lab+") "+(c==="☑"?"✓ ":c==="☒"?"✗ ":"");});}).join("\n");
     /* أصعب أشكال صح/غلط: (T)/(F)، True ✓ / False، True / False ✓، ✓True، ✗False */
     t=t.replace(/\bQ\s*#\s*(\d{1,4})\b/gi,"Q$1");
     t=t.split("\n").map(function(line){
@@ -344,29 +347,236 @@
     }
     return out;
   }
+  /* أي رمز قبل الإجابة (نجمة/معين/سهم/شرطة/لون/صح…): القاعدة عامة مش رمز بعينه.
+     الرمز المتكرر قبل أغلب اختيارات السؤال = نقطة قائمة زخرفية ويتشال،
+     والعلامة المميزة لوحدها (✔/تظليل/نجمة وسط معينات) هي الصح.
+     رمز واحد قبل اختيار واحد = علامة إجابة. رموز مختلفة قبل كل اختيار = زخرفة. */
+  var SYM_CLASS = "★☆✪✩✰✦✧❖✿❀♣♠♥♦●○◉◎◍⬤◐◑•·▪▫▸►▶▷◆◇■□▲△▼▽⬢⬣⬜⬛⚪⚫➢➣➤➥➔➙➜➛→⇒»›❯❱⟫✓✔☑✅✗✘❌☐☒";
+  var SYM_TOKEN_SRC = "(?:\\(\\s*[" + SYM_CLASS + "+\\-*#@%&~=^_\\/\\\\|]+\\s*\\)|\\[\\s*[" + SYM_CLASS + "+\\-*#@%&~=^_\\/\\\\|]+\\s*\\]|(?:🔴|🟠|🟡|🟢|🔵|🟣|🟤|⚫|⚪|[" + SYM_CLASS + "+\\-*#@%&~=^_\\/\\\\|])+)";
+  function symNorm(sym) {
+    var t = String(sym || "").replace(/[\s\(\)\[\]]/g, "");
+    return t.replace(/(.)\1+/g, "$1");
+  }
+  function symRank(sym) {
+    var t = symNorm(sym);
+    if (!t) return -1;
+    if (t.indexOf("\uE001") >= 0 || /[✓✔☑✅]/.test(t)) return 100;
+    if (/[✗✘❌☒]/.test(t)) return 90;
+    if (/[★✪✰]/.test(t)) return 80;
+    if (/[➤➜→⇒»❯]|🟢/.test(t)) return 70;
+    if (/[●◉◎⬤]/.test(t)) return 60;
+    if (/☐/.test(t)) return 0;
+    return 10;
+  }
+  /* قرار لكل مجموعة اختيارات: strip = زخرفة، keep = علامة، check = حوّل ل✔ */
+  function symDecide(symbols, groupSize) {
+    var present = [];
+    symbols.forEach(function (s, i) { if (s) present.push(i); });
+    var out = symbols.map(function () { return "keep"; });
+    if (!present.length) return out;
+    if (present.length === 1) {
+      var only = symbols[present[0]];
+      out[present[0]] = symRank(only) === 0 ? "strip" : (symRank(only) >= 90 ? "keep" : "check");
+      return out;
+    }
+    if (present.length < groupSize * 0.6) {
+      var strong = present.filter(function (i) { return symRank(symbols[i]) >= 80; });
+      if (strong.length === 1) present.forEach(function (i) { if (i !== strong[0]) out[i] = "strip"; });
+      return out;
+    }
+    var counts = {}, majority = "", majorityCount = 0;
+    present.forEach(function (i) {
+      var n = symNorm(symbols[i]); counts[n] = (counts[n] || 0) + 1;
+      if (counts[n] > majorityCount) { majority = n; majorityCount = counts[n]; }
+    });
+    var minorities = present.filter(function (i) { return symNorm(symbols[i]) !== majority; });
+    var strongOnes = present.filter(function (i) { return symRank(symbols[i]) >= 90; });
+    present.forEach(function (i) { out[i] = "strip"; });
+    if (minorities.length === 1 && symRank(symbols[minorities[0]]) > symRank(majority)) {
+      out[minorities[0]] = symRank(symbols[minorities[0]]) >= 90 ? "keep" : "check";
+    } else if (strongOnes.length === 1 && majorityCount < present.length) {
+      out[strongOnes[0]] = "keep";
+    }
+    return out;
+  }
+  function normalizeSymbolMarks(t) {
+    var tokenRe = new RegExp("^" + SYM_TOKEN_SRC + "$");
+    /* رمز قبل رقم سؤال أو قبل سطر الإجابة: زخرفة دايمًا */
+    t = t.replace(new RegExp("^(\\s*)" + SYM_TOKEN_SRC + "\\s+(?=(?:q|question|سؤال)\\s*\\d|(?:answer|ans|key|correct\\s+answer|الإجابة|الاجابة|الحل)\\s*[:：\\-])", "gmi"), "$1");
+    /* رمز قبل رقم: سؤال لو «1)» أو نصه سؤال/بعده اختيارات،
+       لكن «● 1. Lentils» نقطة قائمة مقالي ما تتلمسش */
+    t = t.replace(new RegExp("^(\\s*)" + SYM_TOKEN_SRC + "\\s+(\\d{1,4}\\s*([\\)\\.])\\s+[^\\n]*)", "gm"),
+      function (m, indent, rest, punct, off, str) {
+        var nextLine = str.slice(off + m.length).split("\n").filter(function (x) { return x.trim(); })[0] || "";
+        var questionLike = punct === ")" || /[؟?]\s*$/.test(rest) ||
+          /^\d{1,4}\s*[\).]\s+(?:what|which|when|where|why|how|who|choose|select|find|calculate|explain|define|list|state|ما|ماذا|كم|اختر|اشرح|اذكر)\b/i.test(rest) ||
+          new RegExp("^\\s*(?:" + SYM_TOKEN_SRC + "\\s*)?[\\(\\[\\{]?\\s*[a-hA-Hأبجدهوزح]\\s*[\\)\\]\\}\\.\\-:：]").test(nextLine);
+        var prevLine = str.slice(0, off).split("\n").filter(function (x) { return x.trim(); }).pop() || "";
+        if (/^\s*(?:\d{1,4}\s*[\).]\s*)?(?:list|state|mention|اذكر)\b/i.test(prevLine) ||
+            new RegExp("^\\s*" + SYM_TOKEN_SRC + "\\s+\\d{1,3}\\s*[\\).]").test(prevLine)) return m;
+        return questionLike ? indent + rest : m;
+      });
+    /* اختيارات بحروف: رمز قبل الحرف أو بعده على طول، سطر أو inline */
+    (function () {
+      var labelSrc = "[أإابجدهوزحa-hA-Hαβγδεζηθ]";
+      var re = new RegExp("(^|\\n|[ \\t])(" + SYM_TOKEN_SRC + "[ \\t]*)?([\\(\\[\\{]?[ \\t]*" + labelSrc + "[ \\t]*[\\)\\]\\}\\.\\-:：])([ \\t]*" + SYM_TOKEN_SRC + "(?=[ \\t]+\\S))?", "g");
+      var hits = [], m;
+      while ((m = re.exec(t)) !== null) {
+        var labelLetter = m[3].replace(/[^أإابجدهوزحa-hA-Hαβγδεζηθ]/g, "");
+        var sym = (m[2] || "") + (m[4] || "");
+        /* «A) -5» الناقص جزء من الرقم مش رمز */
+        if (m[4] && /^[\s+\-]$/.test(m[4].replace(/\s/g, " ")) && /^\s*[\+\-]\s*$/.test(m[4]) &&
+            /^\s*\d/.test(t.slice(re.lastIndex))) sym = m[2] || "";
+        /* اختيار رموز بس («c) - - - - -») شكله بالظبط مش علامة */
+        if (m[4]) {
+          var restLine = t.slice(re.lastIndex).split("\n")[0];
+          if (/^[\s._\-—–=*~·•…★☆◆◇■□▲△●○]+$/.test((m[4] + restLine).trim())) sym = m[2] || "";
+        }
+        var hitStart = m.index + m[1].length;
+        if (m[2]) {
+          var preChars = m[2].replace(/[\s\(\)\[\]]/g, "").split("");
+          if (preChars.length > 1 && symRank(preChars[0]) >= 80 &&
+              symRank(preChars.slice(1).join("")) < symRank(preChars[0])) {
+            hitStart += m[2].indexOf(preChars[1]);
+            sym = preChars.slice(1).join("") + (m[4] || "");
+          }
+        }
+        hits.push({ start: hitStart, end: re.lastIndex, label: m[3],
+          idx: LETTER_TO_INDEX[String(labelLetter).toLowerCase()], sym: sym.trim() ? sym : "",
+          pre: m[2] || "", post: m[4] || "" });
+      }
+      if (!hits.length) return;
+      hits.forEach(function (h, hi) {
+        if (hi && h.sym && symRank(h.sym) >= 70) {
+          var lineStart = t.lastIndexOf("\n", h.start - 1);
+          var beforeOnLine = t.slice(lineStart + 1, h.start).trim();
+          var repeats = hits.filter(function (x) { return symNorm(x.sym) === symNorm(h.sym); }).length;
+          if (beforeOnLine && repeats < 2) h.sym = "";
+        }
+      });
+      var groups = [], group = [];
+      hits.forEach(function (h, hi) {
+        var between = hi ? t.slice(hits[hi - 1].end, h.start) : "";
+        if (group.length && (h.idx === 0 && group.some(function (g) { return g.idx === 0; }) && group.length >= 2 ||
+            /\n\s*(?:\d{1,4}\s*[\\)\\.]|(?:q|question|سؤال)\s*\d)/i.test(between))) {
+          groups.push(group); group = [];
+        }
+        group.push(h);
+      });
+      if (group.length) groups.push(group);
+      var edits = [];
+      groups.forEach(function (g) {
+        if (g.length < 2) {
+          if (g[0].sym && symRank(g[0].sym) > 0 && symRank(g[0].sym) < 90)
+            edits.push({ start: g[0].start, end: g[0].end, text: "✓ " + g[0].label });
+          return;
+        }
+        var decisions = symDecide(g.map(function (h) { return h.sym; }), g.length);
+        g.forEach(function (h, i) {
+          if (!h.sym || decisions[i] === "keep") return;
+          edits.push({ start: h.start, end: h.end,
+            text: (decisions[i] === "check" ? "✓ " : "") + h.label });
+        });
+      });
+      edits.sort(function (a, b) { return b.start - a.start; });
+      edits.forEach(function (e) { t = t.slice(0, e.start) + e.text + t.slice(e.end); });
+    })();
+    /* صح/غلط بلا حروف: رمز قبل True/False أو بعده */
+    t = (function (text) {
+      var lines = text.split("\n");
+      for (var i = 0; i < lines.length; i++) {
+        var pair = [];
+        for (var j = i; j < Math.min(i + 2, lines.length); j++) {
+          var mm = lines[j].match(new RegExp("^\\s*(" + SYM_TOKEN_SRC + "\\s*)?[\\(\\[]?\\s*(True|False|صح|خطأ|غلط)\\s*[\\)\\]]?\\s*(" + SYM_TOKEN_SRC + ")?\\s*$", "i"));
+          if (!mm) break;
+          pair.push({ line: j, sym: ((mm[1] || "") + (mm[3] || "")).trim(), word: mm[2] });
+        }
+        if (pair.length === 2 && /true|صح/i.test(pair[0].word) !== /true|صح/i.test(pair[1].word)) {
+          var decisions = symDecide(pair.map(function (x) { return x.sym; }), 2);
+          pair.forEach(function (x, k) {
+            if (x.sym && decisions[k] !== "keep")
+              lines[x.line] = (decisions[k] === "check" ? "✓ " : "") + x.word;
+          });
+          i++;
+        }
+      }
+      return lines.join("\n");
+    })(t);
+    /* اختيارات نقطية بلا حروف: ◆ x / ◆ y ✔ / ◆ z بعد سؤال اختياري */
+    t = (function (text) {
+      var lines = text.split("\n"), out = [];
+      for (var i = 0; i < lines.length; i++) {
+        var seq = [], j = i;
+        while (j < lines.length) {
+          var mm = lines[j].match(new RegExp("^\\s*(" + SYM_TOKEN_SRC + ")\\s+(\\S.*)$"));
+          if (!mm || /^(?:true|false|صح|خطأ|غلط)\\b/i.test(mm[2])) break;
+          seq.push({ sym: mm[1], body: mm[2] }); j++;
+        }
+        var prev = "";
+        for (var k = out.length - 1; k >= 0; k--) if (out[k].trim()) { prev = out[k]; break; }
+        var next = j < lines.length ? lines[j] : "";
+        if (seq.length > 8) { seq.forEach(function (x) { out.push(x.sym + " " + x.body); }); i = j - 1; continue; }
+        var looksChoice = seq.length >= 2 && seq.length <= 8 &&
+          !seq.some(function (x) { return /^\d{1,3}\s*[\).]\s+\S/.test(x.body); }) &&
+          (/[؟?]\s*$/.test(prev) || /\b(?:choose|select|which|اختر|أي)\b/i.test(prev) ||
+           (/[:：؟?]\s*$/.test(prev) && /^\s*(?:answer|ans|key|الإجابة|الحل)\b/i.test(next))) &&
+          !/^\s*(?:\d{1,4}\s*[\).]\s*)?(?:list|explain|define|describe|discuss|state|mention|اذكر|اشرح|عرّف)\b/i.test(prev) &&
+          !new RegExp("^\\s*(?:" + SYM_TOKEN_SRC + "\\s*)?[\\(\\[\\{]?\\s*[a-hA-Hأبجدهوزح]\\s*[\\)\\]\\}\\.\\-:：]").test(prev);
+        if (looksChoice) {
+          var decisions = symDecide(seq.map(function (x) { return x.sym; }), seq.length);
+          seq.forEach(function (x, n) {
+            out.push((decisions[n] === "check" ? "✓ " : "") + "abcdefgh"[n] + ") " + x.body);
+          });
+          i = j - 1;
+        } else out.push(lines[i]);
+      }
+      return out.join("\n");
+    })(t);
+    /* رمز بعد نص الاختيار: A) x ★ / B) y ★ ✔ / C) z ★ */
+    t = (function (text) {
+      var lines = text.split("\n"), group = [];
+      function flush() {
+        if (group.length >= 2) {
+          var decisions = symDecide(group.map(function (x) { return x.sym; }), group.length);
+          group.forEach(function (x, n) {
+            if (x.sym && decisions[n] === "strip") lines[x.line] = x.base;
+          });
+        }
+        group = [];
+      }
+      lines.forEach(function (line, li) {
+        var mm = line.match(new RegExp("^(\\s*[\\(\\[\\{]?\\s*[a-hA-Hأبجدهوزح]\\s*[\\)\\]\\}\\.\\-:：]\\s+\\S.*?)\\s+(" + SYM_TOKEN_SRC + ")\\s*$"));
+        if (mm && !/[✓✔☑✅]/.test(mm[2]) && !/^[\s._\-—–=*~·•…★☆◆◇■□▲△●○]+$/.test(line.replace(/^\s*[\(\[\{]?\s*[a-hA-Hأبجدهوزح]\s*[\)\]\}\.\-:：]\s*/, ""))) group.push({ line: li, base: mm[1], sym: mm[2] });
+        else if (/^\s*(?:\d{1,4}\s*[\\)\\.]|(?:q|question|سؤال)\s*\d)/i.test(line)) flush();
+      });
+      flush();
+      return lines.join("\n");
+    })(t);
+    /* جدول تابات: رمز قبل كل خلية اختيار أو خلية واحدة بس */
+    t = t.split("\n").map(function (line) {
+      if (line.indexOf("\t") < 0) return line;
+      var cells = line.split("\t");
+      var start = /^\s*\d{1,4}[\).]?\s*$/.test(cells[0]) ? 2 : 1;
+      if (cells.length - start < 2) return line;
+      var syms = [], bases = [];
+      for (var c = start; c < cells.length; c++) {
+        var mm = cells[c].match(new RegExp("^\\s*(" + SYM_TOKEN_SRC + ")\\s+(\\S.*)$"));
+        syms.push(mm ? mm[1] : ""); bases.push(mm ? mm[2] : cells[c]);
+      }
+      var decisions = symDecide(syms, syms.length);
+      for (var d = 0; d < syms.length; d++) {
+        if (syms[d] && decisions[d] === "strip") cells[start + d] = bases[d];
+        else if (syms[d] && decisions[d] === "check") cells[start + d] = "✓ " + bases[d];
+      }
+      return cells.join("\t");
+    }).join("\n");
+    return t;
+  }
   function parseTextToQuestions(rawText) {
     var text = normalizeDigits(normalizeQuestionText(rawText)).replace(/[\u200b\u200c\u200d\ufeff]/g, "").replace(/\r\n?/g, "\n")
       .replace(/(\S)[ \t]{5,}([,.;:!?])/g, "$1 ______$2")
       .replace(/(_)\s+([,.;:!?])/g, "$1$2");
-    /* رمز زخرفي (★/●) قبل كل الاختيارات = نقطة قائمة مش علامة إجابة:
-       لو نفس الرمز قبل أغلب اختيارات سؤال واحد نشيله من قبل الحروف،
-       والعلامة المميزة (✔/تظليل) هي الصح. رمز واحد قبل اختيار واحد يفضل. */
-    text = (function (t) {
-      var blocks = t.split(/(?=^\s*[★☆●◉◎⬤•·▪▸►]?\s*\d{1,4}\s*[\)\.]\s+\S)/m);
-      return blocks.map(function (b) {
-        var labels = b.match(/(?:^|\s)[\(\[]?\s*[a-hA-Hأبجدهوزح]\s*[\)\]\.\-:：]/g) || [];
-        ["★","☆","●","◉","◎","⬤","•","·","▪","▸","►"].forEach(function (sym) {
-          var re = new RegExp(sym.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*(?=[\\(\\[]?\\s*[a-hA-Hأبجدهوزح]\\s*[\)\\]\\.\\-:：])", "g");
-          var n = (b.match(re) || []).length;
-          if (n >= 2 && labels.length && n >= labels.length * 0.6) b = b.replace(re, "");
-        });
-        if (/[★☆●◉◎⬤•·▪▸►]\s*(?:True|صح)\b/i.test(b) && /[★☆●◉◎⬤•·▪▸►]\s*(?:False|خطأ|غلط)\b/i.test(b))
-          b = b.replace(/([★☆●◉◎⬤•·▪▸►])\s*(?=(?:True|False|صح|خطأ|غلط)\b)/gi, "");
-        return b;
-      }).join("");
-    })(text);
-    /* نقطة قائمة قبل رقم سؤال «● 8) List…» مش جزء من السؤال */
-    text = text.replace(/^\s*[★☆●◉◎⬤•·▪▸►]\s*(?=\d{1,4}\s*\)\s+\S)/gm, "");
+    text = normalizeSymbolMarks(text);
     var lines = [];
     text.split("\n").forEach(function(l){ var t=l.trim(); if(t) splitMergedLine(t).forEach(function(x){if(x)lines.push(x);}); else lines.push(""); });
     var mergedSplitCount = Math.max(0, lines.length - text.split("\n").filter(function(l){return l.trim();}).length);
@@ -780,15 +990,15 @@
       }
       if(current && !QUESTION_RE.test(line) && current.choices.length===2 && /^(true|false)$/i.test(current.choices[0]||"") && /[\(\[]\s*(true|false|صح|خطأ|غلط)\s*[\)\]]\s*$/i.test(line) && line.length>8){ newQuestion(line,0); continue; }
       if(current && !QUESTION_RE.test(line) && current.choices.length===0 && /[\(\[]\s*(true|false|صح|خطأ|غلط)\s*[\)\]]\s*$/i.test(current.text) && /[\(\[]\s*(true|false|صح|خطأ|غلط)\s*[\)\]]\s*$/i.test(line) && line.length>8){ newQuestion(line,0); continue; }
-      var tfChoiceLine=line.match(/^\s*(?:[\uE001✓✔☑✅★]|\*\*|__)?\s*[\(\[]?\s*(True|False|صح|خطأ|غلط)\s*[\)\]]?\s*(?:[✓✔☑✅★]|\*\*|__)?\s*$/i);
+      var tfChoiceLine=line.match(/^\s*(?:[\uE001✓✔☑✅★☆✪✰✦◆◇■□▲△●○◉◎⬤•·▪▸►➤➜→»🟢+\-*#@~]|\*\*|__)?\s*[\(\[]?\s*(True|False|صح|خطأ|غلط)\s*[\)\]]?\s*(?:[✓✔☑✅★☆✪✰✦◆◇■□▲△●○◉◎⬤•·▪▸►➤➜→»🟢]|\*\*|__)?\s*$/i);
       if(tfChoiceLine && current && current.choices.length<2){
         var tfIdx=current.choices.length;
         current.choices[tfIdx]=/^(true|صح)$/i.test(tfChoiceLine[1])?"True":"False";
         current.choiceLabels[tfIdx]="abcdefgh"[tfIdx]+")";
-        if(isMarked(line)||/[✓✔☑✅★]/.test(line)){current.correctIndex=tfIdx;current.markedIndices[tfIdx]=true;}
+        if(/[\uE001✓✔☑✅]|\*\*|__/.test(line)){current.correctIndex=tfIdx;current.markedIndices[tfIdx]=true;}
         continue;
       }
-      var bulletChoice = line.match(/^[★☆●◉◎⬤•·▪▸►]\s+(.+)$/);
+      var bulletChoice = line.match(/^[★☆✪✩✰✦✧❖✿❀♣♠♥♦●○◉◎◍⬤◐◑•·▪▫▸►▶▷◆◇■□▲△▼▽⬢⬣⬜⬛⚪⚫➢➣➤➥➔➙➜➛→⇒»›❯❱⟫🟢🟡🔴🔵🟠🟣🟤+\-*#@~]\s+(.+)$/);
       if (bulletChoice && current && sectionKind !== "essay" &&
           current.choices.length >= 2 && current.choices.length < 8 &&
           !/^(?:true|false|صح|خطأ|غلط)\b/i.test(bulletChoice[1])) {
@@ -796,7 +1006,7 @@
         var bIdx = current.choices.length;
         current.choices[bIdx] = cleanChoiceText(bulletChoice[1]);
         current.choiceLabels[bIdx] = "abcdefgh"[bIdx] + ")";
-        if (isMarked(line)) { current.correctIndex = bIdx; current.markedIndices[bIdx] = true; }
+        if (/[\uE001✓✔☑✅]|\*\*[^*]+\*\*|__[^_]+__/.test(line)) { current.correctIndex = bIdx; current.markedIndices[bIdx] = true; }
         continue;
       }
       var choice = line.match(CHOICE_RE);
@@ -2232,7 +2442,7 @@
   var api = {
     LETTERS: LETTERS, normalizeDigits: normalizeDigits, clean: clean,
     HIGHLIGHT_MARK: HIGHLIGHT_MARK,
-    parseTextToQuestions: parseTextToQuestions, parseDelimited: parseDelimited,
+    parseTextToQuestions: parseTextToQuestions, normalizeSymbolMarks: normalizeSymbolMarks, parseDelimited: parseDelimited,
     rowsToQuestions: rowsToQuestions, jsonToQuestions: jsonToQuestions,
     pdfHighlightRects: pdfHighlightRects, pdfAnnotationRects: pdfAnnotationRects, pdfImageRects: pdfImageRects,
     filterFigureRects: filterFigureRects, assignFigureRects: assignFigureRects,

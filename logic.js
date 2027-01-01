@@ -501,12 +501,41 @@
     return { count: list.length, numbered: nums.length,
       maxNumber: nums.length ? Math.max.apply(null, nums) : 0, missing: missing };
   }
-  function selectQuestions(questions, order, count, random) {
-    var list = (Array.isArray(questions) ? questions : []).map(function (q, i) {
-      return Object.assign({}, q, { __origIndex: i });
+  /* ترقيم الطالب ورا بعضه: الاختياري الأول بترتيب الملف، وبعده المقالي
+     بيكمّل من آخر رقم. النطاق (من 20 إلى 40 مثلًا) بيتحسب على الترقيم
+     ده، مش على مكان السؤال الخام في الملف لو الأقسام متداخلة. */
+  function orderedQuestionIndices(questions) {
+    var objective = [], essay = [];
+    (Array.isArray(questions) ? questions : []).forEach(function (q, i) {
+      (q && q.type === "essay" ? essay : objective).push(i);
     });
+    return objective.concat(essay);
+  }
+  function normalizeQuestionRange(total, from, to) {
+    var size = Math.floor(Number(total) || 0);
+    var start = Math.floor(Number(from) || 0);
+    var end = Math.floor(Number(to) || 0);
+    if (size < 1 || start < 1 || end < start || start > size) return null;
+    end = Math.min(end, size);
+    return { from: start, to: end, count: end - start + 1 };
+  }
+  function selectQuestions(questions, order, count, random, rangeInput) {
+    var source = Array.isArray(questions) ? questions : [];
+    var ordered = orderedQuestionIndices(source);
+    var range = rangeInput
+      ? normalizeQuestionRange(source.length, rangeInput.from, rangeInput.to)
+      : null;
     var n = Math.floor(Number(count) || 0);
-    if (n > 0) list = list.slice(0, n);
+    var chosen = range
+      ? ordered.slice(range.from - 1, range.to)
+      : (n > 0 ? ordered.slice(0, n) : ordered);
+    var firstDisplayNumber = range ? range.from : 1;
+    var list = chosen.map(function (origIndex, pos) {
+      return Object.assign({}, source[origIndex], {
+        __origIndex: origIndex,
+        __displayNumber: firstDisplayNumber + pos
+      });
+    });
     if (order === "shuffle" && list.length > 1) {
       var rand = typeof random === "function" ? random : Math.random;
       ["objective", "essay"].forEach(function (kind) {
@@ -522,8 +551,8 @@
         slots.forEach(function (slot, k) { list[slot] = pool[k]; });
       });
     }
-    return list.map(function (q, i) {
-      var out = Object.assign({}, q, { number: i + 1 });
+    return list.map(function (q) {
+      var out = Object.assign({}, q, { number: q.__displayNumber });
       if (order === "shuffle") delete out.section;
       return out;
     });
@@ -1180,6 +1209,8 @@
     clampText: clampText, clampTextBytes: clampTextBytes,
     sanitizeReadyQuestions: sanitizeReadyQuestions,
     selectQuestions: selectQuestions, completenessCheck: completenessCheck,
+    orderedQuestionIndices: orderedQuestionIndices,
+    normalizeQuestionRange: normalizeQuestionRange,
     estimateExamBytes: estimateExamBytes,
     chunkReadyQuestions: chunkReadyQuestions,
     runPdfAttempts: runPdfAttempts,
