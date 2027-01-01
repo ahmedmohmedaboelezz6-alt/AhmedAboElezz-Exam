@@ -69,4 +69,13 @@ assert.match(student, /selectionRange: currentExam\.__selectionRange/);
 assert.match(student, /L\.selectQuestions\(fullQuestions, selOrder, selCount, null, selRange, selKind\)/);
 assert.match(student, /selectedQuestionsFromIndices\(fullQuestions, selIndices, selKind\)/);
 
+// Upload screen offers the same range (Ahmed's screenshot only had first-N).
+assert.match(index, /name="questionCountMode" value="range"> من سؤال إلى سؤال/);
+assert.match(index, /id="questionRangeFrom"/);
+assert.match(index, /id="questionRangeTo"/);
+assert.match(index, /data-upload-range="20-40"/);
+assert.match(index, /data-upload-range="40-60"/);
+assert.match(student, /L\.normalizeQuestionRange\(sanitized\.ready\.length/);
+assert.match(student, /uploadSelection\.order, uploadSelection\.count, null, uploadRange/);
+
 console.log("question-range ok");
