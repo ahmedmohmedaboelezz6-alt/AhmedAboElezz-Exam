@@ -954,15 +954,62 @@
     var s = students.find(function (x) { return x.uid === uid; });
     if (!s) return;
     $("studentDetail").innerHTML = '<div class="card"><p class="muted">بنفتح حساب ' + esc(s.name) + "…</p></div>";
-    var myExams = [], myResults = [];
-    try {
-      var both = await Promise.all([
-        db.collection("examAppExams").where("createdBy", "==", uid).limit(100).get(),
-        db.collection("examAppResults").where("studentUid", "==", uid).limit(200).get()
-      ]);
-      myExams = sortDesc(both[0].docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }));
-      myResults = sortDesc(both[1].docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }));
-    } catch (e) { /* البيانات الأساسية ظاهرة حتى لو التحميل الجزئي فشل */ }
+    var myExams = [], myResults = [], myCards = [], myRequests = [], myAttempts = [], myMistakes = [];
+    var uni = String(s.universityId || "");
+    async function qDocs(q) {
+      try { var snap = await q.get(); return snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }); }
+      catch (e) { return []; }
+    }
+    function dedupe(list) {
+      var seen = {}; return list.filter(function (x) { if (seen[x.id]) return false; seen[x.id] = 1; return true; });
+    }
+    var loads = await Promise.all([
+      qDocs(db.collection("examAppExams").where("createdBy", "==", uid).limit(100)),
+      uni ? qDocs(db.collection("examAppExams").where("createdByUniversityId", "==", uni).limit(100)) : [],
+      qDocs(db.collection("examAppResults").where("studentUid", "==", uid).limit(200)),
+      qDocs(db.collection("examAppFloosEntitlements").where("uid", "==", uid).limit(100)),
+      uni ? qDocs(db.collection("examAppFloosEntitlements").where("universityId", "==", uni).limit(100)) : [],
+      qDocs(db.collection("examAppFloosRequests").where("uid", "==", uid).limit(100)),
+      uni ? qDocs(db.collection("examAppFloosRequests").where("universityId", "==", uni).limit(100)) : [],
+      qDocs(db.collection("examAppExamAttempts").where("studentUid", "==", uid).limit(200))
+    ]);
+    myExams = sortDesc(dedupe(loads[0].concat(loads[1])));
+    myResults = sortDesc(loads[2]);
+    myCards = dedupe(loads[3].concat(loads[4]));
+    myRequests = sortDesc(dedupe(loads[5].concat(loads[6])));
+    myAttempts = sortDesc(loads[7]);
+    /* ملفات الأخطاء: بتتحسب من نتايجه ومفتاح الإجابات، عرض للإدارة بس */
+    for (var ri = 0; ri < Math.min(myResults.length, 50); ri++) {
+      var r0 = myResults[ri];
+      try {
+        var pair = await Promise.all([getExam(r0.examId), getKey(r0.examId)]);
+        var ex0 = pair[0], key0 = pair[1];
+        if (!ex0 || !Array.isArray(ex0.questions) || !key0) continue;
+        var g0 = ExamParser.gradeAnswers(ex0.questions, r0.answers || [], key0);
+        var idxs = (Array.isArray(r0.questionIndices) && r0.questionIndices.length)
+          ? r0.questionIndices : ex0.questions.map(function (q, i) { return i; });
+        var wrong = idxs.filter(function (i) {
+          var d = g0.details[i]; return d && !d.essay && !d.skipped && !d.ok;
+        }).map(function (i) {
+          var q = ex0.questions[i], d = g0.details[i];
+          function ch(ci) { return (ci != null && ci >= 0 && q.choices && q.choices[ci] != null)
+            ? "abcdefgh"[ci] + ". " + q.choices[ci] : "من غير إجابة"; }
+          return { n: q.number || i + 1, text: q.text || "", chosen: ch(d.chosen), correct: ch(d.correct) };
+        });
+        var essayAns = idxs.filter(function (i) {
+          return ex0.questions[i] && ex0.questions[i].type === "essay" &&
+            (r0.answers || [])[i] !== "\u0000__not_selected__";
+        }).map(function (i) {
+          return { n: ex0.questions[i].number || i + 1, text: ex0.questions[i].text || "",
+            answer: String((r0.answers || [])[i] || "— ما جاوبش —") };
+        });
+        if (wrong.length || essayAns.length)
+          myMistakes.push({ title: r0.examTitle || ex0.title || "امتحان", at: r0.createdAt, wrong: wrong, essay: essayAns });
+      } catch (e) { /* نتيجة واحدة ما توقفش الباقي */ }
+    }
+    var activeCards = myCards.filter(function (c) { return c.active === true; });
+    var pendingReqs = myRequests.filter(function (r) { return r.status === "pending"; });
+    var mistakeCount = myMistakes.reduce(function (a, m) { return a + m.wrong.length; }, 0);
 
     $("studentDetail").innerHTML =
       '<div class="card"><h2>حساب ' + esc(s.name || "") + "</h2>" +
@@ -1018,6 +1065,50 @@
             : '<span class="badge pending">قيد المراجعة</span>' +
               (r.essayTotal ? ' <span class="badge">درجة المقال: قيد المراجعة</span>' : "")) + "</div>";
       }).join("") : '<p class="muted">لسه مفيش نتائج.</p>') +
+      '<h2 style="margin-top:24px">✅ التأكد من بياناته عندك</h2>' +
+      '<p class="muted small">دي صفحة عرض للإدارة بس، مش دخول بحسابه ومفيش كلمات سر. ' +
+      "الملف: " + (s.name && s.universityId ? "موجود ✅" : "ناقص ⚠️") +
+      " · الصورة: " + (studentPhoto(s) ? "موجودة ✅" : "مش موجودة") +
+      " · الكلية: " + esc(s.faculty || "—") +
+      " · امتحاناته المرفوعة: " + myExams.length +
+      " · محاولاته ونتايجه: " + myResults.length +
+      " · أخطاؤه: " + mistakeCount +
+      " · بطاقات مفعّلة: " + activeCards.length +
+      " · طلبات مستنية: " + pendingReqs.length + "</p>" +
+      '<h2 style="margin-top:24px">💳 بطاقاته وطلباته</h2>' +
+      (myCards.length ? myCards.map(function (c) {
+        return '<div class="result-item"><div><strong>' + esc(c.cardName || c.cardId) + "</strong>" +
+          '<div class="muted small">' + fmtDate(c.updatedAt || c.activatedAt) + "</div></div>" +
+          (c.active === true ? '<span class="badge published">مفعّلة ✅</span>'
+            : '<span class="badge blocked">مش مفعّلة</span>') + "</div>";
+      }).join("") : '<p class="muted">لسه ما فعّلش أي بطاقة.</p>') +
+      (myRequests.length ? myRequests.map(function (r) {
+        var st = r.status === "approved" ? "✅ موافق" : r.status === "rejected" ? "❌ مرفوض" : "⏳ مستني موافقتك";
+        return '<div class="result-item"><div><strong>طلب ' + esc(r.cardName || r.cardId) + "</strong>" +
+          '<div class="muted small">' + fmtDate(r.createdAt) + " · السعر وقت الطلب: " +
+          esc(r.price == null ? "—" : r.price) + '</div></div><span class="badge">' + st + "</span></div>";
+      }).join("") : '<p class="muted">مفيش طلبات بطاقات منه.</p>') +
+      '<h2 style="margin-top:24px">📋 ملفات أخطائه (' + mistakeCount + " غلطة)</h2>" +
+      (myMistakes.length ? myMistakes.map(function (m) {
+        return '<div class="card" style="margin:10px 0"><strong>' + esc(m.title) + "</strong>" +
+          '<div class="muted small">' + fmtDate(m.at) + "</div>" +
+          m.wrong.map(function (w) {
+            return '<div style="margin-top:8px"><strong>سؤال ' + esc(w.n) + ":</strong> " + esc(w.text) +
+              '<div class="muted small">إجابته: ' + esc(w.chosen) + " · الصح: " + esc(w.correct) + "</div></div>";
+          }).join("") +
+          m.essay.map(function (w) {
+            return '<div style="margin-top:8px"><strong>مقالي ' + esc(w.n) + ":</strong> " + esc(w.text) +
+              '<div style="white-space:pre-wrap;background:#fff;border:1px solid #ddd;border-radius:8px;padding:8px;margin-top:4px">' +
+              esc(w.answer) + "</div></div>";
+          }).join("") + "</div>";
+      }).join("") : '<p class="muted">مفيش أخطاء محسوبة له لحد دلوقتي.</p>') +
+      (myAttempts.length ? '<h2 style="margin-top:24px">محاولات الامتحانات الإجبارية (' +
+        myAttempts.length + ")</h2>" + myAttempts.map(function (a) {
+          return '<div class="result-item"><div><strong>' + esc(a.examTitle || a.examId || "امتحان") +
+            '</strong><div class="muted small">محاولة ' + esc(a.attemptNumber || 1) + " · " +
+            fmtDate(a.createdAt || a.startedAt) + '</div></div><span class="badge">' +
+            esc(a.status || "—") + "</span></div>";
+        }).join("") : "") +
       "</div>";
     $("studentDetail").scrollIntoView({ behavior: "smooth" });
 
