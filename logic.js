@@ -501,15 +501,51 @@
     return { count: list.length, numbered: nums.length,
       maxNumber: nums.length ? Math.max.apply(null, nums) : 0, missing: missing };
   }
-  /* ترقيم الطالب ورا بعضه: الاختياري الأول بترتيب الملف، وبعده المقالي
-     بيكمّل من آخر رقم. النطاق (من 20 إلى 40 مثلًا) بيتحسب على الترقيم
-     ده، مش على مكان السؤال الخام في الملف لو الأقسام متداخلة. */
-  function orderedQuestionIndices(questions) {
-    var objective = [], essay = [];
-    (Array.isArray(questions) ? questions : []).forEach(function (q, i) {
-      (q && q.type === "essay" ? essay : objective).push(i);
+  /* نوع السؤال للطالب: 1 اختياري، 2 صح/غلط، 3 مقالي. صح/غلط متخزن
+     تاريخيًا كاختياري بإجابتين True/False، فبنعرفه من الاختيارات نفسها
+     من غير ما نغيّر بيانات الامتحانات القديمة. */
+  function questionKind(q) {
+    if (!q || q.type === "essay" || !Array.isArray(q.choices) ||
+        q.choices.length < 2) return "essay";
+    if (q.type === "tf" || q.type === "trueFalse" || q.kind === "tf") return "tf";
+    if (q.choices.length === 2) {
+      var words = q.choices.map(function (c) {
+        return String(c || "").trim().toLowerCase()
+          .replace(/^[\s()[\]{}:：.\-–—]+|[\s()[\]{}:：.\-–—]+$/g, "");
+      });
+      var trueWords = ["true", "t", "yes", "y", "صح", "صواب", "نعم"];
+      var falseWords = ["false", "f", "no", "n", "خطأ", "خطا", "غلط", "لا"];
+      var hasTrue = words.some(function (w) { return trueWords.indexOf(w) >= 0; });
+      var hasFalse = words.some(function (w) { return falseWords.indexOf(w) >= 0; });
+      if (hasTrue && hasFalse) return "tf";
+      if (/true\s*(?:&|and|\/)\s*false|صح\s*(?:و|\/)\s*(?:خطأ|غلط)/i
+          .test(String(q.section || ""))) return "tf";
+    }
+    return "mcq";
+  }
+  function normalizeQuestionKind(kind) {
+    return ["mcq", "tf", "essay"].indexOf(kind) >= 0 ? kind : "all";
+  }
+  function questionKindCounts(questions) {
+    var counts = { all: 0, mcq: 0, tf: 0, essay: 0 };
+    (Array.isArray(questions) ? questions : []).forEach(function (q) {
+      counts.all++;
+      counts[questionKind(q)]++;
     });
-    return objective.concat(essay);
+    return counts;
+  }
+  /* ترقيم الطالب ورا بعضه: الاختياري الأول، بعده صح/غلط، وبعده المقالي
+     بيكمّل من آخر رقم. النطاق (من 20 إلى 40 مثلًا) بيتحسب على الترقيم
+     ده، ولو اختار نوع واحد بيتحسب جوه النوع ده. */
+  function orderedQuestionIndices(questions, kindInput) {
+    var kind = normalizeQuestionKind(kindInput);
+    var buckets = { mcq: [], tf: [], essay: [] };
+    (Array.isArray(questions) ? questions : []).forEach(function (q, i) {
+      buckets[questionKind(q)].push(i);
+    });
+    return kind === "all"
+      ? buckets.mcq.concat(buckets.tf, buckets.essay)
+      : buckets[kind];
   }
   function normalizeQuestionRange(total, from, to) {
     var size = Math.floor(Number(total) || 0);
@@ -519,11 +555,12 @@
     end = Math.min(end, size);
     return { from: start, to: end, count: end - start + 1 };
   }
-  function selectQuestions(questions, order, count, random, rangeInput) {
+  function selectQuestions(questions, order, count, random, rangeInput, kindInput) {
     var source = Array.isArray(questions) ? questions : [];
-    var ordered = orderedQuestionIndices(source);
+    var kind = normalizeQuestionKind(kindInput);
+    var ordered = orderedQuestionIndices(source, kind);
     var range = rangeInput
-      ? normalizeQuestionRange(source.length, rangeInput.from, rangeInput.to)
+      ? normalizeQuestionRange(ordered.length, rangeInput.from, rangeInput.to)
       : null;
     var n = Math.floor(Number(count) || 0);
     var chosen = range
@@ -533,16 +570,16 @@
     var list = chosen.map(function (origIndex, pos) {
       return Object.assign({}, source[origIndex], {
         __origIndex: origIndex,
+        __kind: questionKind(source[origIndex]),
         __displayNumber: firstDisplayNumber + pos
       });
     });
     if (order === "shuffle" && list.length > 1) {
       var rand = typeof random === "function" ? random : Math.random;
-      ["objective", "essay"].forEach(function (kind) {
+      ["mcq", "tf", "essay"].forEach(function (shuffleKind) {
         var slots = [], pool = [];
         list.forEach(function (q, i) {
-          var isEssay = q && q.type === "essay";
-          if ((kind === "essay") === isEssay) { slots.push(i); pool.push(q); }
+          if (questionKind(q) === shuffleKind) { slots.push(i); pool.push(q); }
         });
         for (var i = pool.length - 1; i > 0; i--) {
           var j = Math.floor(rand() * (i + 1));
@@ -556,6 +593,26 @@
       if (order === "shuffle") delete out.section;
       return out;
     });
+  }
+
+  /* تأكيد عدم الأخطاء: الصح يتشال من قايمة الأخطاء، والغلط أو اللي من
+     غير إجابة يفضل ويتكرر في الجولة اللي بعدها. */
+  function mistakesRetestOutcome(items, answers) {
+    var correctKeys = [], wrongItems = [], correctItems = [];
+    (Array.isArray(items) ? items : []).forEach(function (item, i) {
+      var chosen = answers && Number.isInteger(Number(answers[i]))
+        ? Number(answers[i]) : -1;
+      if (item && chosen >= 0 && chosen === Number(item.correctIndex)) {
+        correctItems.push(item);
+        (item.keys || []).forEach(function (key) {
+          if (correctKeys.indexOf(key) < 0) correctKeys.push(key);
+        });
+      } else if (item) {
+        wrongItems.push(item);
+      }
+    });
+    return { correctKeys: correctKeys, correctItems: correctItems,
+      wrongItems: wrongItems };
   }
 
   /* يقسّم فقط لو العدد/الحجم يحتاج؛ ملف 300 سؤال العادي يفضل امتحانًا واحدًا */
@@ -1064,6 +1121,7 @@
           .map(function (i) { return Math.floor(Number(i)); })
           .filter(function (i) { return i >= 0 && i < 500; }).slice(0, 500);
       }
+      out.selectionKind = normalizeQuestionKind(input.selectionKind);
     }
     if (input.attemptId) {
       out.attemptId = String(input.attemptId);
@@ -1211,6 +1269,9 @@
     selectQuestions: selectQuestions, completenessCheck: completenessCheck,
     orderedQuestionIndices: orderedQuestionIndices,
     normalizeQuestionRange: normalizeQuestionRange,
+    questionKind: questionKind, normalizeQuestionKind: normalizeQuestionKind,
+    questionKindCounts: questionKindCounts,
+    mistakesRetestOutcome: mistakesRetestOutcome,
     estimateExamBytes: estimateExamBytes,
     chunkReadyQuestions: chunkReadyQuestions,
     runPdfAttempts: runPdfAttempts,
