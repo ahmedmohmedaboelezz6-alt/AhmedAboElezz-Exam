@@ -630,12 +630,29 @@
       return Math.floor(Number(i));
     });
     var seen = {};
-    var isPermutation = indices.every(function (i) {
-      if (i < 0 || i >= indices.length || seen[i]) return false;
+    var validIndices = indices.every(function (i) {
+      if (i < 0 || seen[i]) return false;
       seen[i] = true;
       return true;
     });
-    if (!isPermutation) return result;
+    if (!validIndices) return result;
+    /* نتيجة قديمة جزئية (نطاق 20–40 مثلًا) إجاباتها بطول المختار بس
+       وبترتيب العرض: نمدّها لأماكنها الأصلية ونعلّم الباقي مستبعد،
+       بدل ما تتقارن بأول أسئلة الامتحان وتطلع الصح غلط. */
+    var maxIndex = Math.max.apply(null, indices);
+    if (maxIndex >= indices.length) {
+      var expanded = [];
+      for (var ei = 0; ei <= maxIndex; ei++) expanded.push(-2);
+      indices.forEach(function (orig, pos) { expanded[orig] = result.answers[pos]; });
+      result.answers = expanded;
+      result.answersAligned = true;
+      result.__answersRepaired = true;
+      delete result.grade;
+      delete result.percent;
+      delete result.details;
+      return result;
+    }
+    var isPermutation = true;
     if (indices.every(function (orig, pos) { return orig === pos; })) {
       result.answersAligned = true;
       return result;

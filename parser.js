@@ -2541,10 +2541,24 @@
 
   /* الدرجة الأساسية للاختياري بس؛ المقالي درجته لوحدها (يدوية من الأدمن)
      ومفتاحه -2 عشان ما يدخلش في مجموع الاختياري أبدًا. */
-  function gradeAnswers(questions, answers, key) {
+  function gradeAnswers(questions, answers, key, selectedIndices) {
     var total = 0, correct = 0, details = [], essayTotal = 0;
+    var selected = Array.isArray(selectedIndices) && selectedIndices.length
+      ? selectedIndices.map(Number) : null;
     for (var i = 0; i < questions.length; i++) {
       var right = (key && typeof key[i] === "number") ? key[i] : -1;
+      if (selected && selected.indexOf(i) < 0) {
+        details.push({ chosen: -2, correct: right, ok: false,
+          essay: !!(questions[i] && questions[i].type === "essay"), skipped: true });
+        continue;
+      }
+      /* امتحان قديم مفتاحه ناقص إجابة سؤال: ما يتحسبش غلط على الطالب */
+      if (right < 0 && !(questions[i] && questions[i].type === "essay")) {
+        details.push({ chosen: (answers && typeof answers[i] === "number")
+          ? answers[i] : -1, correct: -1, ok: false, skipped: true,
+          noAnswerKey: true });
+        continue;
+      }
       if ((questions[i] && questions[i].type === "essay") || right === -2) {
         if (answers && answers[i] === "\u0000__not_selected__") {
           details.push({ chosen: -2, correct: -2, ok: false, essay: true, skipped: true });

@@ -2459,7 +2459,9 @@
   }
   async function ensureImmediateGrade(result) {
     L.repairResultAnswers(result);
-    if (!result || (result.grade != null && Array.isArray(result.details))) return result;
+    if (!result) return result;
+    /* الدرجة دايمًا تتحسب من المفتاح الحالي: درجة قديمة اتحسبت
+       بمحاذاة/مفتاح غلط ما تفضلش معروضة. */
     var ex = exams.find(function (e) { return String(e.id) === String(result.examId); });
     if (ex && !(ex.questions || []).length) ex = await ensureExamFull(ex);
     if (!ex || !(ex.questions || []).length) {
@@ -2473,7 +2475,7 @@
     if (!key) return result;
     var questions = ex && Array.isArray(ex.questions) && ex.questions.length
       ? ex.questions : key.map(function () { return {}; });
-    var g = window.ExamParser.gradeAnswers(questions, result.answers || [], key);
+    var g = window.ExamParser.gradeAnswers(questions, result.answers || [], key, result.questionIndices);
     result.grade = g.score;
     result.percent = g.percent;
     result.objectiveTotal = g.total;
@@ -2489,7 +2491,7 @@
       if (r && r.__answersRepaired) r.__immediateTried = false;
     });
     var list = (Array.isArray(results) ? results : []).filter(function (r) {
-      return r && !r.__immediateTried && (r.grade == null || !Array.isArray(r.details));
+      return r && !r.__immediateTried;
     });
     if (!list.length) return Promise.resolve(false);
     if (immediateGradesInFlight) return immediateGradesInFlight;
