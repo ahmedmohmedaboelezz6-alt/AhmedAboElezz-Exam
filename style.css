@@ -703,3 +703,190 @@ body.dulms-in-exam .resume-banner{display:none}
 .empty-card-choice{white-space:pre-wrap;margin-top:6px}
 .empty-card-line{border-bottom:1px solid #9db8cc;height:1.9em}
 @media (max-width:560px){.empty-controls{grid-template-columns:1fr 1fr}.empty-actions button{flex-basis:44%}}
+
+/* ===== Premium dark / TikTok-inspired layer (mobile-first) =====
+   Near-black canvas, emerald glow, dotted grid + waves, huge type,
+   pill CTAs, thin-border bento cards and staggered reveals.
+   DULMS exam cards intentionally stay light for readability. */
+:root{
+  --bg:#030604;--card:rgba(10,16,13,.92);--card2:rgba(14,23,18,.96);
+  --text:#f7fbf8;--muted:#b8c9be;--accent:#19e68c;--accent2:#00b978;
+  --gold:#d9f99d;--gold2:#65a30d;--border:rgba(134,239,172,.22);
+  --shadow:0 24px 60px rgba(0,0,0,.58),0 0 42px rgba(25,230,140,.07);
+  --premium-accent:#19e68c;--premium-violet:#a78bfa;--premium-amber:#fbbf24;
+}
+body{
+  background:
+    radial-gradient(760px 420px at 88% -8%,rgba(25,230,140,.24),transparent 62%),
+    radial-gradient(680px 420px at 4% 18%,rgba(167,139,250,.13),transparent 60%),
+    radial-gradient(900px 560px at 50% 112%,rgba(0,185,120,.16),transparent 64%),
+    #030604;
+}
+body::before{
+  inset:0;z-index:-1;opacity:.72;
+  background:
+    radial-gradient(circle,rgba(167,243,208,.20) 1px,transparent 1.6px) 0 0/26px 26px,
+    repeating-radial-gradient(ellipse at 50% -18%,transparent 0 54px,rgba(25,230,140,.075) 55px 56px,transparent 57px 112px),
+    linear-gradient(180deg,rgba(25,230,140,.05),transparent 34%,rgba(167,139,250,.045) 68%,transparent);
+  animation:premiumDrift 18s ease-in-out infinite alternate;
+}
+@keyframes premiumDrift{from{transform:translateY(-8px)}to{transform:translateY(14px)}}
+@keyframes premiumReveal{from{opacity:0;transform:translateY(24px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes premiumFloat{0%,100%{transform:translateY(0) rotate(-.4deg)}50%{transform:translateY(-7px) rotate(.4deg)}}
+header{position:relative;max-width:980px;margin:0 auto;padding:42px 18px 18px;overflow:visible}
+header::before{
+  content:"";position:absolute;inset:8px 4% auto;height:230px;pointer-events:none;border-radius:50%;
+  background:radial-gradient(closest-side,rgba(25,230,140,.24),transparent 72%);filter:blur(18px);
+}
+header>*{position:relative}
+header .crown{font-size:34px;filter:drop-shadow(0 0 16px rgba(25,230,140,.45))}
+header .eng-name{font-size:clamp(19px,5vw,28px);letter-spacing:.1px}
+header .noor-title{
+  font-size:clamp(72px,21vw,132px);line-height:1.08;font-weight:950;letter-spacing:-.04em;
+  color:#fff;background:linear-gradient(100deg,#fff 8%,#bbf7d0 38%,var(--premium-accent) 58%,#ecfccb 82%,#fff);
+  background-size:220% auto;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
+  filter:drop-shadow(0 0 28px rgba(25,230,140,.34));
+}
+header h1{font-size:clamp(44px,13vw,82px);line-height:1.12;font-weight:950;letter-spacing:-.035em}
+header p{font-size:clamp(19px,5.4vw,28px);font-weight:900;color:#e7f6ec;margin-top:2px}
+.premium-serif{
+  display:block;margin-top:4px;font-family:Georgia,"Times New Roman",serif;font-style:italic;
+  font-size:clamp(21px,6vw,34px);font-weight:500;letter-spacing:.02em;color:var(--premium-accent);
+  text-shadow:0 0 24px rgba(25,230,140,.45);direction:ltr;
+}
+.premium-stats{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;max-width:720px;margin:22px auto 4px;
+}
+.premium-stat{
+  min-height:82px;padding:13px 8px;border:1px solid rgba(134,239,172,.28);border-radius:22px;
+  background:linear-gradient(155deg,rgba(25,230,140,.15),rgba(8,14,11,.92) 58%);
+  box-shadow:0 18px 38px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.08);
+  animation:premiumFloat 5.5s ease-in-out infinite;
+}
+.premium-stat:nth-child(2){animation-delay:-1.8s;border-color:rgba(167,139,250,.38);background:linear-gradient(155deg,rgba(167,139,250,.18),rgba(8,14,11,.92) 58%)}
+.premium-stat:nth-child(3){animation-delay:-3.4s;border-color:rgba(251,191,36,.36);background:linear-gradient(155deg,rgba(251,191,36,.15),rgba(8,14,11,.92) 58%)}
+.premium-stat b{display:block;font-size:clamp(19px,5.4vw,28px);line-height:1.25;color:#fff}
+.premium-stat span{display:block;margin-top:3px;font-size:14px;font-weight:800;color:var(--muted);line-height:1.45}
+main{max-width:980px;padding-inline:14px}
+.card{
+  border:1px solid var(--border);border-radius:28px;padding:22px 18px;
+  background:
+    radial-gradient(420px 180px at 100% 0,rgba(25,230,140,.10),transparent 65%),
+    linear-gradient(160deg,rgba(18,29,22,.96),rgba(6,11,8,.94));
+  box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.06);
+  animation:premiumReveal .65s cubic-bezier(.2,.8,.2,1) both;
+}
+main .card:nth-of-type(2){animation-delay:.06s}main .card:nth-of-type(3){animation-delay:.12s}
+main .card:nth-of-type(4){animation-delay:.18s}main .card:nth-of-type(5){animation-delay:.24s}
+main .card:nth-of-type(6){animation-delay:.30s}main .card:nth-of-type(7){animation-delay:.36s}
+#tab-upload{--premium-accent:var(--premium-violet);border-color:rgba(167,139,250,.34)}
+#tab-empty{--premium-accent:var(--premium-amber);border-color:rgba(251,191,36,.34)}
+#tab-results,#tab-mistakes{border-color:rgba(25,230,140,.36)}
+.card h2{font-size:clamp(25px,7vw,36px);line-height:1.3;font-weight:950;letter-spacing:-.02em}
+.card h3{font-size:21px;line-height:1.45}
+p,li,label{font-size:16px;line-height:1.75}
+.small{font-size:14.5px;line-height:1.75}
+.badge{font-size:13px;padding:5px 12px;border:1px solid rgba(255,255,255,.14)}
+button,.intro-open-link,.audio-fallback a{
+  border-radius:999px;min-height:56px;padding:14px 22px;font-size:17px;
+  background:linear-gradient(135deg,#34f5a2,#00b978);color:#03130b;
+  box-shadow:0 14px 34px rgba(0,185,120,.28),inset 0 1px 0 rgba(255,255,255,.45);
+}
+button:hover{transform:translateY(-2px);box-shadow:0 18px 40px rgba(0,185,120,.36)}
+button.secondary{background:rgba(255,255,255,.07);border:1px solid var(--border);color:#fff}
+button.gold{background:linear-gradient(135deg,#ecfccb,#a3e635);color:#172006}
+button.ghost{background:rgba(255,255,255,.035);border:1px solid var(--border);color:#fff}
+button.danger{background:linear-gradient(135deg,#fda4af,#e11d48);color:#fff}
+input,textarea,select{
+  min-height:58px;border-radius:18px;border-color:rgba(134,239,172,.26);
+  background:rgba(2,8,5,.88);font-size:17px;
+}
+input:focus,textarea:focus,select:focus{border-color:var(--premium-accent);box-shadow:0 0 0 4px rgba(25,230,140,.18)}
+.tabs{
+  gap:7px;padding:9px;border:1px solid rgba(134,239,172,.22);border-radius:26px;
+  background:rgba(3,8,5,.88);box-shadow:0 20px 46px rgba(0,0,0,.48);
+}
+.tabs button{
+  min-height:58px;border-radius:19px;background:rgba(255,255,255,.045);
+  border:1px solid rgba(255,255,255,.07);color:#c9d8ce;font-size:14px;line-height:1.4;
+}
+.tabs button.active{
+  background:linear-gradient(135deg,#34f5a2,#00b978);color:#03130b;border-color:transparent;
+  box-shadow:0 12px 30px rgba(0,185,120,.30);
+}
+.exam-item,.result-item,.student-item,.message-item,.audio-item,.review-q,.stat,.floos-card,.floos-admin-item{
+  border:1px solid rgba(134,239,172,.20);border-radius:24px;
+  background:linear-gradient(155deg,rgba(255,255,255,.055),rgba(5,10,7,.88));
+  box-shadow:0 16px 36px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.05);
+}
+.exam-item:hover,.result-item:hover,.student-item:hover,.audio-item:hover{border-color:rgba(25,230,140,.58)}
+.stat b{color:var(--premium-accent);font-size:34px}
+.profile-stats{background:linear-gradient(135deg,#00b978,#047857);border-radius:22px;box-shadow:0 18px 38px rgba(0,185,120,.25)}
+.audio-top{
+  border-color:rgba(25,230,140,.55);
+  background:radial-gradient(460px 200px at 50% 0,rgba(25,230,140,.18),transparent 68%),linear-gradient(160deg,#0d1a12,#050a07);
+  box-shadow:var(--shadow),inset 20px 0 34px -22px rgba(25,230,140,.95),inset -20px 0 34px -22px rgba(163,230,53,.9),0 0 34px rgba(25,230,140,.22);
+}
+.banner,.notice,.drop,.visibility-options label,.visibility-students{
+  border-radius:22px;border-color:rgba(134,239,172,.28);background:rgba(8,16,11,.88)
+}
+.choice{min-height:60px;border-radius:20px;background:rgba(5,12,8,.9);font-size:17px;line-height:1.65}
+.choice.selected{border-color:var(--premium-accent);background:linear-gradient(135deg,#064e3b,#047857);box-shadow:0 0 0 3px rgba(25,230,140,.22)}
+.progress{background:rgba(255,255,255,.08)}
+.progress>div{background:linear-gradient(90deg,#a3e635,#19e68c,#34d399)}
+.grade{color:var(--premium-accent);text-shadow:0 0 28px rgba(25,230,140,.35)}
+.top-announce{background:linear-gradient(90deg,#a3e635,#19e68c);color:#03130b}
+.premium-footer{
+  position:relative;overflow:hidden;margin-top:34px;padding:34px 16px 0;text-align:center;
+  border-top:1px solid rgba(134,239,172,.18);
+  background:radial-gradient(620px 260px at 50% 0,rgba(25,230,140,.16),transparent 70%);
+}
+.premium-footer p{margin:0;color:var(--muted);font-weight:800;font-size:16px}
+.premium-footer .premium-serif{font-size:clamp(20px,5.5vw,30px)}
+.premium-footer-giant{
+  display:block;margin-top:8px;font-size:clamp(118px,34vw,300px);line-height:.78;font-weight:950;letter-spacing:-.06em;
+  color:transparent;-webkit-text-stroke:1px rgba(134,239,172,.34);
+  background:linear-gradient(180deg,rgba(187,247,208,.34),rgba(25,230,140,.04) 72%,transparent);
+  -webkit-background-clip:text;background-clip:text;transform:translateY(18%);user-select:none;
+}
+/* Keep the actual exam familiar and highly legible: light DULMS sheet,
+   larger question/choice type and full-size touch targets. */
+#examCard.dulms-card{border-radius:24px;box-shadow:0 28px 70px rgba(0,0,0,.55),0 0 44px rgba(25,230,140,.14)}
+.dulms-top{background:#07130c;color:#34f5a2}
+.dulms-q{background:#e7f7ee;border-color:#a7d8bb;border-radius:18px;overflow:hidden}
+.dulms-pr{font-size:16px;line-height:1.7}
+.dulms-section{font-size:14px}
+.dulms-body{font-size:15px}
+.dulms-o{min-height:56px;border-radius:14px;font-size:15px;padding:8px}
+.dulms-o .dulms-m{font-size:15px;line-height:1.65;border-radius:12px}
+.dulms-o.selected{background:#d1fae5;border-color:#059669}
+.dulms-radio{width:22px;height:22px;border-width:2px}
+.dulms-fin button{border-radius:999px;min-height:54px;font-size:15px;padding:12px 18px}
+.dulms-fin #submitBtn{background:linear-gradient(135deg,#34f5a2,#00b978);color:#03130b;border-color:transparent}
+@media(max-width:700px){
+  header{padding:34px 14px 14px}
+  main{padding-inline:10px}
+  .card{border-radius:25px;padding:20px 15px;margin:14px 0}
+  .premium-stats{gap:8px}
+  .premium-stat{min-height:88px;border-radius:20px;padding:12px 5px}
+  .tabs{border-radius:23px;padding:7px}
+  .tabs button{min-height:60px;font-size:12.5px;border-radius:17px}
+  .exam-item,.result-item,.student-item,.message-item,.audio-item{padding:16px 14px}
+  #questionText{font-size:21px;line-height:1.7}
+  .choice{min-height:62px;font-size:17px}
+  .dulms-meta{flex-basis:62px;min-width:62px;width:62px;font-size:11px}
+  .dulms-pr{font-size:16px}
+  .dulms-o{min-height:56px}
+  .dulms-o .dulms-m{font-size:15px}
+  .dulms-meta .dulms-flag,.dulms-meta .dulms-report{min-height:44px;font-size:11px}
+}
+@media(max-width:380px){
+  .tabs button{font-size:11.5px;min-height:58px}
+  .premium-stat span{font-size:13px}
+  .dulms-meta{flex-basis:54px;min-width:54px;width:54px}
+  .dulms-pr{font-size:15px}
+  .dulms-o .dulms-m{font-size:14.5px}
+}
+@media(prefers-reduced-motion:reduce){
+  body::before,.premium-stat,.card,header .noor-title,header h1{animation:none!important}
+}
