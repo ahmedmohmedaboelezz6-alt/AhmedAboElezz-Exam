@@ -13,11 +13,11 @@
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="المهندس احمد ابو العز — النور">
 <meta name="twitter:description" content="منصة النور للامتحانات — المهندس احمد ابو العز">
-<link rel="stylesheet" href="style.css?v=58">
+<link rel="stylesheet" href="style.css?v=54">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-<meta name="theme-color" content="#030604">
+<meta name="theme-color" content="#0b1628">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -26,6 +26,24 @@
 <link rel="preload" as="image" href="intro-poster.jpg" fetchpriority="high">
 </head>
 <body class="student-page">
+<!-- ترحيب 2027: يظهر ثانيتين مرة واحدة بس على الجهاز وما يظهرش تاني -->
+<div id="welcome2027" hidden role="status" aria-live="polite" style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 35%,#1d3a6e,#0b1628 70%);color:#fff;text-align:center;padding:24px;transition:opacity .4s">
+  <div>
+    <div aria-hidden="true" style="font-size:34px;letter-spacing:8px">✨🎉✨</div>
+    <div style="font-size:64px;font-weight:900;line-height:1.1;background:linear-gradient(90deg,#ffd700,#fff3b0,#ffb703);-webkit-background-clip:text;background-clip:text;color:transparent">2027</div>
+    <p style="font-size:24px;font-weight:800;margin:10px 0 4px">كل سنة وانتو طيبين 🎊</p>
+    <p style="font-size:17px;opacity:.92;margin:0">سنة جديدة سعيدة عليكم من منصة النور للامتحانات</p>
+    <div aria-hidden="true" style="font-size:26px;letter-spacing:6px;margin-top:14px">🎆 ⭐ 🎆</div>
+  </div>
+</div>
+<script>
+(function(){try{
+  if(localStorage.getItem("welcome2027Shown"))return;
+  localStorage.setItem("welcome2027Shown","1");
+  var el=document.getElementById("welcome2027");el.hidden=false;
+  setTimeout(function(){el.style.opacity="0";setTimeout(function(){el.remove();},400);},2000);
+}catch(e){}})();
+</script>
 <!-- شريط إشعارات الإدارة فوق خالص: بيبدّل بين الإشعارات كل شوية،
      وعدّاد أحمر بعدد اللي لسه ما اتقراش -->
 <div id="broadcastBanner" class="top-announce hidden" role="status" aria-live="polite">
@@ -39,12 +57,6 @@
   <div class="eng-name">المهندس احمد ابو العز</div>
   <div class="noor-title">النور</div>
   <p>منصة الامتحانات</p>
-  <span class="premium-serif">learn · test · shine</span>
-  <div class="premium-stats" aria-label="أنواع الأسئلة">
-    <div class="premium-stat"><b>اختياري</b><span>أسئلة واضحة</span></div>
-    <div class="premium-stat"><b>صح / غلط</b><span>تركيز أسرع</span></div>
-    <div class="premium-stat"><b>مقالي</b><span>إجابة وشرح</span></div>
-  </div>
 </header>
 <main>
 
@@ -168,7 +180,6 @@
       <nav>
         <button type="button" data-shell-tab="exams" class="active">📝 Quiz <small>الامتحانات</small></button>
         <button type="button" data-shell-tab="upload">📤 رفع الأسئلة <small>Upload Questions</small></button>
-        <button type="button" data-shell-tab="empty">🧹 تحويل إلى أسئلة فاضية <small>Remove Answers</small></button>
         <button type="button" data-shell-tab="results">🏆 نتايج <small>Exams &amp; Grades</small></button>
         <button type="button" data-shell-tab="mistakes">📋 قايمة أخطائي <small>My Mistakes</small></button>
         <button type="button" data-shell-tab="messages">✉️ رسائلي <small>Messages</small></button>
@@ -214,7 +225,6 @@
     <nav class="tabs">
       <button data-tab="exams" class="active">الامتحانات</button>
       <button data-tab="upload">رفع ملف أسئلة</button>
-      <button data-tab="empty">🧹 تحويل إلى أسئلة فاضية</button>
       <button data-tab="messages">رسائلي <span class="badge count hidden" id="messagesBadge">0</span></button>
       <button data-tab="results">نتائجي</button>
       <button data-tab="mistakes">أخطائي</button>
@@ -240,19 +250,6 @@
     <section id="tab-exams" class="card">
       <h2>الامتحانات المحفوظة</h2>
       <div id="examsNotice"></div>
-      <div class="row" style="flex-wrap:wrap;gap:8px">
-        <input id="examSearch" type="search" placeholder="🔎 ابحث عن امتحان بالاسم أو اللي رفعه" style="flex:2;min-width:180px">
-        <select id="examFilter" style="flex:1;min-width:130px">
-          <option value="all">كل الامتحانات</option><option value="mine">امتحاناتي أنا</option>
-          <option value="others">امتحانات غيري</option><option value="mandatory">الإجباري بس</option>
-          <option value="done">خلصتها</option><option value="notdone">لسه ما خلصتهاش</option>
-        </select>
-        <select id="examSort" style="flex:1;min-width:130px">
-          <option value="new">الأحدث الأول</option><option value="old">الأقدم الأول</option>
-          <option value="title">بالاسم</option><option value="questions">الأكتر أسئلة</option>
-        </select>
-      </div>
-      <p class="muted small" id="examsCount"></p>
       <div id="examsList"><div class="skeleton" aria-label="بنحمّل الامتحانات"><i></i><i></i><i></i></div></div>
     </section>
 
@@ -285,42 +282,14 @@
         <p>Review (Preview): <b id="qiReviewState"></b></p>
       </div>
       <div dir="rtl">
-        <label>نوع الأسئلة</label>
-        <div class="visibility-options" role="radiogroup" aria-label="نوع الأسئلة">
-          <label><input type="radio" name="startQuestionKind" value="all" checked> الكل <span id="startKindAllCount"></span></label>
-          <label><input type="radio" name="startQuestionKind" value="mcq"> اختياري بس <span id="startKindMcqCount"></span></label>
-          <label><input type="radio" name="startQuestionKind" value="tf"> صح/غلط بس <span id="startKindTfCount"></span></label>
-          <label><input type="radio" name="startQuestionKind" value="essay"> مقالي بس <span id="startKindEssayCount"></span></label>
-        </div>
-        <p class="muted small">ترتيب الامتحان: الاختياري الأول، بعده صح/غلط، وبعده المقالي. درجة الاختياري وصح/غلط مع بعض في درجة واحدة، والمقالي درجته لوحدها يدوية ومش محسوبة فيها.</p>
-        <label>الأسئلة اللي هتحلها</label>
+        <label>عدد الأسئلة اللي هتحلها</label>
         <div class="visibility-options" role="radiogroup" aria-label="عدد الأسئلة">
           <label><input type="radio" name="startCountMode" value="all" checked> الكل</label>
           <label><input type="radio" name="startCountMode" value="first"> أول عدد أكتبه بس</label>
-          <label><input type="radio" name="startCountMode" value="range"> من سؤال إلى سؤال</label>
         </div>
         <div id="startCountRow" class="hidden">
           <label for="startQuestionCount">أول كام سؤال؟ (مثال: 20 أو 40)</label>
           <input id="startQuestionCount" type="number" min="1" max="5000" step="1" placeholder="20">
-        </div>
-        <div id="startRangeRow" class="hidden">
-          <div class="row">
-            <div>
-              <label for="startRangeFrom">من سؤال</label>
-              <input id="startRangeFrom" type="number" min="1" max="5000" step="1" value="20" inputmode="numeric">
-            </div>
-            <div>
-              <label for="startRangeTo">إلى سؤال</label>
-              <input id="startRangeTo" type="number" min="1" max="5000" step="1" value="40" inputmode="numeric">
-            </div>
-          </div>
-          <div class="row" aria-label="نطاقات جاهزة">
-            <button type="button" class="secondary narrow" data-start-range="1-20">1–20</button>
-            <button type="button" class="secondary narrow" data-start-range="20-40">20–40</button>
-            <button type="button" class="secondary narrow" data-start-range="40-60">40–60</button>
-            <button type="button" class="secondary narrow" data-start-range="60-80">60–80</button>
-          </div>
-          <p class="muted small" id="startRangeNote">مثال: من 20 إلى 40، أو من 40 إلى 60. مش لازم تبدأ من الأول.</p>
         </div>
         <label>ترتيب الأسئلة</label>
         <div class="visibility-options" role="radiogroup" aria-label="ترتيب الأسئلة">
@@ -375,7 +344,7 @@
             <div class="dulms-mobile-bar"><span>⏱ <b id="dulmsMobileTimer">00:00</b></span><span><b id="dulmsMobileAnswered">0</b> answered</span></div>
             <div class="dulms-qs" id="dulmsQuestions"></div>
             <div id="essayGate" class="essay-gate hidden" dir="rtl">
-              <p>خلّصت الاختياري وصح/غلط. فيه جزء مقالي بعد كده، ودرجته لوحدها يدوية ومش محسوبة في درجتهم.</p>
+              <p>خلّصت الاختياري. فيه جزء مقالي بعد كده، ودرجته لوحدها مش محسوبة في درجة الاختياري.</p>
               <div class="row">
                 <button id="goEssayBtn" type="button">انتقل إلى المقالي</button>
                 <button id="submitAsIsBtn" type="button" class="gold">تسليم على كده</button>
@@ -417,42 +386,14 @@
           <label><input type="radio" name="questionOrder" value="file" checked> 📄 بالترتيب — زي الملف بالظبط</label>
           <label><input type="radio" name="questionOrder" value="shuffle"> 🔀 عشوائي — الأسئلة تتلخبط</label>
         </div>
-        <label>نوع الأسئلة</label>
-        <div class="visibility-options" role="radiogroup" aria-label="نوع الأسئلة">
-          <label><input type="radio" name="uploadQuestionKind" value="all" checked> الكل</label>
-          <label><input type="radio" name="uploadQuestionKind" value="mcq"> اختياري بس</label>
-          <label><input type="radio" name="uploadQuestionKind" value="tf"> صح/غلط بس</label>
-          <label><input type="radio" name="uploadQuestionKind" value="essay"> مقالي بس</label>
-        </div>
-        <p class="muted small">ترتيب الامتحان: الاختياري الأول، بعده صح/غلط، وبعده المقالي. درجة الاختياري وصح/غلط مع بعض في درجة واحدة، والمقالي درجته لوحدها يدوية ومش محسوبة فيها.</p>
         <label>عدد الأسئلة</label>
         <div class="visibility-options" role="radiogroup" aria-label="عدد الأسئلة">
           <label><input type="radio" name="questionCountMode" value="all" checked> الكل — كل أسئلة الملف</label>
           <label><input type="radio" name="questionCountMode" value="first"> أول عدد أكتبه بس</label>
-          <label><input type="radio" name="questionCountMode" value="range"> من سؤال إلى سؤال</label>
         </div>
         <div id="questionCountRow" class="hidden">
           <label for="questionCountLimit">أول كام سؤال؟ (مثال: 20 أو 40)</label>
           <input id="questionCountLimit" type="number" min="1" max="5000" step="1" placeholder="20">
-        </div>
-        <div id="questionRangeRow" class="hidden">
-          <div class="row">
-            <div>
-              <label for="questionRangeFrom">من سؤال</label>
-              <input id="questionRangeFrom" type="number" min="1" max="5000" step="1" value="20" inputmode="numeric">
-            </div>
-            <div>
-              <label for="questionRangeTo">إلى سؤال</label>
-              <input id="questionRangeTo" type="number" min="1" max="5000" step="1" value="40" inputmode="numeric">
-            </div>
-          </div>
-          <div class="row" aria-label="نطاقات جاهزة">
-            <button type="button" class="secondary narrow" data-upload-range="1-20">1–20</button>
-            <button type="button" class="secondary narrow" data-upload-range="20-40">20–40</button>
-            <button type="button" class="secondary narrow" data-upload-range="40-60">40–60</button>
-            <button type="button" class="secondary narrow" data-upload-range="60-80">60–80</button>
-          </div>
-          <p class="muted small">مثال: من 20 إلى 40، أو من 40 إلى 60. مش لازم تبدأ من الأول.</p>
         </div>
         <label for="ocrLangSelect">🌐 لغة قراية الملف (OCR والصور)</label>
         <select id="ocrLangSelect"><option value="auto">🌐 كشف تلقائي</option></select>
@@ -472,63 +413,6 @@
         <button id="extractBtn" style="width:100%">ارفع وابدأ الاختبار</button>
         <p class="muted small" id="uploadStatus" role="status"></p>
         <p class="muted small">أول ما ترفع، الامتحان يتحفظ ويتعملك اختبار على طول من غير ما تظهر أي إجابات صح.</p>
-      </div>
-    </section>
-
-    <!-- تحويل إلى أسئلة فاضية: نفس قراية الملف، من غير حفظ امتحان ومن غير أي إجابة -->
-    <section id="tab-empty" class="card hidden">
-      <h2>🧹 تحويل إلى أسئلة فاضية</h2>
-      <p class="muted small">حط ملف فيه أسئلة وإجابات، وهنشيل علامات الإجابة والتظليل والإجابات النموذجية، ونفتح لك الأسئلة الفاضية هنا وتنزّلها ملف.</p>
-      <div id="emptyNotice"></div>
-      <div id="emptyBody">
-        <label>ملف الأسئلة بالإجابات</label>
-        <div class="drop" id="emptyDropZone">
-          اسحب الملف هنا أو
-          <button type="button" id="emptyPickBtn" class="secondary">اختار ملف</button>
-          <input id="emptyFileInput" type="file" accept=".pdf,.docx,.xlsx,.txt,.text,.csv,.tsv,.json,.html,.htm,.xhtml,.mhtml,.md,.markdown,.org,.wiki,.tex,.latex,.log,.ini,.yaml,.yml,.srt,.vtt,.rtf,.xml,.epub,.pptx,.odt,.ods,.odp,.doc,.png,.jpg,.jpeg,.webp,.bmp,.gif,.tif,.tiff" class="hidden">
-          <div class="small" id="emptyFileName"></div>
-        </div>
-        <label for="emptyPasteText">أو الصق الأسئلة بالإجابات كنص</label>
-        <textarea id="emptyPasteText" placeholder="الصق الأسئلة والاختيارات والإجابات هنا"></textarea>
-        <div class="empty-controls">
-          <label>نوع الأسئلة
-            <select id="emptyKind"><option value="all">الكل</option><option value="mcq">اختياري بس</option><option value="tf">صح/غلط بس</option><option value="essay">مقالي بس</option></select>
-          </label>
-          <label>من سؤال <input id="emptyFrom" type="number" min="1" inputmode="numeric" placeholder="الكل"></label>
-          <label>إلى سؤال <input id="emptyTo" type="number" min="1" inputmode="numeric" placeholder="الكل"></label>
-          <label>سطور إجابة المقالي
-            <select id="emptyEssayLines"><option value="2">سطرين</option><option value="3" selected>3 سطور</option><option value="5">5 سطور</option><option value="8">8 سطور</option></select>
-          </label>
-          <label class="empty-check"><input id="emptyShuffleChoices" type="checkbox"> خلط الاختيارات</label>
-          <label class="empty-check"><input id="emptyShuffleQuestions" type="checkbox"> خلط الأسئلة</label>
-          <label class="empty-check"><input id="emptyNameHeader" type="checkbox" checked> خانة الاسم والتاريخ في الطباعة</label>
-        </div>
-        <div class="empty-presets" role="group" aria-label="نطاقات جاهزة">
-          <button type="button" class="secondary" data-empty-range="1-20">1–20</button>
-          <button type="button" class="secondary" data-empty-range="20-40">20–40</button>
-          <button type="button" class="secondary" data-empty-range="40-60">40–60</button>
-          <button type="button" class="secondary" data-empty-range="60-80">60–80</button>
-          <button type="button" class="secondary" data-empty-range="all">الكل</button>
-        </div>
-        <div style="height:12px"></div>
-        <button id="emptyConvertBtn" style="width:100%">حوّل إلى أسئلة فاضية</button>
-        <p class="muted small" id="emptyStatus" role="status"></p>
-        <div id="emptyResult" class="hidden">
-          <h3 id="emptyResultTitle"></h3>
-          <p class="muted small" id="emptyResultCount"></p>
-          <input id="emptySearch" type="search" placeholder="🔎 دوّر في الأسئلة الفاضية" aria-label="بحث في الأسئلة الفاضية">
-          <div class="empty-actions">
-            <button id="emptyDownloadBtn" class="gold">⬇️ تنزيل HTML</button>
-            <button id="emptyDownloadTxtBtn" class="secondary">⬇️ تنزيل TXT</button>
-            <button id="emptyPrintBtn" class="secondary">🖨️ طباعة / PDF</button>
-            <button id="emptyCopyBtn" class="secondary">📋 نسخ الأسئلة</button>
-          </div>
-          <div id="emptyList" style="margin-top:14px"></div>
-          <div class="empty-actions">
-            <button id="emptyDownloadBtn2" class="gold">⬇️ تنزيل HTML</button>
-            <button id="emptyPrintBtn2" class="secondary">🖨️ طباعة / PDF</button>
-          </div>
-        </div>
       </div>
     </section>
 
@@ -558,7 +442,6 @@
     <section id="tab-mistakes" class="card hidden">
       <h2>📋 قايمة أخطائي</h2>
       <p class="muted small">أي سؤال تغلط فيه هييجي هنا. دوس على أي خطأ وهيوديك لسؤاله في المراجعة على طول.</p>
-      <div id="mistakesRetestBox"></div>
       <div id="mistakesPageList"><p class="muted">بنحمّل أخطاءك…</p></div>
       <div id="mistakeDetail"></div>
     </section>
@@ -573,12 +456,6 @@
     </section>
   </div>
 </main>
-
-<footer class="premium-footer" aria-label="النور">
-  <p>المهندس احمد ابو العز</p>
-  <span class="premium-serif">Al-Noor exam platform</span>
-  <span class="premium-footer-giant" aria-hidden="true">النور</span>
-</footer>
 
 <!-- تأكيد قبل التسليم النهائي: جدول بكل الأسئلة والإجابات المختارة -->
 <div id="submitConfirmModal" class="submit-confirm-modal hidden" role="dialog" aria-modal="true" aria-labelledby="submitConfirmTitle">
@@ -615,11 +492,11 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
-<script src="logic.js?v=50"></script>
-<script src="parser.js?v=39"></script>
-<script src="common.js?v=25"></script>
-<script src="parser-extra.js?v=9"></script>
-<script src="student.js?v=81"></script>
-<script src="app.js?v=8"></script>
+<script src="logic.js?v=45"></script>
+<script src="parser.js?v=25"></script>
+<script src="common.js?v=23"></script>
+<script src="parser-extra.js?v=6"></script>
+<script src="student.js?v=70"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
