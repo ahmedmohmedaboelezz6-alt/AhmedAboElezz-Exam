@@ -411,6 +411,14 @@
           <label><input type="radio" name="questionOrder" value="file" checked> 📄 بالترتيب — زي الملف بالظبط</label>
           <label><input type="radio" name="questionOrder" value="shuffle"> 🔀 عشوائي — الأسئلة تتلخبط</label>
         </div>
+        <label>نوع الأسئلة</label>
+        <div class="visibility-options" role="radiogroup" aria-label="نوع الأسئلة">
+          <label><input type="radio" name="uploadQuestionKind" value="all" checked> الكل</label>
+          <label><input type="radio" name="uploadQuestionKind" value="mcq"> اختياري بس</label>
+          <label><input type="radio" name="uploadQuestionKind" value="tf"> صح/غلط بس</label>
+          <label><input type="radio" name="uploadQuestionKind" value="essay"> مقالي بس</label>
+        </div>
+        <p class="muted small">ترتيب الامتحان: الاختياري الأول، بعده صح/غلط، وبعده المقالي. درجة الاختياري وصح/غلط مع بعض في درجة واحدة، والمقالي درجته لوحدها يدوية ومش محسوبة فيها.</p>
         <label>عدد الأسئلة</label>
         <div class="visibility-options" role="radiogroup" aria-label="عدد الأسئلة">
           <label><input type="radio" name="questionCountMode" value="all" checked> الكل — كل أسئلة الملف</label>
@@ -570,7 +578,7 @@
 <script src="parser.js?v=37"></script>
 <script src="common.js?v=24"></script>
 <script src="parser-extra.js?v=9"></script>
-<script src="student.js?v=78"></script>
+<script src="student.js?v=79"></script>
 <script src="app.js?v=8"></script>
 </body>
 </html>

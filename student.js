@@ -2891,7 +2891,8 @@
       to: Math.floor(Number($("questionRangeTo").value) || 0)
     } : null;
     return { order: radioValue("questionOrder") || "file", count: count,
-      mode: mode, range: range };
+      mode: mode, range: range,
+      kind: L.normalizeQuestionKind(radioValue("uploadQuestionKind")) };
   }
   function refreshUploadSelectionRows() {
     var mode = radioValue("questionCountMode") || "all";
@@ -4716,20 +4717,30 @@
       }
       /* الأسئلة اللي ما اتكشفتش إجابتها ما تدخلش الاختبار، وننبّه بالعدد بس */
       var sanitized = L.sanitizeReadyQuestions(extracted);
+      var uploadKindTotal = L.questionKindCounts(sanitized.ready)[uploadSelection.kind];
+      if (!uploadKindTotal) {
+        $("uploadStatus").textContent = "الملف مفيهوش أسئلة " +
+          questionKindLabel(uploadSelection.kind) +
+          " جاهزة. اختار نوع تاني أو الكل وارفع تاني.";
+        toast("النوع المختار مش موجود في الملف", true);
+        return;
+      }
       var uploadRange = uploadSelection.mode === "range"
-        ? L.normalizeQuestionRange(sanitized.ready.length,
+        ? L.normalizeQuestionRange(uploadKindTotal,
             uploadSelection.range.from, uploadSelection.range.to)
         : null;
       if (uploadSelection.mode === "range" && !uploadRange) {
         $("uploadStatus").textContent = "النطاق من سؤال " +
           uploadSelection.range.from + " إلى سؤال " + uploadSelection.range.to +
-          " بره أسئلة الملف الجاهزة (" + sanitized.ready.length +
+          " بره أسئلة " + questionKindLabel(uploadSelection.kind) +
+          " الجاهزة (" + uploadKindTotal +
           " سؤال). عدّل النطاق وارفع تاني.";
-        toast("النطاق بره عدد أسئلة الملف", true);
+        toast("النطاق بره عدد أسئلة النوع المختار", true);
         return;
       }
       var ready = L.selectQuestions(sanitized.ready,
-        uploadSelection.order, uploadSelection.count, null, uploadRange);
+        uploadSelection.order, uploadSelection.count, null, uploadRange,
+        uploadSelection.kind);
       var missing = sanitized.missingAnswer;
       var skippedEssay = extracted.skippedEssay || 0;
       if (!ready.length) {
@@ -4806,6 +4817,8 @@
       if (savedExams.length > 1) notes.push("اتقسم على " + savedExams.length + " أجزاء عشان الحجم");
       notes.push(uploadSelection.order === "shuffle" ? "الترتيب عشوائي" : "الترتيب زي الملف");
       if (uploadSelection.count) notes.push("أول " + readyCount + " سؤال بس");
+      if (uploadSelection.kind !== "all") notes.push(
+        questionKindLabel(uploadSelection.kind) + " بس");
       if (uploadSelection.mode === "range") notes.push("من سؤال " +
         uploadSelection.range.from + " إلى سؤال " +
         Math.min(uploadSelection.range.to,
