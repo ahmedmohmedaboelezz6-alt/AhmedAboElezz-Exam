@@ -690,3 +690,16 @@ body.dulms-in-exam .resume-banner{display:none}
   .dulms-pr{font-size:14px}
   .dulms-o .dulms-m{font-size:13.5px}
 }
+
+/* تحويل إلى أسئلة فاضية */
+.empty-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+.empty-controls label{display:flex;flex-direction:column;gap:6px}
+.empty-controls .empty-check{flex-direction:row;align-items:center;min-height:44px}
+.empty-presets,.empty-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.empty-presets button,.empty-actions button{flex:1 1 120px;min-height:48px}
+.empty-card{border:1px solid #d7e3ef;border-radius:14px;padding:14px;margin:10px 0;background:#f4f9fd;color:#123;overflow-wrap:anywhere}
+.empty-card-q{font-weight:700;white-space:pre-wrap}
+.empty-card-img{max-width:100%;display:block;margin:10px auto}
+.empty-card-choice{white-space:pre-wrap;margin-top:6px}
+.empty-card-line{border-bottom:1px solid #9db8cc;height:1.9em}
+@media (max-width:560px){.empty-controls{grid-template-columns:1fr 1fr}.empty-actions button{flex-basis:44%}}

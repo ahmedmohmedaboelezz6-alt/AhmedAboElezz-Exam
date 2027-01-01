@@ -513,7 +513,11 @@
             var k = ln.trim();
             return !(lineCount[k] >= repeatAt && k.length < 120 &&
               !/^\s*(?:سؤال|question|q)?\s*[\(\[]?\s*[A-Za-z]?\d{1,4}\s*[\)\]\.\-:：]/i.test(k) &&
-              !/^\s*[\(\[]?\s*[a-hA-Hأبجدهوزح]\s*[\)\]\.\-:：]/.test(k));
+              !/^\s*[\(\[]?\s*[a-hA-Hأبجدهوزح]\s*[\)\]\.\-:：]/.test(k) &&
+              /* سطر إجابة متكرر («Answer: b» في كل صفحة) مش تذييل:
+                 حذفه كان بيضيّع إجابات adult. وكذا True/False وCorrect answer */
+              !/^(?:correct\s+answer|final\s+answer|answer|ans|key|model\s+answer|solution|الإجابة|الاجابة|إجابة|اجابة|الحل)\s*[:：\-]/i.test(k) &&
+              !/^(?:true|false|صح|خطأ|غلط)$/i.test(k));
           }).join("\n");
         });
       }

@@ -13,7 +13,7 @@
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="المهندس احمد ابو العز — النور">
 <meta name="twitter:description" content="منصة النور للامتحانات — المهندس احمد ابو العز">
-<link rel="stylesheet" href="style.css?v=56">
+<link rel="stylesheet" href="style.css?v=57">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
@@ -484,15 +484,44 @@
         </div>
         <label for="emptyPasteText">أو الصق الأسئلة بالإجابات كنص</label>
         <textarea id="emptyPasteText" placeholder="الصق الأسئلة والاختيارات والإجابات هنا"></textarea>
+        <div class="empty-controls">
+          <label>نوع الأسئلة
+            <select id="emptyKind"><option value="all">الكل</option><option value="mcq">اختياري بس</option><option value="tf">صح/غلط بس</option><option value="essay">مقالي بس</option></select>
+          </label>
+          <label>من سؤال <input id="emptyFrom" type="number" min="1" inputmode="numeric" placeholder="الكل"></label>
+          <label>إلى سؤال <input id="emptyTo" type="number" min="1" inputmode="numeric" placeholder="الكل"></label>
+          <label>سطور إجابة المقالي
+            <select id="emptyEssayLines"><option value="2">سطرين</option><option value="3" selected>3 سطور</option><option value="5">5 سطور</option><option value="8">8 سطور</option></select>
+          </label>
+          <label class="empty-check"><input id="emptyShuffleChoices" type="checkbox"> خلط الاختيارات</label>
+          <label class="empty-check"><input id="emptyShuffleQuestions" type="checkbox"> خلط الأسئلة</label>
+          <label class="empty-check"><input id="emptyNameHeader" type="checkbox" checked> خانة الاسم والتاريخ في الطباعة</label>
+        </div>
+        <div class="empty-presets" role="group" aria-label="نطاقات جاهزة">
+          <button type="button" class="secondary" data-empty-range="1-20">1–20</button>
+          <button type="button" class="secondary" data-empty-range="20-40">20–40</button>
+          <button type="button" class="secondary" data-empty-range="40-60">40–60</button>
+          <button type="button" class="secondary" data-empty-range="60-80">60–80</button>
+          <button type="button" class="secondary" data-empty-range="all">الكل</button>
+        </div>
         <div style="height:12px"></div>
         <button id="emptyConvertBtn" style="width:100%">حوّل إلى أسئلة فاضية</button>
         <p class="muted small" id="emptyStatus" role="status"></p>
         <div id="emptyResult" class="hidden">
           <h3 id="emptyResultTitle"></h3>
           <p class="muted small" id="emptyResultCount"></p>
-          <button id="emptyDownloadBtn" class="gold" style="width:100%">⬇️ تنزيل الأسئلة الفاضية</button>
+          <input id="emptySearch" type="search" placeholder="🔎 دوّر في الأسئلة الفاضية" aria-label="بحث في الأسئلة الفاضية">
+          <div class="empty-actions">
+            <button id="emptyDownloadBtn" class="gold">⬇️ تنزيل HTML</button>
+            <button id="emptyDownloadTxtBtn" class="secondary">⬇️ تنزيل TXT</button>
+            <button id="emptyPrintBtn" class="secondary">🖨️ طباعة / PDF</button>
+            <button id="emptyCopyBtn" class="secondary">📋 نسخ الأسئلة</button>
+          </div>
           <div id="emptyList" style="margin-top:14px"></div>
-          <button id="emptyDownloadBtn2" class="gold" style="width:100%">⬇️ تنزيل الأسئلة الفاضية</button>
+          <div class="empty-actions">
+            <button id="emptyDownloadBtn2" class="gold">⬇️ تنزيل HTML</button>
+            <button id="emptyPrintBtn2" class="secondary">🖨️ طباعة / PDF</button>
+          </div>
         </div>
       </div>
     </section>
@@ -575,10 +604,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
 <script src="logic.js?v=49"></script>
-<script src="parser.js?v=37"></script>
-<script src="common.js?v=24"></script>
+<script src="parser.js?v=38"></script>
+<script src="common.js?v=25"></script>
 <script src="parser-extra.js?v=9"></script>
-<script src="student.js?v=79"></script>
+<script src="student.js?v=80"></script>
 <script src="app.js?v=8"></script>
 </body>
 </html>

@@ -115,3 +115,16 @@ assert.deepEqual(tfTable[0].choices,['0 g','5 g','100 g','About 25–30 g.'],'gr
 assert.deepEqual(tfTable[1].choices,['True','False'],'tf table choices');
 assert.equal(tfTable[2].modelAnswer,'A substance in food for energy and growth','tf correction model answer');
 console.log('parser-tf-answer-table ok');
+// تظليل قبل True/False اختيارًا: العلامة ما تضيعش (MAT Q39)
+t('tf highlighted false choice','39\tMiller indices are same.\tTRUE\t\uE001FALSE',1,[1]);
+t('tf highlighted true choice','1. Sky is blue statement.\n\uE001True\nFalse',1,[0]);
+t('tf checked false choice','1. Sky is green statement.\nTrue\n✓False',1,[1]);
+// اختيار صح بخط مختلف عن باقي الاختيارات في PDF (English Two)
+const fontItem=(str,x,y,font)=>({str,width:60,height:10,fontName:font,transform:[10,0,0,10,x,y]});
+const fontItems=[fontItem('1- Pick one?',10,500,'stem'),
+  fontItem('a- wrong one',10,480,'wrong'),fontItem('b- right one',10,460,'stem'),
+  fontItem('c- wrong two',10,440,'wrong'),fontItem('d- wrong three',10,420,'wrong')];
+const fontQs=P.parseTextToQuestions(P.pdfItemsToLines(fontItems,[]).join('\n'));
+assert.equal(fontQs.length,1,'minority font count');
+assert.equal(fontQs[0].correctIndex,1,'minority font answer '+JSON.stringify(fontQs[0]));
+console.log('parser-answer-audit ok');
