@@ -279,6 +279,14 @@
         <p>Review (Preview): <b id="qiReviewState"></b></p>
       </div>
       <div dir="rtl">
+        <label>نوع الأسئلة</label>
+        <div class="visibility-options" role="radiogroup" aria-label="نوع الأسئلة">
+          <label><input type="radio" name="startQuestionKind" value="all" checked> الكل <span id="startKindAllCount"></span></label>
+          <label><input type="radio" name="startQuestionKind" value="mcq"> اختياري بس <span id="startKindMcqCount"></span></label>
+          <label><input type="radio" name="startQuestionKind" value="tf"> صح/غلط بس <span id="startKindTfCount"></span></label>
+          <label><input type="radio" name="startQuestionKind" value="essay"> مقالي بس <span id="startKindEssayCount"></span></label>
+        </div>
+        <p class="muted small">ترتيب الامتحان: الاختياري الأول، بعده صح/غلط، وبعده المقالي. درجة الاختياري وصح/غلط مع بعض في درجة واحدة، والمقالي درجته لوحدها يدوية ومش محسوبة فيها.</p>
         <label>الأسئلة اللي هتحلها</label>
         <div class="visibility-options" role="radiogroup" aria-label="عدد الأسئلة">
           <label><input type="radio" name="startCountMode" value="all" checked> الكل</label>
@@ -361,7 +369,7 @@
             <div class="dulms-mobile-bar"><span>⏱ <b id="dulmsMobileTimer">00:00</b></span><span><b id="dulmsMobileAnswered">0</b> answered</span></div>
             <div class="dulms-qs" id="dulmsQuestions"></div>
             <div id="essayGate" class="essay-gate hidden" dir="rtl">
-              <p>خلّصت الاختياري. فيه جزء مقالي بعد كده، ودرجته لوحدها مش محسوبة في درجة الاختياري.</p>
+              <p>خلّصت الاختياري وصح/غلط. فيه جزء مقالي بعد كده، ودرجته لوحدها يدوية ومش محسوبة في درجتهم.</p>
               <div class="row">
                 <button id="goEssayBtn" type="button">انتقل إلى المقالي</button>
                 <button id="submitAsIsBtn" type="button" class="gold">تسليم على كده</button>
@@ -487,6 +495,7 @@
     <section id="tab-mistakes" class="card hidden">
       <h2>📋 قايمة أخطائي</h2>
       <p class="muted small">أي سؤال تغلط فيه هييجي هنا. دوس على أي خطأ وهيوديك لسؤاله في المراجعة على طول.</p>
+      <div id="mistakesRetestBox"></div>
       <div id="mistakesPageList"><p class="muted">بنحمّل أخطاءك…</p></div>
       <div id="mistakeDetail"></div>
     </section>
@@ -537,11 +546,11 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
-<script src="logic.js?v=47"></script>
+<script src="logic.js?v=48"></script>
 <script src="parser.js?v=36"></script>
 <script src="common.js?v=24"></script>
 <script src="parser-extra.js?v=9"></script>
-<script src="student.js?v=75"></script>
+<script src="student.js?v=76"></script>
 <script src="app.js?v=8"></script>
 </body>
 </html>

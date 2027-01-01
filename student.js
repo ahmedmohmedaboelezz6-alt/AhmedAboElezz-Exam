@@ -99,38 +99,35 @@
     return out;
   }
   function questionDir(q) { return window.ExamParser.textDirection(q && q.text); }
-  /* الترقيم ورا بعضه 1،2،3... حتى لو فيه فاصل أقسام: الاختياري الأول
-     بترتيبه، وبعده المقالي بيكمّل من آخر رقم، من غير ما يرجع لواحد */
+  /* ترتيب الامتحان وترقيمه: 1 اختياري، 2 صح/غلط، 3 مقالي، والترقيم
+     ورا بعضه من غير ما يرجع لواحد عند تغيير النوع. */
+  function orderedIndices(questions, kind) {
+    return L.orderedQuestionIndices(questions || [], kind);
+  }
   function questionNumber(q, i, all) {
     if (q && Number(q.__displayNumber) > 0) return Number(q.__displayNumber);
     var list = Array.isArray(all) && all.length ? all : null;
     if (!list) return i + 1;
-    var objective = 0, essayBefore = 0, objectiveBefore = 0;
-    list.forEach(function (item, idx) {
-      if (item && item.type === "essay") { if (idx < i) essayBefore++; }
-      else { objective++; if (idx < i) objectiveBefore++; }
-    });
-    return q && q.type === "essay" ? objective + essayBefore + 1 : objectiveBefore + 1;
+    var pos = orderedIndices(list).indexOf(i);
+    return pos >= 0 ? pos + 1 : i + 1;
   }
-  function orderedIndices(questions) {
-    var objective = [], essay = [];
-    (questions || []).forEach(function (q, i) {
-      (q && q.type === "essay" ? essay : objective).push(i);
-    });
-    return objective.concat(essay);
+  function questionKindLabel(kind) {
+    return kind === "mcq" ? "اختياري" : kind === "tf" ? "صح/غلط"
+      : kind === "essay" ? "مقالي" : "كل الأنواع";
   }
-  /* أسئلة مختارة من الامتحان الكامل مع رقمها الأصلي في الترقيم المتتابع:
-     نطاق 20–40 يفضل باين 20 لحد 40 في الكروت والتنقّل والمراجعة. */
-  function selectedQuestionsFromIndices(fullQuestions, indices) {
+  /* أسئلة مختارة من الامتحان الكامل مع رقمها في الترقيم المتتابع:
+     نطاق 20–40 يفضل باين 20 لحد 40، ولو نوع واحد بس فالترقيم جوه النوع. */
+  function selectedQuestionsFromIndices(fullQuestions, indices, kind) {
     var displayByOrig = {};
-    orderedIndices(fullQuestions).forEach(function (orig, pos) {
+    orderedIndices(fullQuestions, kind).forEach(function (orig, pos) {
       displayByOrig[orig] = pos + 1;
     });
     return (indices || []).filter(function (i) { return fullQuestions[i]; })
       .map(function (i) {
         var display = displayByOrig[i] || i + 1;
         return Object.assign({}, fullQuestions[i], {
-          __origIndex: i, __displayNumber: display, number: display
+          __origIndex: i, __kind: L.questionKind(fullQuestions[i]),
+          __displayNumber: display, number: display
         });
       });
   }
@@ -2303,6 +2300,7 @@
       selectionOrder: currentExam.__selectionOrder || "file",
       selectionCount: currentExam.__selectionCount || 0,
       selectionRange: currentExam.__selectionRange || null,
+      selectionKind: currentExam.__selectionKind || "all",
       attemptId: currentAttempt ? currentAttempt.id : null,
       attemptNumber: currentAttempt ? Number(currentAttempt.attemptNumber) : null,
       updatedAtMs: Date.now()
@@ -2425,7 +2423,7 @@
     var idx = resultIndices(result, qs);
     return {
       exam: Object.assign({}, exam, {
-        questions: selectedQuestionsFromIndices(qs, idx)
+        questions: selectedQuestionsFromIndices(qs, idx, result.selectionKind)
       }),
       answers: idx.map(function (i) { return (result.answers || [])[i]; }),
       details: idx.map(function (i) { return (result.details || [])[i] || {}; }),
@@ -2561,6 +2559,122 @@
           '" title="احذف ده من قايمة أخطائي">🗑 احذف</button>' : "") + "</div>";
     }).join("");
   }
+  /* تأكيد عدم الأخطاء: إعادة اختبار الأسئلة الاختيارية وصح/غلط الغلط بس،
+     جوه قايمة الأخطاء ومن غير محاولة امتحان جديدة. الصح يتشال من القايمة،
+     والغلط أو اللي من غير إجابة يفضل ويتكرر في جولة جديدة على طول. */
+  var mistakesRetest = null;
+  function collectMistakeRetestItems() {
+    var byQuestion = {}, items = [];
+    (myResults || []).forEach(function (r) {
+      var ex = exams.find(function (e) { return String(e.id) === String(r.examId); });
+      if (!ex || !L.reviewEnabled(ex) || !(ex.questions || []).length ||
+          !Array.isArray(r.details)) return;
+      var sub = subsetForResult(ex, r);
+      sub.exam.questions.forEach(function (q, i) {
+        var kind = L.questionKind(q);
+        if (kind === "essay") return;
+        var correct = sub.details[i] ? sub.details[i].correct : -1;
+        var chosen = sub.answers[i] !== undefined ? sub.answers[i]
+          : (sub.details[i] ? sub.details[i].chosen : -1);
+        if (!(correct >= 0) || chosen === correct ||
+            isMistakeHidden(r.id, i)) return;
+        var orig = q.__origIndex != null ? q.__origIndex : i;
+        var dedupeKey = String(ex.id) + ":" + orig;
+        var item = byQuestion[dedupeKey];
+        if (!item) {
+          item = {
+            dedupeKey: dedupeKey, keys: [], examTitle: r.examTitle || ex.title || "امتحان",
+            displayNumber: q.__displayNumber || questionNumber(q, i, sub.exam.questions),
+            kind: kind, question: q, correctIndex: correct
+          };
+          byQuestion[dedupeKey] = item;
+          items.push(item);
+        }
+        var key = mistakeKey(r.id, i);
+        if (item.keys.indexOf(key) < 0) item.keys.push(key);
+      });
+    });
+    var kindOrder = { mcq: 0, tf: 1, essay: 2 };
+    return items.sort(function (a, b) {
+      return kindOrder[a.kind] - kindOrder[b.kind] ||
+        String(a.examTitle).localeCompare(String(b.examTitle)) ||
+        a.displayNumber - b.displayNumber;
+    });
+  }
+  function renderMistakesRetest(feedback) {
+    var box = $("mistakesRetestBox");
+    if (!box) return;
+    if (!mistakesRetest || !mistakesRetest.items.length) {
+      box.innerHTML = feedback || "";
+      return;
+    }
+    box.innerHTML = '<div class="mistakes-box"><h3>✅ تأكيد عدم الأخطاء</h3>' +
+      (feedback || "") +
+      '<p class="muted small">جولة ' + mistakesRetest.round + " · " +
+      mistakesRetest.items.length + " سؤال غلط. جاوبهم من غير ما تبص على الإجابة، " +
+      "اللي تجاوبه صح هيتشال من قايمة أخطائي، واللي تغلط فيه هيفضل ويتكرر تاني.</p>" +
+      mistakesRetest.items.map(function (item, i) {
+        var q = item.question;
+        return '<div class="mistake-item"><div class="mistake-q">' +
+          (i + 1) + ". " + esc(item.examTitle) + " · سؤال " + item.displayNumber +
+          " (" + questionKindLabel(item.kind) + "): " +
+          window.ExamParser.formatMathHtml(q.text) + "</div>" +
+          (q.image && /^data:image\//.test(q.image)
+            ? '<div class="dulms-fig"><img src="' + q.image +
+              '" alt="صورة السؤال" loading="lazy"></div>' : "") +
+          (q.choices || []).map(function (choice, ci) {
+            return '<label style="display:block;margin:6px 0">' +
+              '<input type="radio" name="mistakesRetest-' + i + '" value="' + ci + '"> ' +
+              window.ExamParser.formatMathHtml(choiceLabel(q, ci) || choice) + "</label>";
+          }).join("") + "</div>";
+      }).join("") +
+      '<div class="row"><button type="button" data-retest-check="1">' +
+      "سلّم تأكيد عدم الأخطاء</button>" +
+      '<button type="button" class="ghost" data-retest-cancel="1">إلغاء</button></div></div>';
+    box.querySelector("[data-retest-check]").onclick = checkMistakesRetest;
+    box.querySelector("[data-retest-cancel]").onclick = function () {
+      mistakesRetest = null;
+      box.innerHTML = "";
+    };
+    box.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  async function startMistakesRetest() {
+    await ensureImmediateGrades(myResults);
+    var items = collectMistakeRetestItems();
+    if (!items.length) return toast("ما فيش أسئلة غلط اختيارية أو صح/غلط تتأكد منها دلوقتي");
+    mistakesRetest = { items: items, round: 1 };
+    renderMistakesRetest("");
+  }
+  function checkMistakesRetest() {
+    if (!mistakesRetest) return;
+    var answers = mistakesRetest.items.map(function (item, i) {
+      var picked = document.querySelector(
+        'input[name="mistakesRetest-' + i + '"]:checked');
+      return picked ? Number(picked.value) : -1;
+    });
+    var outcome = L.mistakesRetestOutcome(mistakesRetest.items, answers);
+    if (outcome.correctKeys.length) {
+      var hidden = loadHiddenMistakes();
+      outcome.correctKeys.forEach(function (key) {
+        if (hidden.indexOf(key) < 0) hidden.push(key);
+      });
+      saveHiddenMistakes(hidden);
+    }
+    renderMistakes();
+    if (!outcome.wrongItems.length) {
+      mistakesRetest = null;
+      renderMistakesRetest('<div class="mistakes-box"><h3>🎉 تأكيد عدم الأخطاء خلص</h3>' +
+        '<p>جاوبت كل الأسئلة الغلط صح، واتشالت من قايمة أخطائي.</p></div>');
+      toast("برافو، كل الأخطاء اتأكدت واتشالت من القايمة");
+      return;
+    }
+    var nextRound = mistakesRetest.round + 1;
+    mistakesRetest = { items: outcome.wrongItems, round: nextRound };
+    renderMistakesRetest('<p class="muted small">✅ صح ' +
+      outcome.correctItems.length + " واتشال من القايمة · لسه غلط " +
+      outcome.wrongItems.length + "، هيتكرروا دلوقتي في جولة جديدة.</p>");
+  }
+
   /* «قايمة أخطائي» لوحدها: متجمعة حسب الامتحان والمحاولة.
      «نتايجي» ما فيهاش أسئلة غلط خالص، كروت محاولات بس. */
   function renderMistakes() {
@@ -2607,10 +2721,14 @@
       return '<div class="mistake-group">' + head + items + essay + "</div>";
     }).join("");
     var hasMistakes = groups.indexOf("data-delete-mistake") >= 0;
+    var retestCount = collectMistakeRetestItems().length;
     var html = '<div class="mistakes-box"><h3>📋 قايمة أخطائي</h3>' +
       '<p class="muted small">كل اللي غلطت فيه متجمع هنا حسب الامتحان والمحاولة، ' +
       "واللي من غير إجابة متعلم لوحده. دوس على أي خطأ وهيوديك لسؤاله، " +
       "وتقدر تحذف أي خطأ أو كل الأخطاء من القايمة دي بس، من غير ما نتيجتك ودرجتك يتمسوا.</p>" +
+      (retestCount
+        ? '<button type="button" data-retest-mistakes="1">' +
+          "✅ تأكيد عدم الأخطاء (" + retestCount + " سؤال)</button> " : "") +
       (hasMistakes
         ? '<button type="button" class="mistakes-clear-all" data-clear-mistakes="1">' +
           "🗑 احذف كل الأخطاء</button>" : "") +
@@ -2637,6 +2755,8 @@
           toast("اتحذف الخطأ من قايمة أخطائي");
         };
       });
+      var retestBtn = box.querySelector("[data-retest-mistakes]");
+      if (retestBtn) retestBtn.onclick = startMistakesRetest;
       var clearBtn = box.querySelector("[data-clear-mistakes]");
       if (clearBtn) clearBtn.onclick = function () {
         if (!confirm("تحذف كل الأخطاء من قايمة أخطائي؟\nنتايجك ودرجاتك مش هيتمسوا.")) return;
@@ -2769,25 +2889,36 @@
   });
   function refreshStartSelectionRows() {
     var mode = radioValue("startCountMode") || "all";
+    var kind = L.normalizeQuestionKind(radioValue("startQuestionKind"));
     $("startCountRow").classList.toggle("hidden", mode !== "first");
     $("startRangeRow").classList.toggle("hidden", mode !== "range");
+    var questions = currentExam && !currentExam.__selectedIndices
+      ? (currentExam.questions || []) : [];
+    var counts = L.questionKindCounts(questions);
+    var total = questions.length ? counts[kind]
+      : (currentExam
+        ? (currentExam.__fullQuestionCount || currentExam.questionCount || 0) : 0);
+    if (total) {
+      $("startQuestionCount").max = total;
+      $("startRangeFrom").max = total;
+      $("startRangeTo").max = total;
+    }
     if (mode !== "range") return;
-    var total = currentExam
-      ? (currentExam.__fullQuestionCount || currentExam.questionCount ||
-        (currentExam.questions || []).length || 0)
-      : 0;
     var from = Math.floor(Number($("startRangeFrom").value) || 0);
     var to = Math.floor(Number($("startRangeTo").value) || 0);
     var range = total ? L.normalizeQuestionRange(total, from, to) : null;
     $("startRangeNote").textContent = range
-      ? "هتحل من سؤال " + range.from + " إلى سؤال " + range.to +
-        " (" + range.count + " سؤال)، والترقيم اختياري الأول وبعده المقالي بيكمّل."
+      ? "هتحل " + questionKindLabel(kind) + " من سؤال " + range.from +
+        " إلى سؤال " + range.to + " (" + range.count + " سؤال)" +
+        (kind === "all"
+          ? "، والترتيب اختياري ثم صح/غلط ثم مقالي."
+          : "، والنطاق بيتحسب جوه أسئلة " + questionKindLabel(kind) + " بس.")
       : "اكتب من سؤال كام إلى سؤال كام، مثال: من 20 إلى 40 أو من 40 إلى 60." +
-        (total ? " الامتحان كله " + total + " سؤال." : "");
+        (total ? " المتاح في " + questionKindLabel(kind) + ": " + total + " سؤال." : "");
   }
-  document.querySelectorAll('input[name="startCountMode"]').forEach(function (r) {
-    r.onchange = refreshStartSelectionRows;
-  });
+  document.querySelectorAll(
+    'input[name="startCountMode"],input[name="startQuestionKind"]')
+    .forEach(function (r) { r.onchange = refreshStartSelectionRows; });
   ["startRangeFrom", "startRangeTo"].forEach(function (id) {
     $(id).addEventListener("input", refreshStartSelectionRows);
   });
@@ -2971,13 +3102,15 @@
     if (currentExam.__selectedIndices) {
       var idx = currentExam.__selectedIndices;
       currentExam = Object.assign({}, updated, {
-        questions: selectedQuestionsFromIndices(updated.questions || [], idx),
+        questions: selectedQuestionsFromIndices(updated.questions || [], idx,
+          currentExam.__selectionKind),
         questionCount: idx.length,
         __fullQuestionCount: (updated.questions || []).length,
         __selectedIndices: idx,
         __selectionOrder: currentExam.__selectionOrder,
         __selectionCount: currentExam.__selectionCount,
-        __selectionRange: currentExam.__selectionRange || null
+        __selectionRange: currentExam.__selectionRange || null,
+        __selectionKind: currentExam.__selectionKind || "all"
       });
     } else {
       currentExam = updated;
@@ -3463,7 +3596,9 @@
     }
     var hasSavedSelection = !!(savedRec && Array.isArray(savedRec.selectedIndices) &&
       savedRec.selectedIndices.length);
-    document.querySelectorAll('input[name="startCountMode"],input[name="startQuestionOrder"]')
+    document.querySelectorAll(
+      'input[name="startCountMode"],input[name="startQuestionOrder"],' +
+      'input[name="startQuestionKind"]')
       .forEach(function (r) { r.disabled = hasSavedSelection; });
     $("startQuestionCount").disabled = hasSavedSelection;
     $("startRangeFrom").disabled = hasSavedSelection;
@@ -3473,14 +3608,16 @@
     });
     var totalQuestions = currentExam.__fullQuestionCount || currentExam.questionCount ||
       (currentExam.questions || []).length || 0;
-    if (totalQuestions) {
-      $("startQuestionCount").max = totalQuestions;
-      $("startRangeFrom").max = totalQuestions;
-      $("startRangeTo").max = totalQuestions;
-    }
+    var kindCounts = L.questionKindCounts(currentExam.questions || []);
+    var countsLoaded = (currentExam.questions || []).length > 0;
+    $("startKindAllCount").textContent = countsLoaded ? "(" + kindCounts.all + ")" : "";
+    $("startKindMcqCount").textContent = countsLoaded ? "(" + kindCounts.mcq + ")" : "";
+    $("startKindTfCount").textContent = countsLoaded ? "(" + kindCounts.tf + ")" : "";
+    $("startKindEssayCount").textContent = countsLoaded ? "(" + kindCounts.essay + ")" : "";
     if (hasSavedSelection) {
       var savedRange = savedRec.selectionRange;
       $("startSelectionNote").textContent = "محاولتك اللي بدأتها: " +
+        questionKindLabel(L.normalizeQuestionKind(savedRec.selectionKind)) + " · " +
         (savedRange && savedRange.from && savedRange.to
           ? "من سؤال " + savedRange.from + " إلى سؤال " + savedRange.to + " · "
           : "") +
@@ -3488,7 +3625,11 @@
         (savedRec.selectionOrder === "shuffle" ? "ترتيب عشوائي" : "بالترتيب زي الملف");
     } else {
       $("startSelectionNote").textContent = "الامتحان فيه " + totalQuestions +
-        " سؤال، اختار الكل أو أول عدد أو نطاق من سؤال إلى سؤال (20–40 مثلًا).";
+        " سؤال" + (countsLoaded
+          ? " (" + kindCounts.mcq + " اختياري + " + kindCounts.tf +
+            " صح/غلط + " + kindCounts.essay + " مقالي)"
+          : "") +
+        "، اختار النوع وبعدين الكل أو أول عدد أو نطاق من سؤال إلى سؤال (20–40 مثلًا).";
     }
     refreshStartSelectionRows();
     var beginBtn = $("beginExamBtn");
@@ -3532,27 +3673,34 @@
       var selOrder = resumeRecord && resumeRecord.selectionOrder
         ? resumeRecord.selectionOrder : (radioValue("startQuestionOrder") || "file");
       var selMode = resumeRecord ? "" : (radioValue("startCountMode") || "all");
+      var selKind = L.normalizeQuestionKind(resumeRecord
+        ? resumeRecord.selectionKind : radioValue("startQuestionKind"));
+      var selKindTotal = L.questionKindCounts(fullQuestions)[selKind];
       var selCount = resumeRecord && Number(resumeRecord.selectionCount)
         ? Number(resumeRecord.selectionCount)
         : (selMode === "first"
           ? Math.floor(Number($("startQuestionCount").value) || 0) : 0);
       var selRange = resumeRecord && resumeRecord.selectionRange
-        ? L.normalizeQuestionRange(fullQuestions.length,
+        ? L.normalizeQuestionRange(selKindTotal,
             resumeRecord.selectionRange.from, resumeRecord.selectionRange.to)
         : (selMode === "range"
-          ? L.normalizeQuestionRange(fullQuestions.length,
+          ? L.normalizeQuestionRange(selKindTotal,
               $("startRangeFrom").value, $("startRangeTo").value)
           : null);
+      if (!resumeRecord && !selKindTotal) {
+        return toast("مفيش أسئلة " + questionKindLabel(selKind) +
+          " في الامتحان ده، اختار نوع تاني", true);
+      }
       if (!resumeRecord && selMode === "first" && !(selCount >= 1)) {
         return toast("اكتب عدد الأسئلة الأول (مثال: 20)", true);
       }
       if (!resumeRecord && selMode === "range" && !selRange) {
         return toast("اكتب نطاق صح من سؤال إلى سؤال، مثال: من 20 إلى 40. " +
-          "الامتحان كله " + fullQuestions.length + " سؤال", true);
+          "المتاح في " + questionKindLabel(selKind) + ": " + selKindTotal + " سؤال", true);
       }
       var selected = selIndices
-        ? selectedQuestionsFromIndices(fullQuestions, selIndices)
-        : L.selectQuestions(fullQuestions, selOrder, selCount, null, selRange);
+        ? selectedQuestionsFromIndices(fullQuestions, selIndices, selKind)
+        : L.selectQuestions(fullQuestions, selOrder, selCount, null, selRange, selKind);
       if (!selected.length) return toast("مفيش أسئلة في الاختيار ده", true);
       currentExam = Object.assign({}, currentExam, {
         questions: selected,
@@ -3561,7 +3709,8 @@
         __selectedIndices: selected.map(function (q) { return q.__origIndex; }),
         __selectionOrder: selOrder,
         __selectionCount: selCount,
-        __selectionRange: selRange
+        __selectionRange: selRange,
+        __selectionKind: selKind
       });
     }
     var expired = resumeRecord && Number(resumeRecord.deadlineAtMs) > 0 &&
@@ -3813,13 +3962,13 @@
     });
     $("dulmsQuestions").innerHTML =
       (examPhase === "essay"
-        ? '<div class="essay-phase-title">جزء المقالي — اكتب إجابتك في المجال تحت كل سؤال، ودرجته لوحدها مش محسوبة في درجة الاختياري' +
+        ? '<div class="essay-phase-title">جزء المقالي — اكتب إجابتك في المجال تحت كل سؤال، ودرجته لوحدها يدوية ومش محسوبة في درجة الاختياري وصح/غلط' +
           (L.objectiveCount(currentExam.questions)
             ? ' <button type="button" data-go-objective="1">انتقل إلى الاختياري</button>'
             : "") + "</div>"
         : L.essayCount(currentExam.questions)
           ? '<div class="essay-phase-title">الامتحان فيه ' + L.essayCount(currentExam.questions) +
-            ' سؤال مقالي بعد الاختياري (ترقيمه بيكمّل بعد آخر سؤال اختياري). ' +
+            ' سؤال مقالي بعد الاختياري وصح/غلط (ترقيمه بيكمّل بعدهم). ' +
             '<button type="button" data-go-essay="1">انتقل إلى المقالي</button></div>'
           : "") +
       indices.map(function (i) {
@@ -4026,6 +4175,7 @@
         universityId: me.universityId, level: me.level,
         answers: alignedAnswers,
         questionIndices: selIdx || null,
+        selectionKind: currentExam.__selectionKind || "all",
         objectiveTotal: L.objectiveCount(currentExam.questions),
         essayTotal: L.essayTotalMarks(currentExam.questions),
         durationMinutes: durationMinutes

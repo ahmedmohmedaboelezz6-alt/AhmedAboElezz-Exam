@@ -68,9 +68,12 @@ has("student.js", "انتقل إلى الاختياري", "انتقل إلى ا�
 
 // اختيار نطاق الأسئلة قبل البدء (20–40 / 40–60) والأسئلة الفاضية
 has("index.html", "من سؤال إلى سؤال", "startRangeFrom", "startRangeTo",
-  "تحويل إلى أسئلة فاضية");
-has("logic.js", "normalizeQuestionRange", "orderedQuestionIndices");
-has("student.js", "__selectionRange", "selectedQuestionsFromIndices");
+  "تحويل إلى أسئلة فاضية", "startQuestionKind", "صح/غلط بس",
+  "mistakesRetestBox");
+has("logic.js", "normalizeQuestionRange", "orderedQuestionIndices",
+  "questionKind", "mistakesRetestOutcome");
+has("student.js", "__selectionRange", "__selectionKind",
+  "selectedQuestionsFromIndices", "تأكيد عدم الأخطاء");
 
 // قراءة الملفات والذكاء الاصطناعي
 has("common.js", "extractQuestionsFromFile");

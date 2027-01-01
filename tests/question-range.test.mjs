@@ -66,7 +66,7 @@ assert.match(index, /id="startRangeTo"/);
 assert.match(index, /data-start-range="20-40"/);
 assert.match(index, /data-start-range="40-60"/);
 assert.match(student, /selectionRange: currentExam\.__selectionRange/);
-assert.match(student, /L\.selectQuestions\(fullQuestions, selOrder, selCount, null, selRange\)/);
-assert.match(student, /selectedQuestionsFromIndices\(fullQuestions, selIndices\)/);
+assert.match(student, /L\.selectQuestions\(fullQuestions, selOrder, selCount, null, selRange, selKind\)/);
+assert.match(student, /selectedQuestionsFromIndices\(fullQuestions, selIndices, selKind\)/);
 
 console.log("question-range ok");
