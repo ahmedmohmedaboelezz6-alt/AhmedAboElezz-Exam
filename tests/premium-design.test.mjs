@@ -10,6 +10,8 @@ for (const token of [
   '--bg:#030604', '--premium-accent:#19e68c', 'radial-gradient(circle',
   'repeating-radial-gradient', 'premiumReveal', 'premiumFloat',
   '.premium-footer-giant', 'border-radius:999px', 'font-style:italic',
+  'premiumOutlineFirst', 'premiumGlowParallax', 'premiumFooterSlideUp',
+  'cubic-bezier(.22,1,.36,1)',
 ]) assert.ok(css.includes(token), `missing premium design token: ${token}`);
 
 assert.ok(index.includes('premium-stats'));
