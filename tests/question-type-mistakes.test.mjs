@@ -104,3 +104,48 @@ assert.match(student, /function checkMistakesRetest/);
 assert.match(student, /selectionKind: currentExam\.__selectionKind/);
 
 console.log("question-type-mistakes ok");
+
+// All-questions display order must align back to original answer-key order.
+const allSelected = L.selectQuestions(questions, "file", 0);
+const allIndices = allSelected.map((q) => q.__origIndex);
+assert.deepEqual(allIndices, [2, 4, 1, 3, 6, 0, 5]);
+const displayAnswers = ["mcq1", "mcq2", "tf-ar", "tf-en", "tf-sec", "essay1", "essay2"];
+assert.deepEqual(
+  L.alignAnswersToOriginal(questions, allIndices, displayAnswers),
+  ["essay1", "tf-ar", "mcq1", "tf-en", "mcq2", "essay2", "tf-sec"],
+);
+// Partial selection marks unselected objective -2 and essay not-selected.
+assert.deepEqual(
+  L.alignAnswersToOriginal(questions, [4, 1], [1, 0]),
+  ["\u0000__not_selected__", 0, -2, -2, 1, "\u0000__not_selected__", -2],
+);
+// Pre-fix full-selection result stored in display order is repaired;
+// new aligned result and partial result are untouched.
+const oldResult = { answers: displayAnswers.slice(), questionIndices: allIndices,
+  grade: 0, percent: 0, details: [{ chosen: 0, correct: 1 }] };
+L.repairResultAnswers(oldResult);
+assert.deepEqual(oldResult.answers,
+  ["essay1", "tf-ar", "mcq1", "tf-en", "mcq2", "essay2", "tf-sec"]);
+assert.equal(oldResult.grade, undefined);
+assert.equal(oldResult.details, undefined);
+const newResult = { answers: oldResult.answers.slice(), questionIndices: allIndices,
+  answersAligned: true, grade: 5, details: [] };
+L.repairResultAnswers(newResult);
+assert.deepEqual(newResult.answers, oldResult.answers);
+assert.equal(newResult.grade, 5);
+const partialResult = { answers: [-2, 0, -2], questionIndices: [1] };
+L.repairResultAnswers(partialResult);
+assert.deepEqual(partialResult.answers, [-2, 0, -2]);
+assert.equal(L.resultPayload({
+  examId: "e", examTitle: "t", studentUid: "u", studentName: "طالب",
+  universityId: "123", level: 1, answers: [0], answersAligned: true,
+}).answersAligned, true);
+assert.match(rules, /answersAligned/);
+assert.match(student, /alignAnswersToOriginal/);
+assert.match(student, /answersAligned: true/);
+console.log("answer-alignment ok");
+const style = fs.readFileSync(new URL("../style.css", import.meta.url), "utf8");
+assert.match(style, /@media\(max-width:700px\)[\s\S]*\.tabs\{grid-auto-flow:row;grid-template-columns:repeat\(4/);
+assert.match(style, /\.dulms-o\{min-height:52px/);
+assert.match(style, /#mistakesRetestBox label/);
+console.log("mobile-layout ok");

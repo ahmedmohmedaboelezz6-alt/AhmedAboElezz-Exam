@@ -429,6 +429,7 @@
         cleanQ.choiceLabels = choices.map(function (_, i) { return String(q.choiceLabels[i] || ""); });
       }
       if (q.section) cleanQ.section = String(q.section).slice(0, 220);
+      if (q.modelAnswer) cleanQ.modelAnswer = String(q.modelAnswer).slice(0, 4000);
       if (typeof q.image === "string" && /^data:image\//.test(q.image)) cleanQ.image = q.image;
       ready.push(cleanQ);
     });
@@ -458,6 +459,7 @@
         if (q.number) out.number = q.number;
         if (q.choiceLabels) out.choiceLabels = q.choiceLabels;
         if (q.section) out.section = q.section;
+        if (q.modelAnswer) out.modelAnswer = q.modelAnswer;
         if (q.image) out.image = q.image;
         return out;
       }),
@@ -593,6 +595,61 @@
       if (order === "shuffle") delete out.section;
       return out;
     });
+  }
+
+  /* إجابات الطالب بتتجمع بترتيب العرض (اختياري ثم صح/غلط ثم مقالي،
+     أو نطاق/نوع/عشوائي)، لكن مفتاح الإجابات بترتيب الامتحان الأصلي.
+     لازم كل إجابة ترجع لمكان سؤالها الأصلي قبل الحفظ والتصحيح،
+     حتى لو اختار كل الأسئلة؛ غير المختار يتعلم مستبعد. */
+  function alignAnswersToOriginal(fullQuestions, selectedIndices, selectedAnswers) {
+    var full = Array.isArray(fullQuestions) ? fullQuestions : [];
+    var indices = Array.isArray(selectedIndices) ? selectedIndices : [];
+    var answers = Array.isArray(selectedAnswers) ? selectedAnswers : [];
+    var aligned = full.map(function (q) {
+      return q && q.type === "essay" ? "\u0000__not_selected__" : -2;
+    });
+    indices.forEach(function (orig, pos) {
+      var i = Math.floor(Number(orig));
+      if (i >= 0 && i < aligned.length && pos < answers.length) {
+        aligned[i] = answers[pos];
+      }
+    });
+    return aligned;
+  }
+  /* نتائج اتسلّمت قبل إصلاح المحاذاة واختارت كل الأسئلة بترتيب عرض
+     مختلف: إجاباتها متخزنة بترتيب العرض وquestionIndices بيقول مكان
+     كل سؤال الأصلي، فنرجّعها لأماكنها قبل الدرجة والأخطاء. النتائج
+     الجديدة عليها answersAligned فما بتتلمسش، والجزئية أصلًا محاذاة. */
+  function repairResultAnswers(result) {
+    if (!result || result.answersAligned === true ||
+        !Array.isArray(result.answers) ||
+        !Array.isArray(result.questionIndices) ||
+        result.questionIndices.length !== result.answers.length ||
+        !result.answers.length) return result;
+    var indices = result.questionIndices.map(function (i) {
+      return Math.floor(Number(i));
+    });
+    var seen = {};
+    var isPermutation = indices.every(function (i) {
+      if (i < 0 || i >= indices.length || seen[i]) return false;
+      seen[i] = true;
+      return true;
+    });
+    if (!isPermutation) return result;
+    if (indices.every(function (orig, pos) { return orig === pos; })) {
+      result.answersAligned = true;
+      return result;
+    }
+    var aligned = new Array(indices.length);
+    indices.forEach(function (orig, pos) { aligned[orig] = result.answers[pos]; });
+    result.answers = aligned;
+    result.answersAligned = true;
+    result.__answersRepaired = true;
+    /* الدرجة والتفاصيل القديمة اتحسبت على الترتيب الغلط */
+    delete result.grade;
+    delete result.percent;
+    delete result.details;
+    return result;
   }
 
   /* تأكيد عدم الأخطاء: الصح يتشال من قايمة الأخطاء، والغلط أو اللي من
@@ -1122,6 +1179,7 @@
           .filter(function (i) { return i >= 0 && i < 500; }).slice(0, 500);
       }
       out.selectionKind = normalizeQuestionKind(input.selectionKind);
+      if (input.answersAligned === true) out.answersAligned = true;
     }
     if (input.attemptId) {
       out.attemptId = String(input.attemptId);
@@ -1271,6 +1329,8 @@
     normalizeQuestionRange: normalizeQuestionRange,
     questionKind: questionKind, normalizeQuestionKind: normalizeQuestionKind,
     questionKindCounts: questionKindCounts,
+    alignAnswersToOriginal: alignAnswersToOriginal,
+    repairResultAnswers: repairResultAnswers,
     mistakesRetestOutcome: mistakesRetestOutcome,
     estimateExamBytes: estimateExamBytes,
     chunkReadyQuestions: chunkReadyQuestions,
