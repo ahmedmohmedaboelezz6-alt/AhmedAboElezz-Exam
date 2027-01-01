@@ -985,7 +985,8 @@
         var pair = await Promise.all([getExam(r0.examId), getKey(r0.examId)]);
         var ex0 = pair[0], key0 = pair[1];
         if (!ex0 || !Array.isArray(ex0.questions) || !key0) continue;
-        var g0 = ExamParser.gradeAnswers(ex0.questions, r0.answers || [], key0);
+        L.repairResultAnswers(r0);
+        var g0 = ExamParser.gradeAnswers(ex0.questions, r0.answers || [], key0, r0.questionIndices);
         var idxs = (Array.isArray(r0.questionIndices) && r0.questionIndices.length)
           ? r0.questionIndices : ex0.questions.map(function (q, i) { return i; });
         var wrong = idxs.filter(function (i) {
@@ -1383,7 +1384,7 @@
     var exam = pair[1];
     var questions = exam && Array.isArray(exam.questions)
       ? exam.questions : key.map(function () { return {}; });
-    return ExamParser.gradeAnswers(questions, result.answers, key);
+    return ExamParser.gradeAnswers(questions, result.answers, key, result.questionIndices);
   }
   function essayBlockHtml(result, exam) {
     L.repairResultAnswers(result);

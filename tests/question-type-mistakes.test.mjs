@@ -149,3 +149,22 @@ assert.match(style, /@media\(max-width:700px\)[\s\S]*\.tabs\{grid-auto-flow:row;
 assert.match(style, /\.dulms-o\{min-height:52px/);
 assert.match(style, /#mistakesRetestBox label/);
 console.log("mobile-layout ok");
+
+// Old partial-range result: answers stored only for selected 20-40 slice.
+const rangeResult = { answers: [2,0,1], questionIndices: [19,20,21], grade: 0, details: [] };
+L.repairResultAnswers(rangeResult);
+assert.equal(rangeResult.answers.length, 22);
+assert.deepEqual(rangeResult.answers.slice(19), [2,0,1]);
+assert.equal(rangeResult.answers[0], -2);
+assert.equal(rangeResult.grade, undefined);
+// Missing answer key in an old exam never counts as a student mistake,
+// and unselected questions never enter the total.
+const P2 = (await import("../parser.js")).default || globalThis.ExamParser;
+const graded2 = P2.gradeAnswers(
+  [{type:"objective",choices:["a","b"]},{type:"objective",choices:["a","b"]},{type:"objective",choices:["a","b"]}],
+  [0,1,0], [0,-1,1], [0,1]);
+assert.equal(graded2.total, 1);
+assert.equal(graded2.score, 1);
+assert.equal(graded2.details[1].noAnswerKey, true);
+assert.equal(graded2.details[2].skipped, true);
+console.log("nutrition-grade-repair ok");

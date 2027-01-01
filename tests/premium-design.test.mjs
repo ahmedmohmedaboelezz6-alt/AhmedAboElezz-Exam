@@ -19,7 +19,7 @@ assert.ok(index.includes('premium-footer-giant'));
 assert.ok(admin.includes('premium-footer-giant'));
 assert.ok(index.includes('style.css?v=58'));
 assert.ok(admin.includes('style.css?v=58'));
-assert.ok(sw.includes('exam-app-v71'));
+assert.ok(sw.includes('exam-app-v72'));
 assert.ok(sw.includes('style.css?v=58'));
 
 // Mobile readability and touch targets must not regress.
