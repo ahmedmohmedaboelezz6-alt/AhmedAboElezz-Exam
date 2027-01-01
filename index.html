@@ -26,23 +26,31 @@
 <link rel="preload" as="image" href="intro-poster.jpg" fetchpriority="high">
 </head>
 <body class="student-page">
-<!-- ترحيب 2027: يظهر ثانيتين مرة واحدة بس على الجهاز وما يظهرش تاني -->
-<div id="welcome2027" hidden role="status" aria-live="polite" style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 35%,#1d3a6e,#0b1628 70%);color:#fff;text-align:center;padding:24px;transition:opacity .4s">
-  <div>
+<!-- ترحيب 2027: أول فتح للشاشة الرئيسية، 2027 وبلالين في نص الصفحة ثانيتين وتختفي، مرة واحدة بس -->
+<style>
+@keyframes balloonUp2027{0%{transform:translateY(45vh) scale(.8);opacity:0}25%{opacity:1}100%{transform:translateY(-55vh) scale(1.05);opacity:0}}
+#welcome2027 .balloon{position:absolute;bottom:38%;font-size:54px;animation:balloonUp2027 2s ease-out forwards;pointer-events:none}
+</style>
+<div id="welcome2027" role="status" aria-live="polite" style="position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 35%,rgba(29,58,110,.96),rgba(11,22,40,.97) 70%);color:#fff;text-align:center;padding:24px;overflow:hidden;transition:opacity .3s">
+  <span class="balloon" style="left:12%">🎈</span>
+  <span class="balloon" style="left:28%;animation-delay:.15s">🎈</span>
+  <span class="balloon" style="left:46%;animation-delay:.05s">🎈</span>
+  <span class="balloon" style="left:64%;animation-delay:.2s">🎈</span>
+  <span class="balloon" style="left:82%;animation-delay:.1s">🎈</span>
+  <div style="position:relative;z-index:1">
     <div aria-hidden="true" style="font-size:34px;letter-spacing:8px">✨🎉✨</div>
-    <div style="font-size:64px;font-weight:900;line-height:1.1;background:linear-gradient(90deg,#ffd700,#fff3b0,#ffb703);-webkit-background-clip:text;background-clip:text;color:transparent">2027</div>
-    <p style="font-size:24px;font-weight:800;margin:10px 0 4px">كل سنة وانتو طيبين 🎊</p>
+    <div style="font-size:76px;font-weight:900;line-height:1.1;background:linear-gradient(90deg,#ffd700,#fff3b0,#ffb703);-webkit-background-clip:text;background-clip:text;color:transparent">2027</div>
+    <p style="font-size:26px;font-weight:800;margin:10px 0 4px">كل سنة وانتو طيبين 🎊</p>
     <p style="font-size:17px;opacity:.92;margin:0">سنة جديدة سعيدة عليكم من منصة النور للامتحانات</p>
-    <div aria-hidden="true" style="font-size:26px;letter-spacing:6px;margin-top:14px">🎆 ⭐ 🎆</div>
   </div>
 </div>
 <script>
-(function(){try{
-  if(localStorage.getItem("welcome2027Shown"))return;
-  localStorage.setItem("welcome2027Shown","1");
-  var el=document.getElementById("welcome2027");el.hidden=false;
-  setTimeout(function(){el.style.opacity="0";setTimeout(function(){el.remove();},400);},2000);
-}catch(e){}})();
+(function(){var el=document.getElementById("welcome2027");try{
+  if(localStorage.getItem("welcome2027BalloonsV2")){el.remove();return;}
+  localStorage.setItem("welcome2027BalloonsV2","1");
+}catch(e){}
+  setTimeout(function(){el.style.opacity="0";setTimeout(function(){el.remove();},300);},2000);
+})();
 </script>
 <!-- شريط إشعارات الإدارة فوق خالص: بيبدّل بين الإشعارات كل شوية،
      وعدّاد أحمر بعدد اللي لسه ما اتقراش -->
