@@ -162,6 +162,7 @@
       <nav>
         <button type="button" data-shell-tab="exams" class="active">📝 Quiz <small>الامتحانات</small></button>
         <button type="button" data-shell-tab="upload">📤 رفع الأسئلة <small>Upload Questions</small></button>
+        <button type="button" data-shell-tab="empty">🧹 تحويل إلى أسئلة فاضية <small>Remove Answers</small></button>
         <button type="button" data-shell-tab="results">🏆 نتايج <small>Exams &amp; Grades</small></button>
         <button type="button" data-shell-tab="mistakes">📋 قايمة أخطائي <small>My Mistakes</small></button>
         <button type="button" data-shell-tab="messages">✉️ رسائلي <small>Messages</small></button>
@@ -207,6 +208,7 @@
     <nav class="tabs">
       <button data-tab="exams" class="active">الامتحانات</button>
       <button data-tab="upload">رفع ملف أسئلة</button>
+      <button data-tab="empty">🧹 تحويل إلى أسئلة فاضية</button>
       <button data-tab="messages">رسائلي <span class="badge count hidden" id="messagesBadge">0</span></button>
       <button data-tab="results">نتائجي</button>
       <button data-tab="mistakes">أخطائي</button>
@@ -232,6 +234,19 @@
     <section id="tab-exams" class="card">
       <h2>الامتحانات المحفوظة</h2>
       <div id="examsNotice"></div>
+      <div class="row" style="flex-wrap:wrap;gap:8px">
+        <input id="examSearch" type="search" placeholder="🔎 ابحث عن امتحان بالاسم أو اللي رفعه" style="flex:2;min-width:180px">
+        <select id="examFilter" style="flex:1;min-width:130px">
+          <option value="all">كل الامتحانات</option><option value="mine">امتحاناتي أنا</option>
+          <option value="others">امتحانات غيري</option><option value="mandatory">الإجباري بس</option>
+          <option value="done">خلصتها</option><option value="notdone">لسه ما خلصتهاش</option>
+        </select>
+        <select id="examSort" style="flex:1;min-width:130px">
+          <option value="new">الأحدث الأول</option><option value="old">الأقدم الأول</option>
+          <option value="title">بالاسم</option><option value="questions">الأكتر أسئلة</option>
+        </select>
+      </div>
+      <p class="muted small" id="examsCount"></p>
       <div id="examsList"><div class="skeleton" aria-label="بنحمّل الامتحانات"><i></i><i></i><i></i></div></div>
     </section>
 
@@ -264,14 +279,34 @@
         <p>Review (Preview): <b id="qiReviewState"></b></p>
       </div>
       <div dir="rtl">
-        <label>عدد الأسئلة اللي هتحلها</label>
+        <label>الأسئلة اللي هتحلها</label>
         <div class="visibility-options" role="radiogroup" aria-label="عدد الأسئلة">
           <label><input type="radio" name="startCountMode" value="all" checked> الكل</label>
           <label><input type="radio" name="startCountMode" value="first"> أول عدد أكتبه بس</label>
+          <label><input type="radio" name="startCountMode" value="range"> من سؤال إلى سؤال</label>
         </div>
         <div id="startCountRow" class="hidden">
           <label for="startQuestionCount">أول كام سؤال؟ (مثال: 20 أو 40)</label>
           <input id="startQuestionCount" type="number" min="1" max="5000" step="1" placeholder="20">
+        </div>
+        <div id="startRangeRow" class="hidden">
+          <div class="row">
+            <div>
+              <label for="startRangeFrom">من سؤال</label>
+              <input id="startRangeFrom" type="number" min="1" max="5000" step="1" value="20" inputmode="numeric">
+            </div>
+            <div>
+              <label for="startRangeTo">إلى سؤال</label>
+              <input id="startRangeTo" type="number" min="1" max="5000" step="1" value="40" inputmode="numeric">
+            </div>
+          </div>
+          <div class="row" aria-label="نطاقات جاهزة">
+            <button type="button" class="secondary narrow" data-start-range="1-20">1–20</button>
+            <button type="button" class="secondary narrow" data-start-range="20-40">20–40</button>
+            <button type="button" class="secondary narrow" data-start-range="40-60">40–60</button>
+            <button type="button" class="secondary narrow" data-start-range="60-80">60–80</button>
+          </div>
+          <p class="muted small" id="startRangeNote">مثال: من 20 إلى 40، أو من 40 إلى 60. مش لازم تبدأ من الأول.</p>
         </div>
         <label>ترتيب الأسئلة</label>
         <div class="visibility-options" role="radiogroup" aria-label="ترتيب الأسئلة">
@@ -398,6 +433,34 @@
       </div>
     </section>
 
+    <!-- تحويل إلى أسئلة فاضية: نفس قراية الملف، من غير حفظ امتحان ومن غير أي إجابة -->
+    <section id="tab-empty" class="card hidden">
+      <h2>🧹 تحويل إلى أسئلة فاضية</h2>
+      <p class="muted small">حط ملف فيه أسئلة وإجابات، وهنشيل علامات الإجابة والتظليل والإجابات النموذجية، ونفتح لك الأسئلة الفاضية هنا وتنزّلها ملف.</p>
+      <div id="emptyNotice"></div>
+      <div id="emptyBody">
+        <label>ملف الأسئلة بالإجابات</label>
+        <div class="drop" id="emptyDropZone">
+          اسحب الملف هنا أو
+          <button type="button" id="emptyPickBtn" class="secondary">اختار ملف</button>
+          <input id="emptyFileInput" type="file" accept=".pdf,.docx,.xlsx,.txt,.text,.csv,.tsv,.json,.html,.htm,.xhtml,.mhtml,.md,.markdown,.org,.wiki,.tex,.latex,.log,.ini,.yaml,.yml,.srt,.vtt,.rtf,.xml,.epub,.pptx,.odt,.ods,.odp,.doc,.png,.jpg,.jpeg,.webp,.bmp,.gif,.tif,.tiff" class="hidden">
+          <div class="small" id="emptyFileName"></div>
+        </div>
+        <label for="emptyPasteText">أو الصق الأسئلة بالإجابات كنص</label>
+        <textarea id="emptyPasteText" placeholder="الصق الأسئلة والاختيارات والإجابات هنا"></textarea>
+        <div style="height:12px"></div>
+        <button id="emptyConvertBtn" style="width:100%">حوّل إلى أسئلة فاضية</button>
+        <p class="muted small" id="emptyStatus" role="status"></p>
+        <div id="emptyResult" class="hidden">
+          <h3 id="emptyResultTitle"></h3>
+          <p class="muted small" id="emptyResultCount"></p>
+          <button id="emptyDownloadBtn" class="gold" style="width:100%">⬇️ تنزيل الأسئلة الفاضية</button>
+          <div id="emptyList" style="margin-top:14px"></div>
+          <button id="emptyDownloadBtn2" class="gold" style="width:100%">⬇️ تنزيل الأسئلة الفاضية</button>
+        </div>
+      </div>
+    </section>
+
     <!-- الرسائل -->
     <section id="tab-messages" class="card hidden">
       <h2>رسائلي</h2>
@@ -474,11 +537,11 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js?v=3"></script>
-<script src="logic.js?v=46"></script>
-<script src="parser.js?v=35"></script>
+<script src="logic.js?v=47"></script>
+<script src="parser.js?v=36"></script>
 <script src="common.js?v=24"></script>
 <script src="parser-extra.js?v=9"></script>
-<script src="student.js?v=72"></script>
-<script src="app.js?v=7"></script>
+<script src="student.js?v=75"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

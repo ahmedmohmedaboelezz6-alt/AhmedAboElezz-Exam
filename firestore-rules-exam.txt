@@ -164,6 +164,14 @@ function examAppFloosUploadedData(data) {
     || (!('examSource' in data) && data.get('mandatory', false) != true
         && data.get('createdByLevel', 1) != 0);
 }
+// صاحب الامتحان المرفوع بنفسه بس (مش إجباري/إدارة) يقدر يمسحه أو يغيّر
+// اسمه وظهوره. الملكية بالـuid أو رقم الجامعة زي باقي الموقع.
+function examAppOwnUploadedData(data) {
+  return examAppSignedIn() && examAppNotBlocked()
+    && data.get('mandatory', false) != true
+    && examAppFloosUploadedData(data)
+    && examAppFloosOwnData(data);
+}
 function examAppFloosCanTakeData(data) {
   return !examAppFloosEnabled() || isAdmin()
     || (examAppSignedIn()
@@ -544,7 +552,15 @@ match /examAppExams/{examId} {
        'mandatoryTargetType', 'mandatoryTargetLevel', 'mandatoryTargetStudentIds',
        'startsAtMs', 'opensAtMs', 'closesAtMs', 'visibility', 'visibilityStudentIds',
        'createdAt', 'updatedAt', 'updatedBy']);
-  allow delete: if isAdmin();
+  allow update: if examAppOwnUploadedData(resource.data)
+    && request.resource.data.diff(resource.data).affectedKeys()
+       .hasOnly(['title', 'visibility', 'visibilityStudentIds', 'updatedAt'])
+    && examAppStr(request.resource.data.title, 1, 160)
+    && request.resource.data.get('visibility', 'public') in ['public', 'private', 'specific']
+    && (!('visibilityStudentIds' in request.resource.data)
+        || (request.resource.data.visibilityStudentIds is list
+            && request.resource.data.visibilityStudentIds.size() <= 500));
+  allow delete: if isAdmin() || examAppOwnUploadedData(resource.data);
 }
 
 // مفاتيح الإجابات: الدرجة وPreview والأخطاء على طول في كل الامتحانات
@@ -561,7 +577,11 @@ match /examAppAnswerKeys/{examId} {
     && request.resource.data.correct.size() >= 1
     && request.resource.data.correct.size() <= 500
     && request.resource.data.keys().hasOnly(['examId', 'correct', 'createdBy', 'createdAt']);
-  allow update, delete: if isAdmin();
+  allow update: if isAdmin();
+  allow delete: if isAdmin()
+    || (exists(/databases/$(database)/documents/examAppExams/$(examId))
+        && examAppOwnUploadedData(
+             get(/databases/$(database)/documents/examAppExams/$(examId)).data));
 }
 
 // النتائج: الطالب يسلّم، والدرجة الاختيارية تتحسب محليًا وتظهر على طول؛

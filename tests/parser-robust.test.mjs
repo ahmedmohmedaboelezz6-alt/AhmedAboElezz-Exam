@@ -78,3 +78,24 @@ const secs=t('essay sections','Correct the False Statements\n1) BMI is enough. �
 assert.deepEqual(secs.map(q=>q.type),['essay','essay','essay'],'essay sections type');
 assert.ok(secs.every(q=>q.modelAnswer),'essay sections model answers');
 console.log('parser-star-sections ok');
+// أي رمز قبل الإجابة: المتكرر زخرفة، الوحيد/المميز علامة صح
+t('diamond bullets','1) Pick?\n◆ A) x\n◆ B) y ✔\n◆ C) z\n◆ D) w',1,[1]);
+t('varied bullets','1) Pick?\n◆ A) x\n■ B) y ✔\n▲ C) z\n✿ D) w',1,[1]);
+t('dash bullets','1) Pick?\n- A) x\n- B) y ✔\n- C) z\n- D) w',1,[1]);
+t('unique plus','1) Pick?\nA) x\n+ B) y\nC) z\nD) w',1,[1]);
+t('paren star bullets','1) Pick?\n(★) A) x\n(★) B) y ✔\n(★) C) z',1,[1]);
+t('star after all','1) Pick?\nA) x ★\nB) y ★ ✔\nC) z ★\nD) w ★',1,[1]);
+t('bullet no label','1) Pick?\n◆ x\n◆ y ✔\n◆ z\n◆ w',1,[1]);
+t('bullet unique star','1) Pick?\n◆ x\n◆ y\n★ z\n◆ w',1,[2]);
+t('tf diamond','1) Sky blue\n◆ True\n◆ False ✔',1,[1]);
+t('tf unique diamond','1) Sky blue\n◆ True\nFalse',1,[0]);
+t('color varied','1) Pick?\n🔴 A) x\n🟢 B) y ✔\n🔵 C) z\n🟡 D) w',1,[1]);
+t('color unique','1) Pick?\nA) x\n🟢 B) y\nC) z',1,[1]);
+t('inline diamond','1) Pick? ◆ A) x ◆ B) y ✔ ◆ C) z ◆ D) w',1,[1]);
+t('symbol after label','1) Pick?\nA) ◆ x\nB) ◆ y ✔\nC) ◆ z\nD) ◆ w',1,[1]);
+t('table symbols','1\tPick?\t◆ x\t◆ y ✔\t◆ z\t◆ w',1,[1]);
+t('checkbox labels','1) Pick?\n☐ A) x\n☑ B) y\n☐ C) z',1,[1]);
+t('check decorative','1) Pick?\n✓ A) x\n✓ B) y\n✓ C) z\nAnswer: b',1,[1]);
+const neg=t('signed choices','1) Pick?\nA) -5\nB) -4 ✔\nC) +3\nD) +4',1,[1]);
+assert.deepEqual(neg[0].choices,['-5','-4','+3','+4'],'signed choices exact');
+console.log('parser-symbol-marks ok');
