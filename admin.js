@@ -985,7 +985,7 @@
         var pair = await Promise.all([getExam(r0.examId), getKey(r0.examId)]);
         var ex0 = pair[0], key0 = pair[1];
         if (!ex0 || !Array.isArray(ex0.questions) || !key0) continue;
-        L.repairResultAnswers(r0);
+        L.repairResultAnswers(r0, ex0.questions);
         var g0 = ExamParser.gradeAnswers(ex0.questions, r0.answers || [], key0, r0.questionIndices);
         var idxs = (Array.isArray(r0.questionIndices) && r0.questionIndices.length)
           ? r0.questionIndices : ex0.questions.map(function (q, i) { return i; });
@@ -1378,13 +1378,13 @@
     return examCacheById[examId];
   }
   async function graded(result) {
-    L.repairResultAnswers(result);
     var pair = await Promise.all([getKey(result.examId), getExam(result.examId)]);
     var key = pair[0];
     if (!key) return null;
     var exam = pair[1];
     var questions = exam && Array.isArray(exam.questions)
       ? exam.questions : key.map(function () { return {}; });
+    L.repairResultAnswers(result, questions);
     var g = ExamParser.gradeAnswers(questions, result.answers, key, result.questionIndices);
     /* نتيجة قديمة درجتها غلط: صححها واحفظ التصحيح تلقائيًا
        (من غير لمس الحالة/النشر/درجة المقال) */
@@ -1408,7 +1408,7 @@
     }));
   }
   function essayBlockHtml(result, exam) {
-    L.repairResultAnswers(result);
+    L.repairResultAnswers(result, exam && exam.questions);
     if (!exam || !L.essayCount(exam.questions)) return "";
     var items = exam.questions.map(function (q, i) {
       if (q.type !== "essay") return "";

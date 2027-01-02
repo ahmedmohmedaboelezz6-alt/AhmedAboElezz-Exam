@@ -536,18 +536,16 @@
     });
     return counts;
   }
-  /* ترقيم الطالب ورا بعضه: الاختياري الأول، بعده صح/غلط، وبعده المقالي
-     بيكمّل من آخر رقم. النطاق (من 20 إلى 40 مثلًا) بيتحسب على الترقيم
-     ده، ولو اختار نوع واحد بيتحسب جوه النوع ده. */
+  /* كل الأسئلة أسئلة عادية مرقمة ورا بعضها بترتيب الملف نفسه،
+     وصح/غلط مش جزء منفصل ولا في مستطيل لوحده. النطاق (من 20 إلى 40
+     مثلًا) بيتحسب على الترقيم ده، ولو اختار نوع واحد بيتحسب جوه النوع. */
   function orderedQuestionIndices(questions, kindInput) {
     var kind = normalizeQuestionKind(kindInput);
-    var buckets = { mcq: [], tf: [], essay: [] };
+    var out = [];
     (Array.isArray(questions) ? questions : []).forEach(function (q, i) {
-      buckets[questionKind(q)].push(i);
+      if (kind === "all" || questionKind(q) === kind) out.push(i);
     });
-    return kind === "all"
-      ? buckets.mcq.concat(buckets.tf, buckets.essay)
-      : buckets[kind];
+    return out;
   }
   function normalizeQuestionRange(total, from, to) {
     var size = Math.floor(Number(total) || 0);
@@ -597,7 +595,7 @@
     });
   }
 
-  /* إجابات الطالب بتتجمع بترتيب العرض (اختياري ثم صح/غلط ثم مقالي،
+  /* إجابات الطالب بتتجمع بترتيب العرض (ترتيب الملف الموحد،
      أو نطاق/نوع/عشوائي)، لكن مفتاح الإجابات بترتيب الامتحان الأصلي.
      لازم كل إجابة ترجع لمكان سؤالها الأصلي قبل الحفظ والتصحيح،
      حتى لو اختار كل الأسئلة؛ غير المختار يتعلم مستبعد. */
@@ -620,9 +618,8 @@
      مختلف: إجاباتها متخزنة بترتيب العرض وquestionIndices بيقول مكان
      كل سؤال الأصلي، فنرجّعها لأماكنها قبل الدرجة والأخطاء. النتائج
      الجديدة عليها answersAligned فما بتتلمسش، والجزئية أصلًا محاذاة. */
-  function repairResultAnswers(result) {
-    if (!result || result.answersAligned === true ||
-        !Array.isArray(result.answers) ||
+  function repairResultAnswers(result, questions) {
+    if (!result || !Array.isArray(result.answers) ||
         !Array.isArray(result.questionIndices) ||
         result.questionIndices.length !== result.answers.length ||
         !result.answers.length) return result;
@@ -636,11 +633,11 @@
       return true;
     });
     if (!validIndices) return result;
-    /* نتيجة قديمة جزئية (نطاق 20–40 مثلًا) إجاباتها بطول المختار بس
-       وبترتيب العرض: نمدّها لأماكنها الأصلية ونعلّم الباقي مستبعد،
-       بدل ما تتقارن بأول أسئلة الامتحان وتطلع الصح غلط. */
     var maxIndex = Math.max.apply(null, indices);
     if (maxIndex >= indices.length) {
+      if (result.answersAligned === true) return result;
+      /* نتيجة قديمة جزئية إجاباتها بطول المختار وبترتيب العرض:
+         نمدّها لأماكنها الأصلية ونعلّم الباقي مستبعد. */
       var expanded = [];
       for (var ei = 0; ei <= maxIndex; ei++) expanded.push(-2);
       indices.forEach(function (orig, pos) { expanded[orig] = result.answers[pos]; });
@@ -652,23 +649,63 @@
       delete result.details;
       return result;
     }
-    var isPermutation = true;
     if (indices.every(function (orig, pos) { return orig === pos; })) {
       result.answersAligned = true;
       return result;
     }
-    var aligned = new Array(indices.length);
-    indices.forEach(function (orig, pos) { aligned[orig] = result.answers[pos]; });
-    result.answers = aligned;
+    /* نفس الطول والترتيب مختلف: الإجابات ممكن تكون بترتيب العرض
+       (نتيجة قديمة) أو محاذاة أصلًا وضاعت علامتها، وترتيب المحاذاة
+       تاني بيبوّظها (الصح يطلع 14 من 21 مثلًا) وبعدين يتحفظ مبدّل.
+       نفرّق بصلاحية الإجابة لسؤالها: إجابة 2 أو 3 على سؤال صح/غلط
+       (اختيارين) مستحيلة، فالترتيب اللي بيطلّعها غلط. */
+    var permuted = new Array(indices.length);
+    indices.forEach(function (orig, pos) { permuted[orig] = result.answers[pos]; });
+    var inverse = new Array(indices.length);
+    indices.forEach(function (orig, pos) { inverse[pos] = result.answers[orig]; });
+    function answersFit(arr) {
+      if (!Array.isArray(questions) || !questions.length) return null;
+      return indices.every(function (orig) {
+        var q = questions[orig];
+        if (!q) return true;
+        var a = arr[orig];
+        if (q.type === "essay") return typeof a === "string" || a === -1 || a === -2;
+        var n = Array.isArray(q.choices) ? q.choices.length : 0;
+        return a === -1 || (Number.isInteger(a) && a >= 0 && (!n || a < n));
+      });
+    }
+    var fitAsIs = answersFit(result.answers);
+    var chosen = null;
+    if (fitAsIs === false) {
+      /* الترتيب الحالي مستحيل: جرّب فك التبديلة اللي اتحفظت غلط
+         الأول، وبعدين تبديلة العرض للمحاذاة. */
+      if (answersFit(inverse) === true) chosen = inverse;
+      else if (answersFit(permuted) === true) chosen = permuted;
+    } else if (result.answersAligned === true) {
+      return result;
+    } else if (fitAsIs === true && answersFit(permuted) === false) {
+      /* محاذاة أصلًا: ما نبدّلهاش */
+      result.answersAligned = true;
+      return result;
+    } else {
+      /* الاتنين صالحين شكليًا: نتيجة اتسلّمت بعد ما المحاذاة
+         والعلامة دخلوا (2027-01-01) إجاباتها محاذاة، والأقدم
+         بترتيب العرض. */
+      var createdSec = result.createdAt && Number(result.createdAt.seconds);
+      if (createdSec && createdSec >= 1798846860) {
+        result.answersAligned = true;
+        return result;
+      }
+      chosen = permuted;
+    }
+    if (!chosen) return result;
+    result.answers = chosen;
     result.answersAligned = true;
     result.__answersRepaired = true;
-    /* الدرجة والتفاصيل القديمة اتحسبت على الترتيب الغلط */
     delete result.grade;
     delete result.percent;
     delete result.details;
     return result;
   }
-
   /* تأكيد عدم الأخطاء: الصح يتشال من قايمة الأخطاء، والغلط أو اللي من
      غير إجابة يفضل ويتكرر في الجولة اللي بعدها. */
   function mistakesRetestOutcome(items, answers) {

@@ -139,7 +139,11 @@
   /* عرض الأسئلة بشكل DULMS زي ملف Math3: كارت أزرق فاتح + عمود بيانات */
   function dulmsCardHtml(q, i, prev, choicesHtml, statusText, interactive, all) {
     var dir = questionDir(q);
-    var section = q && q.section && q.section !== (prev && prev.section)
+    /* صح/غلط سؤال عادي مرقم زي الباقي: مفيش مستطيل عنوان لجزء
+       True/False يلخبط الطالب، وباقي عناوين الأقسام زي ما هي. */
+    var isTfSection = q && /true\s*(?:\/|or|and|&)?\s*false|صح\s*(?:\/|و)\s*(?:خطأ|غلط)/i
+      .test(String(q.section || ""));
+    var section = q && q.section && !isTfSection && q.section !== (prev && prev.section)
       ? '<div class="dulms-section" dir="' + window.ExamParser.textDirection(q.section) + '">' +
         window.ExamParser.formatMathHtml(q.section) + "</div>" : "";
     return '<div class="dulms-q" id="dulms-q-' + i + '">' +
@@ -2436,8 +2440,8 @@
   }
   function subsetForResult(exam, result) {
     markAlignedIfMarkers(result);
-    L.repairResultAnswers(result);
     var qs = exam.questions || [];
+    L.repairResultAnswers(result, qs);
     var idx = resultIndices(result, qs);
     return {
       exam: Object.assign({}, exam, {
@@ -2471,13 +2475,12 @@
       var doc = await db.collection("examAppAnswerKeys").doc(id).get();
       answerKeyCache[id] = doc.exists && Array.isArray(doc.data().correct)
         ? doc.data().correct : null;
-    } catch (e) { answerKeyCache[id] = null; }
+    } catch (e) { return null; /* خطأ مؤقت ما يتحفظش: المحاولة الجاية تعيد */ }
     return answerKeyCache[id];
   }
   async function ensureImmediateGrade(result) {
-    markAlignedIfMarkers(result);
-    L.repairResultAnswers(result);
     if (!result) return result;
+    markAlignedIfMarkers(result);
     /* الدرجة دايمًا تتحسب من المفتاح الحالي: درجة قديمة اتحسبت
        بمحاذاة/مفتاح غلط ما تفضلش معروضة. */
     var ex = exams.find(function (e) { return String(e.id) === String(result.examId); });
@@ -2489,10 +2492,13 @@
       } catch (e) {}
     }
     var key = await fetchAnswerKey(result.examId);
+    if (!key) { result.__immediateTried = false; return result; }
     result.__immediateTried = true;
-    if (!key) return result;
     var questions = ex && Array.isArray(ex.questions) && ex.questions.length
       ? ex.questions : key.map(function () { return {}; });
+    /* الإصلاح بأسئلة الامتحان عشان يفرّق ترتيب العرض عن المحاذاة
+       وما يبدّلش إجابات سليمة ويحفظ التبديلة (14 من 21) */
+    L.repairResultAnswers(result, questions);
     var g = window.ExamParser.gradeAnswers(questions, result.answers || [], key, result.questionIndices);
     /* نتيجة قديمة درجتها غلط: صححها واحفظ التصحيح نفسه عشان
        ما ترجعش غلط في أي فتح بعد كده (من غير لمس الحالة/المقال) */
@@ -2517,10 +2523,8 @@
   }
   var immediateGradesInFlight = null;
   function ensureImmediateGrades(results) {
-    (Array.isArray(results) ? results : []).forEach(function (r) {
-      L.repairResultAnswers(r);
-      if (r && r.__answersRepaired) r.__immediateTried = false;
-    });
+    /* ما نصلّحش الترتيب هنا من غير أسئلة الامتحان: التبديل الأعمى
+       هو اللي بوّظ درجات سليمة. ensureImmediateGrade بيصلّح بيها. */
     var list = (Array.isArray(results) ? results : []).filter(function (r) {
       return r && !r.__immediateTried;
     });
@@ -2973,7 +2977,7 @@
       ? "هتحل " + questionKindLabel(kind) + " من سؤال " + range.from +
         " إلى سؤال " + range.to + " (" + range.count + " سؤال)" +
         (kind === "all"
-          ? "، والترتيب اختياري ثم صح/غلط ثم مقالي."
+          ? "، والأسئلة كلها مرقمة ورا بعضها بترتيب الملف."
           : "، والنطاق بيتحسب جوه أسئلة " + questionKindLabel(kind) + " بس.")
       : "اكتب من سؤال كام إلى سؤال كام، مثال: من 20 إلى 40 أو من 40 إلى 60." +
         (total ? " المتاح في " + questionKindLabel(kind) + ": " + total + " سؤال." : "");
@@ -3580,8 +3584,21 @@
       btn.onclick = function () { openTab("exams"); askDuration(btn.dataset.retake); };
     });
   }
+  var prevAttemptsRecalcFor = null;
   function renderPreviousAttempts(examId) {
     var list = myResults.filter(function (r) { return String(r.examId) === String(examId); });
+    /* Student Grade هنا كانت بتتعرض من الدرجة المحفوظة القديمة من
+       غير إعادة حساب (14 من 21): احسبها الأول وبعدين اعرض تاني */
+    if (list.length && prevAttemptsRecalcFor !== String(examId) &&
+        list.some(function (r) { return !r.__immediateTried; })) {
+      prevAttemptsRecalcFor = String(examId);
+      ensureImmediateGrades(list).then(function () {
+        if (currentExam && String(currentExam.id) === String(examId) &&
+            !$("startCard").classList.contains("hidden")) {
+          renderPreviousAttempts(examId);
+        }
+      });
+    }
     $("previousAttempts").innerHTML = list.length ? list.map(attemptCardHtml).join("")
       : '<p class="muted small">لسه ما فيش محاولات سابقة في الامتحان ده.</p>';
     bindAttemptCards($("previousAttempts"));
@@ -4032,7 +4049,7 @@
             : "") + "</div>"
         : L.essayCount(currentExam.questions)
           ? '<div class="essay-phase-title">الامتحان فيه ' + L.essayCount(currentExam.questions) +
-            ' سؤال مقالي بعد الاختياري وصح/غلط (ترقيمه بيكمّل بعدهم). ' +
+            ' سؤال مقالي (ترقيمه بيكمّل مع باقي الأسئلة). ' +
             '<button type="button" data-go-essay="1">انتقل إلى المقالي</button></div>'
           : "") +
       indices.map(function (i) {
@@ -4330,7 +4347,7 @@
      نفس قارئ الملفات، لكن من غير حفظ امتحان: نشيل correctIndex
      وmodelAnswer وأي علامة إجابة لازقة في النص، ونفتح النتيجة هنا
      مع تنزيل HTML/TXT وطباعة ونسخ. اختيار النوع والمدى بيتحسب
-     على ترتيب اختياري ثم صح/غلط ثم مقالي زي الامتحان. */
+     على ترتيب الملف الموحد والترقيم المتتابع زي الامتحان. */
   var emptyFile = null, emptyAllQuestions = [], emptyQuestions = [], emptyTitle = "أسئلة فاضية";
   function cleanEmptyText(value) {
     return String(value || "")
@@ -5135,6 +5152,9 @@
     if (!myResults.length) {
       var cached = dataCache.read("results:" + me.uid);
       if (cached && Array.isArray(cached.data) && cached.data.length) {
+        cached.data.forEach(function (r) {
+          if (r) { delete r.__immediateTried; delete r.__answersRepaired; }
+        });
         renderResults(cached.data);
       }
     }
