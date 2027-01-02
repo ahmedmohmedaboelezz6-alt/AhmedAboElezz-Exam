@@ -537,8 +537,9 @@
     return counts;
   }
   /* كل الأسئلة أسئلة عادية مرقمة ورا بعضها بترتيب الملف نفسه،
-     وصح/غلط مش جزء منفصل ولا في مستطيل لوحده. النطاق (من 20 إلى 40
-     مثلًا) بيتحسب على الترقيم ده، ولو اختار نوع واحد بيتحسب جوه النوع. */
+     وصح/غلط مش جزء منفصل ولا في مستطيل لوحده. «أول 80» والنطاق
+     (من 20 إلى 40 مثلًا) بيتحسبوا على كل أسئلة الملف بترتيبه،
+     فبيشملوا اختياري وصح/غلط ومقالي زي ما هم، من غير اختيار نوع. */
   function orderedQuestionIndices(questions, kindInput) {
     var kind = normalizeQuestionKind(kindInput);
     var out = [];
@@ -557,12 +558,14 @@
   }
   function selectQuestions(questions, order, count, random, rangeInput, kindInput) {
     var source = Array.isArray(questions) ? questions : [];
-    var kind = normalizeQuestionKind(kindInput);
+    var n = Math.floor(Number(count) || 0);
+    /* كل الأنواع تيجي مع بعض في قلب الامتحان مرقمة بترتيب الملف:
+       مفيش اختيار نوع، وأي نوع قديم محفوظ بيتلغي هنا. */
+    var kind = "all";
     var ordered = orderedQuestionIndices(source, kind);
     var range = rangeInput
       ? normalizeQuestionRange(ordered.length, rangeInput.from, rangeInput.to)
       : null;
-    var n = Math.floor(Number(count) || 0);
     var chosen = range
       ? ordered.slice(range.from - 1, range.to)
       : (n > 0 ? ordered.slice(0, n) : ordered);

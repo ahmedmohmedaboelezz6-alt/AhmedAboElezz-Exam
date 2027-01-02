@@ -218,14 +218,11 @@
         (item.model ? "\nالإجابة النموذجية من الملف ظاهرة فوق لحد ما الملخص يجهز." : "");
     } finally { btn.disabled = false; }
   });
+  /* كل الأنواع في قلب الامتحان مع بعض مرقمة: مفيش مرحلة مقالي
+     منفصلة ولا زرار «انتقل إلى المقالي». */
   function phaseIndices() {
     if (!currentExam) return [];
-    return currentExam.questions.map(function (q, i) { return i; })
-      .filter(function (i) {
-        return examPhase === "essay"
-          ? currentExam.questions[i].type === "essay"
-          : currentExam.questions[i].type !== "essay";
-      });
+    return currentExam.questions.map(function (q, i) { return i; });
   }
   function isAnswered(i) {
     return typeof answers[i] === "string"
@@ -2445,7 +2442,7 @@
     var idx = resultIndices(result, qs);
     return {
       exam: Object.assign({}, exam, {
-        questions: selectedQuestionsFromIndices(qs, idx, result.selectionKind)
+        questions: selectedQuestionsFromIndices(qs, idx, "all")
       }),
       answers: idx.map(function (i) { return (result.answers || [])[i]; }),
       details: idx.map(function (i) { return (result.details || [])[i] || {}; }),
@@ -2932,7 +2929,7 @@
     } : null;
     return { order: radioValue("questionOrder") || "file", count: count,
       mode: mode, range: range,
-      kind: L.normalizeQuestionKind(radioValue("uploadQuestionKind")) };
+      kind: "all" };
   }
   function refreshUploadSelectionRows() {
     var mode = radioValue("questionCountMode") || "all";
@@ -2955,7 +2952,7 @@
   });
   function refreshStartSelectionRows() {
     var mode = radioValue("startCountMode") || "all";
-    var kind = L.normalizeQuestionKind(radioValue("startQuestionKind"));
+    var kind = "all";
     $("startCountRow").classList.toggle("hidden", mode !== "first");
     $("startRangeRow").classList.toggle("hidden", mode !== "range");
     var questions = currentExam && !currentExam.__selectedIndices
@@ -2974,16 +2971,13 @@
     var to = Math.floor(Number($("startRangeTo").value) || 0);
     var range = total ? L.normalizeQuestionRange(total, from, to) : null;
     $("startRangeNote").textContent = range
-      ? "هتحل " + questionKindLabel(kind) + " من سؤال " + range.from +
+      ? "هتحل كل الأنواع من سؤال " + range.from +
         " إلى سؤال " + range.to + " (" + range.count + " سؤال)" +
-        (kind === "all"
-          ? "، والأسئلة كلها مرقمة ورا بعضها بترتيب الملف."
-          : "، والنطاق بيتحسب جوه أسئلة " + questionKindLabel(kind) + " بس.")
+        "، والنطاق من كل أسئلة الملف مرقمة ورا بعضها بترتيبه، اختياري وصح/غلط زي ما هم."
       : "اكتب من سؤال كام إلى سؤال كام، مثال: من 20 إلى 40 أو من 40 إلى 60." +
-        (total ? " المتاح في " + questionKindLabel(kind) + ": " + total + " سؤال." : "");
+        (total ? " المتاح: " + total + " سؤال." : "");
   }
-  document.querySelectorAll(
-    'input[name="startCountMode"],input[name="startQuestionKind"]')
+  document.querySelectorAll('input[name="startCountMode"]')
     .forEach(function (r) { r.onchange = refreshStartSelectionRows; });
   ["startRangeFrom", "startRangeTo"].forEach(function (id) {
     $(id).addEventListener("input", refreshStartSelectionRows);
@@ -3168,8 +3162,7 @@
     if (currentExam.__selectedIndices) {
       var idx = currentExam.__selectedIndices;
       currentExam = Object.assign({}, updated, {
-        questions: selectedQuestionsFromIndices(updated.questions || [], idx,
-          currentExam.__selectionKind),
+        questions: selectedQuestionsFromIndices(updated.questions || [], idx, "all"),
         questionCount: idx.length,
         __fullQuestionCount: (updated.questions || []).length,
         __fullQuestions: updated.questions || [],
@@ -3677,8 +3670,7 @@
     var hasSavedSelection = !!(savedRec && Array.isArray(savedRec.selectedIndices) &&
       savedRec.selectedIndices.length);
     document.querySelectorAll(
-      'input[name="startCountMode"],input[name="startQuestionOrder"],' +
-      'input[name="startQuestionKind"]')
+      'input[name="startCountMode"],input[name="startQuestionOrder"]')
       .forEach(function (r) { r.disabled = hasSavedSelection; });
     $("startQuestionCount").disabled = hasSavedSelection;
     $("startRangeFrom").disabled = hasSavedSelection;
@@ -3690,14 +3682,9 @@
       (currentExam.questions || []).length || 0;
     var kindCounts = L.questionKindCounts(currentExam.questions || []);
     var countsLoaded = (currentExam.questions || []).length > 0;
-    $("startKindAllCount").textContent = countsLoaded ? "(" + kindCounts.all + ")" : "";
-    $("startKindMcqCount").textContent = countsLoaded ? "(" + kindCounts.mcq + ")" : "";
-    $("startKindTfCount").textContent = countsLoaded ? "(" + kindCounts.tf + ")" : "";
-    $("startKindEssayCount").textContent = countsLoaded ? "(" + kindCounts.essay + ")" : "";
     if (hasSavedSelection) {
       var savedRange = savedRec.selectionRange;
-      $("startSelectionNote").textContent = "محاولتك اللي بدأتها: " +
-        questionKindLabel(L.normalizeQuestionKind(savedRec.selectionKind)) + " · " +
+      $("startSelectionNote").textContent = "محاولتك اللي بدأتها: كل الأنواع · " +
         (savedRange && savedRange.from && savedRange.to
           ? "من سؤال " + savedRange.from + " إلى سؤال " + savedRange.to + " · "
           : "") +
@@ -3709,7 +3696,7 @@
           ? " (" + kindCounts.mcq + " اختياري + " + kindCounts.tf +
             " صح/غلط + " + kindCounts.essay + " مقالي)"
           : "") +
-        "، اختار النوع وبعدين الكل أو أول عدد أو نطاق من سؤال إلى سؤال (20–40 مثلًا).";
+        " كلها بتيجي مع بعض مرقمة بترتيب الملف. اختار الكل أو أول عدد أو نطاق من سؤال إلى سؤال (20–40 مثلًا).";
     }
     refreshStartSelectionRows();
     var beginBtn = $("beginExamBtn");
@@ -3753,8 +3740,7 @@
       var selOrder = resumeRecord && resumeRecord.selectionOrder
         ? resumeRecord.selectionOrder : (radioValue("startQuestionOrder") || "file");
       var selMode = resumeRecord ? "" : (radioValue("startCountMode") || "all");
-      var selKind = L.normalizeQuestionKind(resumeRecord
-        ? resumeRecord.selectionKind : radioValue("startQuestionKind"));
+      var selKind = "all";
       var selKindTotal = L.questionKindCounts(fullQuestions)[selKind];
       var selCount = resumeRecord && Number(resumeRecord.selectionCount)
         ? Number(resumeRecord.selectionCount)
@@ -3768,15 +3754,14 @@
               $("startRangeFrom").value, $("startRangeTo").value)
           : null);
       if (!resumeRecord && !selKindTotal) {
-        return toast("مفيش أسئلة " + questionKindLabel(selKind) +
-          " في الامتحان ده، اختار نوع تاني", true);
+        return toast("مفيش أسئلة في الامتحان ده", true);
       }
       if (!resumeRecord && selMode === "first" && !(selCount >= 1)) {
         return toast("اكتب عدد الأسئلة الأول (مثال: 20)", true);
       }
       if (!resumeRecord && selMode === "range" && !selRange) {
         return toast("اكتب نطاق صح من سؤال إلى سؤال، مثال: من 20 إلى 40. " +
-          "المتاح في " + questionKindLabel(selKind) + ": " + selKindTotal + " سؤال", true);
+          "المتاح: " + selKindTotal + " سؤال", true);
       }
       var selected = selIndices
         ? selectedQuestionsFromIndices(fullQuestions, selIndices, selKind)
@@ -3873,7 +3858,6 @@
     examPhase = resumeRecord && resumeRecord.phase === "essay" &&
       L.essayCount(currentExam.questions) ? "essay"
       : L.objectiveCount(currentExam.questions) ? "objective" : "essay";
-    var gate = $("essayGate"); if (gate) gate.classList.add("hidden");
     flaggedQuestions = resumeRecord && resumeRecord.flagged &&
       typeof resumeRecord.flagged === "object" ? resumeRecord.flagged : {};
     qIndex = resumeRecord ? Math.max(0, Math.min(
@@ -4042,16 +4026,6 @@
       b.onclick = function () { scrollToQuestion(+b.dataset.dulmsNav); };
     });
     $("dulmsQuestions").innerHTML =
-      (examPhase === "essay"
-        ? '<div class="essay-phase-title">جزء المقالي — اكتب إجابتك في المجال تحت كل سؤال، ودرجته لوحدها يدوية ومش محسوبة في درجة الاختياري وصح/غلط' +
-          (L.objectiveCount(currentExam.questions)
-            ? ' <button type="button" data-go-objective="1">انتقل إلى الاختياري</button>'
-            : "") + "</div>"
-        : L.essayCount(currentExam.questions)
-          ? '<div class="essay-phase-title">الامتحان فيه ' + L.essayCount(currentExam.questions) +
-            ' سؤال مقالي (ترقيمه بيكمّل مع باقي الأسئلة). ' +
-            '<button type="button" data-go-essay="1">انتقل إلى المقالي</button></div>'
-          : "") +
       indices.map(function (i) {
       var q = currentExam.questions[i];
       var choices = q.type === "essay"
@@ -4072,31 +4046,7 @@
       }).join("");
       return dulmsCardHtml(q, i, currentExam.questions[i - 1], choices,
         isAnswered(i) ? "Answered" : "Not Answered", true, currentExam.questions);
-    }).join("") +
-      (examPhase === "essay" && L.objectiveCount(currentExam.questions)
-        ? '<div class="essay-phase-title"><button type="button" data-go-objective="1">انتقل إلى الاختياري</button></div>'
-        : "");
-    $("dulmsQuestions").querySelectorAll("[data-go-objective]").forEach(function (btn) {
-      btn.onclick = function () {
-        /* رجوع للاختياري من غير ما الإجابات أو الوقت يتأثروا:
-           الإجابات محفوظة في answers ومسودة الحفظ، والتايمر شغال */
-        examPhase = "objective";
-        var gate = $("essayGate"); if (gate) gate.classList.add("hidden");
-        renderQuestion();
-        saveInProgress();
-        var firstObjective = phaseIndices()[0];
-        if (firstObjective != null) scrollToQuestion(firstObjective);
-      };
-    });
-    $("dulmsQuestions").querySelectorAll("[data-go-essay]").forEach(function (btn) {
-      btn.onclick = function () {
-        examPhase = "essay";
-        var gate = $("essayGate"); if (gate) gate.classList.add("hidden");
-        renderQuestion();
-        var firstEssay = phaseIndices()[0];
-        if (firstEssay != null) scrollToQuestion(firstEssay);
-      };
-    });
+    }).join("");
     $("dulmsQuestions").querySelectorAll("[data-essay]").forEach(function (box) {
       box.oninput = function () {
         answers[+box.dataset.essay] = box.value.slice(0, 5000);
@@ -4179,8 +4129,6 @@
       row.onclick = function () {
         var i = Number(row.dataset.confirmQ);
         hideSubmitConfirmation();
-        var wantPhase = currentExam.questions[i].type === "essay" ? "essay" : "objective";
-        if (examPhase !== wantPhase) { examPhase = wantPhase; renderQuestion(); saveInProgress(); }
         scrollToQuestion(i);
       };
     });
@@ -4200,30 +4148,9 @@
   });
   $("submitBtn").onclick = function () {
     if (examSubmitting || examSubmitted) return;
-    if (!examLocked && examPhase === "objective" &&
-        L.essayCount(currentExam.questions) > 0) {
-      var gate = $("essayGate");
-      if (gate) {
-        gate.classList.remove("hidden");
-        gate.scrollIntoView({ behavior: "smooth", block: "center" });
-        return;
-      }
-    }
     if (examLocked) return submitExam(false);
     try { showSubmitConfirmation(); }
     catch (e) { toast("معرفناش نفتح تأكيد التسليم: " + (e && e.message || e), true); }
-  };
-  if ($("goEssayBtn")) $("goEssayBtn").onclick = function () {
-    examPhase = "essay";
-    $("essayGate").classList.add("hidden");
-    renderQuestion();
-    saveInProgress();
-    var first = $("dulms-q-" + qIndex);
-    if (first) first.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
-  if ($("submitAsIsBtn")) $("submitAsIsBtn").onclick = function () {
-    $("essayGate").classList.add("hidden");
-    showSubmitConfirmation();
   };
   async function submitExam(auto) {
     if (examSubmitting || examSubmitted) return;
@@ -4377,11 +4304,13 @@
     return out;
   }
   function emptySelection() {
-    var kind = $("emptyKind") ? $("emptyKind").value : "all";
-    var ordered = L.orderedQuestionIndices(emptyAllQuestions, kind)
-      .map(function (i) { return emptyAllQuestions[i]; });
     var from = parseInt($("emptyFrom") && $("emptyFrom").value, 10);
     var to = parseInt($("emptyTo") && $("emptyTo").value, 10);
+    /* مدى الأسئلة الفاضية من كل أسئلة الملف بترتيبه زي الامتحان */
+    var kind = (from >= 1 || to >= 1) ? "all"
+      : ($("emptyKind") ? $("emptyKind").value : "all");
+    var ordered = L.orderedQuestionIndices(emptyAllQuestions, kind)
+      .map(function (i) { return emptyAllQuestions[i]; });
     var selected = ordered;
     if (from >= 1 || to >= 1) {
       var range = L.normalizeQuestionRange(ordered.length,
@@ -4549,7 +4478,8 @@
       btn.onclick = function () {
         var v = btn.getAttribute("data-empty-range");
         if (v === "all") { $("emptyFrom").value = ""; $("emptyTo").value = ""; }
-        else { var p = v.split("-"); $("emptyFrom").value = p[0]; $("emptyTo").value = p[1]; }
+        else { var p = v.split("-"); $("emptyFrom").value = p[0]; $("emptyTo").value = p[1];
+          if ($("emptyKind")) $("emptyKind").value = "all"; }
         if (emptyAllQuestions.length) renderEmptyQuestions();
       };
     });
@@ -4882,10 +4812,8 @@
       var sanitized = L.sanitizeReadyQuestions(extracted);
       var uploadKindTotal = L.questionKindCounts(sanitized.ready)[uploadSelection.kind];
       if (!uploadKindTotal) {
-        $("uploadStatus").textContent = "الملف مفيهوش أسئلة " +
-          questionKindLabel(uploadSelection.kind) +
-          " جاهزة. اختار نوع تاني أو الكل وارفع تاني.";
-        toast("النوع المختار مش موجود في الملف", true);
+        $("uploadStatus").textContent = "الملف مفيهوش أسئلة جاهزة.";
+        toast("مفيش أسئلة جاهزة في الملف", true);
         return;
       }
       var uploadRange = uploadSelection.mode === "range"
@@ -4895,10 +4823,9 @@
       if (uploadSelection.mode === "range" && !uploadRange) {
         $("uploadStatus").textContent = "النطاق من سؤال " +
           uploadSelection.range.from + " إلى سؤال " + uploadSelection.range.to +
-          " بره أسئلة " + questionKindLabel(uploadSelection.kind) +
-          " الجاهزة (" + uploadKindTotal +
+          " بره الأسئلة الجاهزة (" + uploadKindTotal +
           " سؤال). عدّل النطاق وارفع تاني.";
-        toast("النطاق بره عدد أسئلة النوع المختار", true);
+        toast("النطاق بره عدد الأسئلة", true);
         return;
       }
       var ready = L.selectQuestions(sanitized.ready,
@@ -4980,8 +4907,6 @@
       if (savedExams.length > 1) notes.push("اتقسم على " + savedExams.length + " أجزاء عشان الحجم");
       notes.push(uploadSelection.order === "shuffle" ? "الترتيب عشوائي" : "الترتيب زي الملف");
       if (uploadSelection.count) notes.push("أول " + readyCount + " سؤال بس");
-      if (uploadSelection.kind !== "all") notes.push(
-        questionKindLabel(uploadSelection.kind) + " بس");
       if (uploadSelection.mode === "range") notes.push("من سؤال " +
         uploadSelection.range.from + " إلى سؤال " +
         Math.min(uploadSelection.range.to,
