@@ -2418,7 +2418,24 @@
       return i < Math.max(answers.length, details.length) || !answers.length;
     });
   }
+  /* إجابات مترتبة على مكانها الأصلي وعليها علامة المستبعد (-2) بره
+     المختار: دي محاذاة خلاص حتى لو علامة answersAligned ضاعت،
+     وترتيبها تاني بيبوّظ الدرجة. نعلّمها قبل أي إصلاح ترتيب. */
+  function markAlignedIfMarkers(result) {
+    if (!result || result.answersAligned === true ||
+        !Array.isArray(result.answers) ||
+        !Array.isArray(result.questionIndices) ||
+        !result.questionIndices.length) return;
+    var selected = {};
+    result.questionIndices.forEach(function (i) { selected[Number(i)] = true; });
+    var hasOutsideMarker = result.answers.some(function (a, i) {
+      return !selected[i] &&
+        (a === -2 || a === "\u0000__not_selected__");
+    });
+    if (hasOutsideMarker) result.answersAligned = true;
+  }
   function subsetForResult(exam, result) {
+    markAlignedIfMarkers(result);
     L.repairResultAnswers(result);
     var qs = exam.questions || [];
     var idx = resultIndices(result, qs);
@@ -2458,6 +2475,7 @@
     return answerKeyCache[id];
   }
   async function ensureImmediateGrade(result) {
+    markAlignedIfMarkers(result);
     L.repairResultAnswers(result);
     if (!result) return result;
     /* الدرجة دايمًا تتحسب من المفتاح الحالي: درجة قديمة اتحسبت
@@ -4984,6 +5002,9 @@
         id: info.resultId || "just-finished", examId: exam.id,
         examTitle: exam.title, attemptNumber: info.attemptNumber || 1,
         answers: info.alignedAnswers || chosen,
+        /* الإجابات دي مترتبة على مكانها الأصلي خلاص؛ من غير العلامة
+           دي repairResultAnswers بيرتبها تاني فالصح يطلع غلط (5 من 21) */
+        answersAligned: !!info.alignedAnswers,
         questionIndices: info.questionIndices || null,
         totalQuestions: exam.questions.length,
         objectiveTotal: total, essayTotal: info.essayTotal || 0,
