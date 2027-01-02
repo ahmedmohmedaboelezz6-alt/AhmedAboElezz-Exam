@@ -2494,12 +2494,25 @@
     var questions = ex && Array.isArray(ex.questions) && ex.questions.length
       ? ex.questions : key.map(function () { return {}; });
     var g = window.ExamParser.gradeAnswers(questions, result.answers || [], key, result.questionIndices);
+    /* نتيجة قديمة درجتها غلط: صححها واحفظ التصحيح نفسه عشان
+       ما ترجعش غلط في أي فتح بعد كده (من غير لمس الحالة/المقال) */
+    var staleGrade = result.__answersRepaired || result.grade !== g.score ||
+      result.percent !== g.percent || result.objectiveTotal !== g.total;
     result.grade = g.score;
     result.percent = g.percent;
     result.objectiveTotal = g.total;
     if (result.essayTotal == null) result.essayTotal = g.essayTotal;
     result.details = g.details;
     result.__immediateGrade = true;
+    if (staleGrade && result.id) {
+      try {
+        await db.collection("examAppResults").doc(result.id).update({
+          grade: g.score, percent: g.percent, objectiveTotal: g.total,
+          details: g.details, answers: result.answers, answersAligned: true
+        });
+        result.__answersRepaired = false;
+      } catch (e) { /* العرض مصحح حتى لو الحفظ اترفض */ }
+    }
     return result;
   }
   var immediateGradesInFlight = null;
@@ -2514,7 +2527,10 @@
     if (!list.length) return Promise.resolve(false);
     if (immediateGradesInFlight) return immediateGradesInFlight;
     immediateGradesInFlight = Promise.all(list.map(ensureImmediateGrade))
-      .then(function () { return true; })
+      .then(function () {
+        if (me) { try { dataCache.write("results:" + me.uid, results); } catch (e) {} }
+        return true;
+      })
       .catch(function () { return false; })
       .finally(function () { immediateGradesInFlight = null; });
     return immediateGradesInFlight;

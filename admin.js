@@ -1008,6 +1008,7 @@
           myMistakes.push({ title: r0.examTitle || ex0.title || "امتحان", at: r0.createdAt, wrong: wrong, essay: essayAns });
       } catch (e) { /* نتيجة واحدة ما توقفش الباقي */ }
     }
+    await recalcResults(myResults);
     var activeCards = myCards.filter(function (c) { return c.active === true; });
     var pendingReqs = myRequests.filter(function (r) { return r.status === "pending"; });
     var mistakeCount = myMistakes.reduce(function (a, m) { return a + m.wrong.length; }, 0);
@@ -1384,7 +1385,27 @@
     var exam = pair[1];
     var questions = exam && Array.isArray(exam.questions)
       ? exam.questions : key.map(function () { return {}; });
-    return ExamParser.gradeAnswers(questions, result.answers, key, result.questionIndices);
+    var g = ExamParser.gradeAnswers(questions, result.answers, key, result.questionIndices);
+    /* نتيجة قديمة درجتها غلط: صححها واحفظ التصحيح تلقائيًا
+       (من غير لمس الحالة/النشر/درجة المقال) */
+    if (result.id && (result.__answersRepaired || result.grade !== g.score ||
+        result.percent !== g.percent || result.objectiveTotal !== g.total)) {
+      result.grade = g.score; result.percent = g.percent;
+      result.objectiveTotal = g.total; result.details = g.details;
+      try {
+        await db.collection("examAppResults").doc(result.id).update({
+          grade: g.score, percent: g.percent, objectiveTotal: g.total,
+          details: g.details, answers: result.answers, answersAligned: true
+        });
+        result.__answersRepaired = false;
+      } catch (e) { /* العرض مصحح حتى لو الحفظ اترفض */ }
+    }
+    return g;
+  }
+  async function recalcResults(list) {
+    await Promise.all((list || []).map(function (r) {
+      return graded(r).catch(function () { return null; });
+    }));
   }
   function essayBlockHtml(result, exam) {
     L.repairResultAnswers(result);
@@ -1499,6 +1520,7 @@
     try {
       var snap = await db.collection("examAppResults").limit(200).get();
       resultsCache = sortDesc(snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }));
+      await recalcResults(resultsCache);
       $("allList").innerHTML = resultsCache.length ? resultsCache.map(function (r) {
         return '<div class="result-item"><div><strong>' + esc(r.studentName) + "</strong>" +
           '<div class="muted small">' + studentMeta(r) + "</div></div>" +
